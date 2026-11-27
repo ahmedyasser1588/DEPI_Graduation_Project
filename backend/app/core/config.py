@@ -31,7 +31,7 @@ class Settings(BaseSettings):
 
     # CORS
     CORS_ORIGINS: List[str] = [
-        "http://localhost:8501",
+        "http://localhost:4200",
         "http://localhost:8001",
         "http://localhost:3000",
     ]

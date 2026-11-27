@@ -1,5 +1,6 @@
 # AgentSquad Enterprise: Autonomous AI Workforce Platform
-> **DEPI Graduation Project — Complete Engineering Documentation & Developer Guide**
+> **DEPI Graduation Project — Complete Engineering Documentation & Developer Guide**  
+> 💡 **New Developer Onboarding:** Follow the step-by-step implementation guide in [DEVELOPER_GUIDE.md](./DEVELOPER_GUIDE.md) to build agents, connect RAG, and expose APIs.
 
 ---
 
@@ -29,32 +30,31 @@ Each AI agent operates inside an isolated brand workspace, produces structured, 
           │
           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│              Streamlit Frontend (Port 8501)                 │
-│  - 1_Login & 2_Register (Auth Sessions)                     │
-│  - 3_Marketplace (Agent Catalog & Hiring)                   │
-│  - 4_Agent_Chat (1-on-1 Direct Chat & Deliverable Cards)    │
-│  - 5_My_Employees (Active Provisioned Workforce)            │
-│  - 6_Integrations (Notion, Drive, WhatsApp Connectors)      │
-│  - 7_Pricing_Plans (Tier Management & Billing Overview)     │
+│                 Angular Frontend (Port 4200)                │
+│  - Auth Modules: Login, Register, JWT Session Guard         │
+│  - Marketplace: Agent Catalog & Provisioning ($5/mo)        │
+│  - Chat Studio: Direct Agent Communication & Live Stream    │
+│  - Deliverables: Interactive Approval Cards & Notion Sync   │
+│  - Workforce Directory: Active Provisioned Employees        │
+│  - Integrations: Notion, Google Drive, WhatsApp Connectors  │
 └──────────────────────────────┬──────────────────────────────┘
-                               │ HTTP / REST API (Port 8001)
+                               │ HTTP / WebSocket API (Port 8001)
                                ▼
 ┌─────────────────────────────────────────────────────────────┐
 │                 FastAPI Backend Service                     │
-│  - Routers: Auth, Workspaces, Agents, Chats, RAG, Billing   │
-│  - Dependencies: Security (JWT), Workspace Tenant Resolution│
+│  - Routers: Auth, Workspaces, Agents, Chats, NLP/RAG        │
+│  - Dependencies: Security (JWT), Multi-Tenant Scoping       │
 ├─────────────────────────────────────────────────────────────┤
-│                    Controllers Layer                        │
-│  - DataController: File sanitization, MIME & size checks    │
-│  - ProcessController: Text extraction & recursive chunking  │
-│  - NLPController: Multi-tenant ChromaDB collection scoping  │
-│  - AgentController: LangGraph dispatch & deliverable logging│
+│         AI Layer: Multi-Agent System (LangGraph)            │
+│  - Supervisor (Alex): Task routing & team orchestration     │
+│  - Specialists: Nora, Karim, Tarek, Salma, Youssef          │
+│  - Shared Tools: RAG Retriever, Web Search, Calculator      │
 ├──────────────────────────────┬──────────────────────────────┤
 │      Beanie ODM (MongoDB)    │      RAG Engine (ChromaDB)   │
 │  - Users, Workspaces         │  - Hybrid Search (BM25 +     │
 │  - AgentCatalog, HiredAgents │    MiniLM Vector Embeddings) │
 │  - Chats, Deliverables       │  - Cross-Encoder Re-ranker   │
-│  - Subscriptions, Audits     │  - Strict workspace scoping  │
+│  - BrandMemory, Audits       │  - Strict workspace scoping  │
 └──────────────────────────────┴──────────────────────────────┘
 ```
 
@@ -66,7 +66,7 @@ Below is the directory structure. Every file has a designated role in the system
 
 ```text
 DEPI_Graduation_Project/
-├── docker-compose.yml             # Orchestrates MongoDB, ChromaDB, FastAPI, and Streamlit
+├── docker-compose.yml             # Orchestrates MongoDB, ChromaDB, FastAPI, and Angular Frontend
 ├── .env                           # Local environment secrets and connection strings
 ├── .env.example                   # Template environment file for deployment
 ├── .gitignore                     # Prevents virtualenvs, binaries, and keys from committing
@@ -96,6 +96,30 @@ DEPI_Graduation_Project/
 │   │   │   │   ├── nlp_schema.py       # Semantic search & RAG answer schemas
 │   │   │   │   └── __init__.py         # Consolidated DTO exports
 │   │   │   └── __init__.py        # Export all API routers for FastAPI inclusion
+│   │   ├── ai/                    # Dedicated Multi-Agent AI Layer (LangGraph Engine)
+│   │   │   ├── __init__.py        # Package initialization
+│   │   │   ├── agents/            # Specialized AI Employee definitions
+│   │   │   │   ├── marketing/     # Nora: Growth Marketer (agent, prompts, tools, schemas, config)
+│   │   │   │   ├── sales/         # Karim: Deal Closer (agent, prompts, tools, schemas, config)
+│   │   │   │   ├── research/      # Tarek: Market Researcher (agent, prompts, tools, schemas, config)
+│   │   │   │   ├── finance/       # Salma: Financial Analyst (agent, prompts, tools, schemas, config)
+│   │   │   │   ├── pitch/         # Youssef: Pitch Advisor (agent, prompts, tools, schemas, config)
+│   │   │   │   └── __init__.py
+│   │   │   ├── orchestration/     # LangGraph workflow orchestration & routing
+│   │   │   │   ├── supervisor.py  # Alex: AI Cofounder supervisor node
+│   │   │   │   ├── graph.py       # StateGraph builder and compiler
+│   │   │   │   ├── state.py       # Shared AgentState definition
+│   │   │   │   ├── routing.py     # Dynamic edge routing & conditional logic
+│   │   │   │   └── __init__.py
+│   │   │   ├── tools/             # Shared agent tools
+│   │   │   │   ├── rag_tool.py    # Integrates RAGService for workspace document retrieval
+│   │   │   │   ├── web_search.py  # External market and competitor web search
+│   │   │   │   ├── calculator.py  # Deterministic unit economics and runway calculations
+│   │   │   │   ├── database.py    # Brand memory and previous deliverables queries
+│   │   │   │   └── __init__.py
+│   │   │   └── schemas/           # AI Layer shared Pydantic models
+│   │   │       ├── common.py      # Deliverable drafts & supervisor decisions
+│   │   │       └── __init__.py
 │   │   ├── controllers/           # Business logic layer isolating API routes from domain logic
 │   │   │   └── __init__.py        # Controller specifications guide for the engineering team
 │   │   ├── enums/                 # Strongly-typed enumerations (each in its own file)
@@ -149,23 +173,115 @@ DEPI_Graduation_Project/
 │           ├── test_generation.py # Tests LLM prompting and output parsing
 │           └── test_rag_service.py# End-to-end workflow verification
 │
-└── frontend/
-    ├── Dockerfile                 # Container image specification for Streamlit frontend
-    ├── requirements.txt           # Python dependencies for UI
-    ├── app.py                     # Main dashboard, brand switcher, and executive summary
-    └── pages/
-        ├── 1_Login.py             # User authentication and session establishment
-        ├── 2_Register.py          # Account creation & initial workspace setup
-        ├── 3_Marketplace.py       # Catalog browsing, filtering, and agent hiring ($5/mo)
-        ├── 4_Agent_Chat.py        # 1-on-1 channel (# dm-agent), deliverable cards, and Notion push
-        ├── 5_My_Employees.py      # Deployed workforce directory for active workspace
-        ├── 6_Integrations.py      # Connect Notion, Google Drive, WhatsApp, and Slack
-        └── 7_Pricing_Plans.py     # Transparent billing breakdown (Free, Pay as You Hire, Scale)
+└── frontend/                      # Angular Single Page Application (Port 4200)
+    ├── Dockerfile                 # Node 20 / Angular development & production container
+    ├── ANGULAR_ARCHITECTURE.md    # Component hierarchy, modules, and API integration guide
+    ├── package.json               # Angular dependencies and build scripts
+    └── src/
+        ├── app/
+        │   ├── core/              # Auth guards, HTTP interceptors, API services
+        │   ├── shared/            # Deliverable cards, Navbar, Markdown renderers
+        │   ├── features/          # Feature pages: auth, marketplace, chat, employees, integrations
+        │   └── models/            # TypeScript interfaces aligned with backend schemas
+        └── environments/          # Environment endpoints (localhost:8001/api/v1)
 ```
 
 ---
 
-## 4. Comprehensive Database Schema Reference (MongoDB Models & Fields)
+## 4. Multi-Agent AI Layer & Direct 1-on-1 Workspace Architecture (`app/ai`)
+
+AgentSquad Enterprise operates on a **Marketplace & Dedicated 1-on-1 AI Workforce** model. Instead of a single generic chatbot with a hidden background router, founders browse specialized AI Employees in a **Marketplace**, hire the specific agents they need into their brand workspace, and interact with each employee through a **Dedicated 1-on-1 Workspace Channel** (`#dm-nora`, `#dm-karim`, `#dm-salma`).
+
+### System Flow: Marketplace Hiring to Dedicated 1-on-1 Execution
+
+```text
+┌────────────────────────────────────────────────────────────────────────┐
+│                       Angular Frontend Experience                      │
+│                                                                        │
+│  1. [Marketplace]      Browse 6 specialized AI roles & click "Hire"    │
+│  2. [My Employees]     View provisioned workforce in active workspace  │
+│  3. [1-on-1 Chat]      Open dedicated workspace channel (#dm-nora)     │
+└───────────────────────────────────┬────────────────────────────────────┘
+                                    │ Authenticated HTTP/WS Message
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│                   FastAPI Backend & Workspace Router                   │
+│                                                                        │
+│  - Resolves active workspace_id & conversation_id (tied to hired_agent)│
+│  - Injects founder's BrandMemory & agent custom instructions           │
+└───────────────────────────────────┬────────────────────────────────────┘
+                                    │
+               ┌────────────────────┴────────────────────┐
+               │ Routes directly to the selected Agent:  │
+               ▼                                         ▼
+┌───────────────────────────────┐         ┌───────────────────────────────┐
+│     Nora (Marketing Node)     │   ...   │     Karim (Sales Node)        │
+│  - Persona & GTM Prompts      │         │  - Outbound & Objection Play  │
+│  - Marketing Deliverable DTOs │         │  - Sales Script Schemas       │
+│  - RAG Tool (Brand Context)   │         │  - RAG Tool (Pricing/Specs)   │
+└──────────────┬────────────────┘         └──────────────┬────────────────┘
+               │                                         │
+               └────────────────────┬────────────────────┘
+                                    │
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│                  Deliverable Synthesis & Persistence                   │
+│                                                                        │
+│  - Saves versioned deliverable (Deliverable collection in MongoDB)      │
+│  - Appends message to Conversation history                             │
+│  - Streams interactive Deliverable Card back to Angular Chat Studio    │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+### 1. The 6 Specialized AI Employees & Roles
+
+| # | Employee | Role | Channel | Core Responsibilities & Domain Tools |
+| :---: | :--- | :--- | :---: | :--- |
+| **1** | **Alex** | AI Cofounder | `#dm-alex` | Strategic leader (included free). Company-wide roadmap, high-level brainstorming, and cross-functional team advice. |
+| **2** | **Nora** | Growth Marketer | `#dm-nora` | GTM launch plans, 30-day growth sprints, campaign messaging, social content calendars, and acquisition channels. |
+| **3** | **Karim** | Sales Specialist | `#dm-karim` | Outbound cadence emails, BANT/MEDDIC discovery scripts, objection handling playbooks, and closing tactics. |
+| **4** | **Tarek** | Market Researcher | `#dm-tarek` | Competitor benchmarking, TAM/SAM/SOM market sizing, and Ideal Customer Profiles (ICPs) based on evidence. |
+| **5** | **Salma** | Financial Analyst | `#dm-salma` | Unit economics (CAC, LTV, payback period), runway forecasting, SaaS financial models, and pricing sensitivity. |
+| **6** | **Youssef** | Pitch Advisor | `#dm-youssef` | Investor deck narrative structuring, slide outline blueprints, and VC Q&A practice simulations. |
+
+### 2. End-to-End Execution Pipeline (Step-by-Step Flow)
+
+1. **Marketplace Discovery & Hiring (`/api/v1/agents/catalog` -> `/api/v1/agents/hire`):**
+   * Founder browses the marketplace in Angular, reviews employee ratings, tags, and sample deliverables.
+   * Clicking *"Hire Agent"* provisions a `HiredAgent` record tied to the founder's `workspace_id`.
+   * Optional custom instructions (e.g., tone of voice, preferred market region) are saved in the `HiredAgent` record.
+
+2. **Dedicated Channel Initialization (`/api/v1/chats`):**
+   * When the founder clicks on a hired employee (e.g. Nora), Angular opens or creates a `Conversation` record with `hired_agent_id = nora.id`.
+   * The founder is now in a direct 1-on-1 session with Nora (`#dm-nora`).
+
+3. **Direct Agent Execution (`backend/app/ai/agents/{role}/agent.py`):**
+   * Founder posts a prompt (e.g., *"Create our launch campaign for the new product line"*).
+   * The backend identifies the target agent from the conversation's `hired_agent_id` and invokes Nora's execution node directly.
+   * Nora's node combines:
+     * **Persona & Prompts (`prompts.py`):** Nora's growth marketing expertise and format guidelines.
+     * **Brand Memory & RAG (`rag_tool.py`):** Automatically retrieves brand background, product details, and tone from ChromaDB.
+     * **Live Web Tools (`web_search.py`):** Checks trending competitor benchmarks if needed.
+     * **Custom Founder Instructions:** Tone or rules specified when hiring Nora.
+
+4. **Structured Deliverable Generation & MongoDB Persistence:**
+   * Nora synthesizes the response into a structured deliverable (`DeliverableDraft`).
+   * The backend creates a new document in the `Deliverable` collection in MongoDB with:
+     * `tracking_code` (e.g., `STRAT-6`)
+     * `status` (`DRAFT`)
+     * `hired_agent_id` and `conversation_id`
+   * The message and deliverable reference are appended to the `ChatMessage` collection.
+
+5. **Client Presentation & External Sync:**
+   * Angular renders the assistant message alongside an interactive **Deliverable Card**.
+   * From the card, the founder can directly:
+     * **Request Revision:** Continues the chat with feedback.
+     * **Approve:** Updates status to `APPROVED`.
+     * **Sync to Notion / Google Drive:** Dispatches an export job via `/api/v1/deliverables/{id}/sync`.
+
+---
+
+## 5. Comprehensive Database Schema Reference (MongoDB Models & Fields)
 
 Every database document inherits from either `AppBaseDocument` (for system-wide records) or `WorkspaceScopedDocument` (for brand-specific records).
 
@@ -383,7 +499,7 @@ Human-in-the-loop review queue for external agent actions (social posts, emails,
 
 ---
 
-## 5. Software Engineering Design: The Controllers Pattern (`backend/app/controllers/`)
+## 6. Software Engineering Design: The Controllers Pattern (`backend/app/controllers/`)
 
 To guarantee code maintainability, clean architecture, and testability, all business logic is isolated into a dedicated **Controllers** layer:
 
@@ -411,7 +527,7 @@ When contributing to `backend/app/controllers/`, structure your code as follows:
 
 ---
 
-## 6. Modular API Routing & Pydantic Validation (`backend/app/routes/` & `backend/app/routes/schemas/`)
+## 7. Modular API Routing & Pydantic Validation (`backend/app/routes/` & `backend/app/routes/schemas/`)
 
 To adhere to the reference architecture and maintain clean separation of concerns, the API layer is organized into **modular routers** with dedicated **Pydantic Data Transfer Objects (DTOs)**:
 
@@ -419,6 +535,26 @@ To adhere to the reference architecture and maintain clean separation of concern
 
 ```text
   [ Client Request ]
+         │
+         ▼
+  1. Route Layer (FastAPI Routers: auth.py, workspaces.py, agents.py, nlp.py)
+         │  ↳ Validates incoming DTOs against Pydantic schemas
+         ▼
+  2. Controller Layer (app/controllers: AgentController, NLPController, DataController)
+         │  ↳ Orchestrates business logic, LangGraph workflows, and RAG pipelines
+         ▼
+  3. AI & Domain Layer (app/ai: LangGraph Multi-Agent System & app/rag: Hybrid RAG)
+         │  ↳ Executes LLM reasoning, specialized agent nodes, and ChromaDB search
+         ▼
+  4. Data Layer (Beanie ODM -> MongoDB & ChromaDB Vector Store)
+         │  ↳ Persists scoped documents with automatic updated_at timestamps
+         ▼
+  [ Standardized JSON Response (Enums / ResponseSignals) ]
+```
+
+---
+
+## 8. RAG Engine: Architecture & Advanced Features (`backend/app/rag/`)
          │
          ▼
   ┌─────────────────────────────────────────────────────────────┐
@@ -527,7 +663,7 @@ The platform integrates a production-ready, hybrid **Retrieval-Augmented Generat
 
 ---
 
-## 8. REST API Endpoints Specification
+## 9. REST API Endpoints Specification
 
 All endpoints are prefixed with `/api/v1` and return standardized JSON payloads:
 
@@ -579,10 +715,10 @@ All endpoints are prefixed with `/api/v1` and return standardized JSON payloads:
 
 ---
 
-## 9. Developer Setup & Execution Guide
+## 10. Developer Setup & Execution Guide
 
 ### Option A: Running with Docker (Recommended)
-Docker Compose provisions MongoDB, ChromaDB, FastAPI, and Streamlit in isolated containers.
+Docker Compose provisions MongoDB, ChromaDB, FastAPI, and Angular Frontend in isolated containers.
 
 1. **Configure Environment:**
    Ensure `.env` exists in the project root:
@@ -602,7 +738,7 @@ Docker Compose provisions MongoDB, ChromaDB, FastAPI, and Streamlit in isolated 
    ```
 
 4. **Access Applications:**
-   * **Streamlit UI:** [http://localhost:8501](http://localhost:8501)
+   * **Angular Web App:** [http://localhost:4200](http://localhost:4200)
    * **FastAPI Docs:** [http://localhost:8001/docs](http://localhost:8001/docs)
    * **Health Check:** [http://localhost:8001/health](http://localhost:8001/health)
 
@@ -610,7 +746,7 @@ Docker Compose provisions MongoDB, ChromaDB, FastAPI, and Streamlit in isolated 
 
 ### Option B: Local Development Setup (Manual)
 
-1. **Python Environment Setup:**
+1. **Python Environment Setup (Backend):**
    Ensure Python 3.11+ is installed.
    ```bash
    python -m venv .venv
@@ -634,15 +770,16 @@ Docker Compose provisions MongoDB, ChromaDB, FastAPI, and Streamlit in isolated 
    uvicorn backend.app.main:app --host 0.0.0.0 --port 8001 --reload
    ```
 
-5. **Start the Streamlit Frontend (in a separate terminal):**
+5. **Start the Angular Frontend (in a separate terminal):**
    ```bash
-   pip install -r frontend/requirements.txt
-   streamlit run frontend/app.py --server.port 8501
+   cd frontend
+   npm install
+   ng serve --port 4200
    ```
 
 ---
 
-## 10. Running Automated Tests
+## 11. Running Automated Tests
 
 The test suite verifies the RAG ingestion, vector storage, hybrid retrieval, and LLM generation pipelines:
 

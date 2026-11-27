@@ -68,7 +68,7 @@ services:
       - app_network
 
   # ----------------------------------------------------------------------------
-  # Streamlit Frontend Service
+  # Angular Frontend Service (Single Page Application)
   # ----------------------------------------------------------------------------
   frontend:
     build:
@@ -77,9 +77,9 @@ services:
     container_name: startup_cofounder_frontend
     restart: always
     ports:
-      - "8501:8501"
+      - "4200:4200"
     environment:
-      - BACKEND_API_BASE_URL=http://backend:8001/api/v1
+      - BACKEND_API_BASE_URL=http://localhost:8001/api/v1
     volumes:
       - ./frontend:/app
     depends_on:

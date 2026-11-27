@@ -1,22 +1,24 @@
-FROM python:3.11-slim
+# ------------------------------------------------------------------------------
+# Angular Development & Build Dockerfile
+# ------------------------------------------------------------------------------
+FROM node:20-alpine
 
 WORKDIR /app
 
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
+# Install Angular CLI globally
+RUN npm install -g @angular/cli
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+# Copy package files if they exist (will be generated when initializing Angular)
+COPY package*.json ./
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+# Install project dependencies
+RUN if [ -f package.json ]; then npm install; fi
 
+# Copy application source
 COPY . .
 
-EXPOSE 8501
+# Expose default Angular development server port
+EXPOSE 4200
 
-HEALTHCHECK CMD curl --fail http://localhost:8501/_stcore/health
-
-ENTRYPOINT ["streamlit", "run", "app.py", "--server.port=8501", "--server.address=0.0.0.0"]
+# Start Angular development server accessible externally
+CMD ["sh", "-c", "if [ -f package.json ]; then ng serve --host 0.0.0.0 --port 4200 --poll 2000; else echo 'Angular project not yet initialized. Run ng new in frontend directory.'; tail -f /dev/null; fi"]
