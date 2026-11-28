@@ -1,9 +1,81 @@
 """
-Tools Package
--------------
-Shared tools available across multiple agents:
-- rag_tool.py: Queries workspace brand documents using the backend RAGService.
-- web_search.py: External live web and competitor search tool.
-- calculator.py: Mathematical and unit economics calculations.
-- database.py: Direct query tool for workspace memory, history, and deliverable catalogs.
+AI Shared Tools Package
+-----------------------
+Central repository of shared LangChain tools and direct helper functions
+available to all AI co-founders and specialized agents:
+
+- rag_tool:
+    Queries brand guidelines, customer personas, and indexed workspace documents in ChromaDB.
+- web_search:
+    External market intelligence, competitor research, and web verification.
+- database:
+    Direct MongoDB access to workspace settings, brand memory, and past deliverables.
+- calculator:
+    Deterministic mathematics, unit economics (CAC, LTV, Payback), and runway projections.
 """
+
+# RAG Tools
+from app.ai.tools.rag_tool import (
+    rag_tool,
+    query_workspace_knowledge,
+    query_workspace_knowledge_tool,
+)
+
+# Web Search Tools
+from app.ai.tools.web_search import (
+    web_search_tool,
+    web_search,
+    search_web,
+)
+
+# Database & Brand Memory Tools
+from app.ai.tools.database import (
+    database_tool,
+    query_workspace_database_tool,
+    get_workspace_profile,
+    query_brand_memories,
+    query_past_deliverables,
+)
+
+# Calculator & Financial Modeling Tools
+from app.ai.tools.calculator import (
+    calculator_tool,
+    calculator,
+    safe_calculate,
+    startup_financial_tool,
+    calculate_startup_metrics,
+)
+
+# Combined registry of all shared agent tools
+ALL_SHARED_TOOLS = [
+    rag_tool,
+    web_search_tool,
+    database_tool,
+    calculator_tool,
+    startup_financial_tool,
+]
+
+__all__ = [
+    # RAG
+    "rag_tool",
+    "query_workspace_knowledge",
+    "query_workspace_knowledge_tool",
+    # Web Search
+    "web_search_tool",
+    "web_search",
+    "search_web",
+    # Database
+    "database_tool",
+    "query_workspace_database_tool",
+    "get_workspace_profile",
+    "query_brand_memories",
+    "query_past_deliverables",
+    # Calculator
+    "calculator_tool",
+    "calculator",
+    "safe_calculate",
+    "startup_financial_tool",
+    "calculate_startup_metrics",
+    # All
+    "ALL_SHARED_TOOLS",
+]
