@@ -29,6 +29,13 @@ class Settings(BaseSettings):
     GROQ_API_KEY: str = ""
     GOOGLE_API_KEY: str = ""
 
+    # Optional Integrations
+    TAVILY_API_KEY: str = ""
+    NOTION_API_KEY: str = ""
+    NOTION_DATABASE_ID: str = ""
+    GMAIL_SENDER_EMAIL: str = ""
+    GMAIL_APP_PASSWORD: str = ""
+
     # CORS
     CORS_ORIGINS: List[str] = [
         "http://localhost:4200",
