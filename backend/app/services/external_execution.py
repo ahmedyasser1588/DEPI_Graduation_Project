@@ -1,0 +1,449 @@
+"""
+External Execution Service (Multi-Tenant Third-Party Dispatchers)
+-----------------------------------------------------------------
+Executes approved external actions (Gmail SMTP emails, Notion page exports)
+using the *customer workspace's own* connected credentials stored in MongoDB
+`user_integrations`. Falls back to `.env` development keys only if the workspace
+has not connected its own integration and system fallback keys are configured.
+"""
+
+import asyncio
+import base64
+import logging
+import smtplib
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+from typing import Any, Dict, List, Optional, Tuple
+
+import httpx
+from beanie import PydanticObjectId
+
+from app.core.config import settings
+from app.enums import IntegrationStatus, IntegrationType
+from app.models.deliverable import Deliverable
+from app.models.integration import UserIntegration
+from app.services.google_oauth import GoogleOAuthService
+from app.services.notion_oauth import NotionOAuthService
+
+logger = logging.getLogger(__name__)
+
+
+def _build_email_message(
+    sender_email: str,
+    recipient_email: str,
+    subject: str,
+    body: str,
+    recipient_name: str = "",
+) -> EmailMessage:
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = sender_email
+    msg["To"] = f"{recipient_name} <{recipient_email}>" if recipient_name else recipient_email
+    msg.set_content(body)
+    return msg
+
+
+def _send_smtp_ssl_blocking(
+    sender_email: str,
+    app_password: str,
+    recipient_email: str,
+    subject: str,
+    body: str,
+    recipient_name: str = "",
+) -> None:
+    """Sends a UTF-8 email through Gmail SMTP over SSL (port 465)."""
+    msg = _build_email_message(sender_email, recipient_email, subject, body, recipient_name)
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as server:
+        server.login(sender_email, app_password)
+        server.send_message(msg)
+
+
+async def _send_via_gmail_oauth_api(
+    integration: UserIntegration,
+    recipient_email: str,
+    subject: str,
+    body: str,
+    recipient_name: str = "",
+) -> Dict[str, Any]:
+    """
+    Sends email using Gmail REST API (`users/me/messages/send`) with the workspace's
+    Google OAuth 2.0 access_token, refreshing it automatically if expired.
+    """
+    access_token = integration.access_token
+    expires_raw = (integration.config or {}).get("token_expires_at")
+    needs_refresh = False
+
+    if expires_raw:
+        try:
+            exp_dt = datetime.fromisoformat(str(expires_raw))
+            if exp_dt.tzinfo is None:
+                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) >= (exp_dt - timedelta(minutes=2)):
+                needs_refresh = True
+        except ValueError:
+            pass
+
+    if (not access_token or needs_refresh) and integration.refresh_token:
+        refreshed = await GoogleOAuthService.refresh_access_token(integration.refresh_token)
+        access_token = refreshed["access_token"]
+        expires_in = int(refreshed.get("expires_in", 3600))
+        integration.access_token = access_token
+        integration.config = {
+            **(integration.config or {}),
+            "token_expires_at": (datetime.now(timezone.utc) + timedelta(seconds=expires_in)).isoformat(),
+        }
+        await integration.save()
+
+    msg = _build_email_message(
+        integration.account_name or "me", recipient_email, subject, body, recipient_name
+    )
+    raw_b64 = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        resp = await client.post(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={"raw": raw_b64},
+        )
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Gmail API error {resp.status_code}: {resp.text}")
+
+    data = resp.json()
+    return {
+        "dispatched": True,
+        "mode": "live_gmail_oauth2",
+        "platform": "Gmail",
+        "credential_source": "workspace_integration",
+        "sender_email": integration.account_name,
+        "recipient_email": recipient_email,
+        "subject": subject,
+        "gmail_message_id": data.get("id"),
+        "note": f"Real email sent via Google OAuth from {integration.account_name} to {recipient_email}.",
+    }
+
+
+def _markdown_to_notion_blocks(markdown_text: str, chunk_limit: int = 1800) -> List[Dict[str, Any]]:
+    """Converts Markdown text into valid Notion API paragraph/heading blocks."""
+    blocks: List[Dict[str, Any]] = []
+    for raw_line in markdown_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        # Notion API enforces a 2000-char limit per rich_text element
+        text = line[:chunk_limit]
+        if line.startswith("### "):
+            blocks.append({
+                "object": "block",
+                "type": "heading_3",
+                "heading_3": {"rich_text": [{"type": "text", "text": {"content": text[4:]}}]},
+            })
+        elif line.startswith("## "):
+            blocks.append({
+                "object": "block",
+                "type": "heading_2",
+                "heading_2": {"rich_text": [{"type": "text", "text": {"content": text[3:]}}]},
+            })
+        elif line.startswith("# "):
+            blocks.append({
+                "object": "block",
+                "type": "heading_1",
+                "heading_1": {"rich_text": [{"type": "text", "text": {"content": text[2:]}}]},
+            })
+        elif line.startswith("- ") or line.startswith("* "):
+            blocks.append({
+                "object": "block",
+                "type": "bulleted_list_item",
+                "bulleted_list_item": {"rich_text": [{"type": "text", "text": {"content": text[2:]}}]},
+            })
+        else:
+            blocks.append({
+                "object": "block",
+                "type": "paragraph",
+                "paragraph": {"rich_text": [{"type": "text", "text": {"content": text}}]},
+            })
+        if len(blocks) >= 95:  # Notion max 100 children per page creation call
+            break
+    return blocks
+
+
+class ExternalExecutionService:
+    """Multi-tenant external integration executor prioritizing workspace credentials."""
+
+    @staticmethod
+    async def _resolve_gmail_credentials(
+        workspace_id: PydanticObjectId,
+    ) -> Tuple[Optional[str], Optional[str], str]:
+        """
+        Resolves (sender_email, app_password, source) for a specific workspace.
+        Customer's own UserIntegration always takes top precedence.
+        """
+        integration = await UserIntegration.find_one(
+            UserIntegration.workspace_id == workspace_id,
+            UserIntegration.provider == IntegrationType.GMAIL,
+            UserIntegration.status == IntegrationStatus.CONNECTED,
+            UserIntegration.is_deleted == False,
+        )
+        if integration and integration.account_name and (
+            integration.access_token or integration.config.get("app_password")
+        ):
+            secret = integration.access_token or integration.config.get("app_password")
+            return integration.account_name.strip(), str(secret).strip(), "workspace_integration"
+
+        if settings.GMAIL_SENDER_EMAIL and settings.GMAIL_APP_PASSWORD:
+            return (
+                settings.GMAIL_SENDER_EMAIL.strip(),
+                settings.GMAIL_APP_PASSWORD.strip(),
+                "env_fallback",
+            )
+
+        return None, None, "none"
+
+    @staticmethod
+    async def _resolve_notion_credentials(
+        workspace_id: PydanticObjectId,
+    ) -> Tuple[Optional[str], Optional[str], str, str]:
+        """
+        Resolves (api_token, target_id, parent_type, source) for a workspace.
+        `parent_type` is 'database_id' or 'page_id'.
+        """
+        integration = await UserIntegration.find_one(
+            UserIntegration.workspace_id == workspace_id,
+            UserIntegration.provider == IntegrationType.NOTION,
+            UserIntegration.status == IntegrationStatus.CONNECTED,
+            UserIntegration.is_deleted == False,
+        )
+        if integration and integration.access_token:
+            cfg = integration.config or {}
+            if cfg.get("database_id"):
+                return (
+                    integration.access_token.strip(),
+                    str(cfg["database_id"]).strip(),
+                    "database_id",
+                    "workspace_integration",
+                )
+            if cfg.get("parent_page_id"):
+                return (
+                    integration.access_token.strip(),
+                    str(cfg["parent_page_id"]).strip(),
+                    "page_id",
+                    "workspace_integration",
+                )
+
+            # Auto-discover shared database or page granted during Notion OAuth popup
+            target_id, ptype = await NotionOAuthService.discover_default_target(
+                integration.access_token.strip()
+            )
+            if target_id and ptype:
+                cfg_key = "database_id" if ptype == "database_id" else "parent_page_id"
+                integration.config = {**cfg, cfg_key: target_id}
+                await integration.save()
+                return (
+                    integration.access_token.strip(),
+                    target_id,
+                    ptype,
+                    "workspace_integration",
+                )
+
+        if settings.NOTION_API_KEY and settings.NOTION_DATABASE_ID:
+            return (
+                settings.NOTION_API_KEY.strip(),
+                settings.NOTION_DATABASE_ID.strip(),
+                "database_id",
+                "env_fallback",
+            )
+
+        return None, None, "database_id", "none"
+
+    @staticmethod
+    async def dispatch_email(
+        workspace_id: PydanticObjectId,
+        payload: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """
+        Dispatches an approved email via:
+        1. Customer workspace's Google OAuth 2.0 Gmail REST API (if connected via popup),
+        2. Or workspace's Gmail SMTP App Password / `.env` fallback.
+        """
+        recipient_email = (
+            payload.get("recipient_email")
+            or payload.get("to")
+            or payload.get("email")
+            or ""
+        ).strip()
+        recipient_name = (payload.get("recipient_name") or payload.get("name") or "").strip()
+        subject = (payload.get("subject") or "Follow-up from our team").strip()
+        body = (payload.get("body") or payload.get("preview") or "").strip()
+
+        if not recipient_email:
+            return {
+                "dispatched": False,
+                "mode": "simulated",
+                "platform": "Gmail",
+                "credential_source": "none",
+                "requires_integration_setup": False,
+                "recipient_email": "",
+                "note": "Approved and logged in database. Skipped send: no recipient_email in payload.",
+            }
+
+        # Check for Workspace OAuth2 Gmail connection first
+        integration = await UserIntegration.find_one(
+            UserIntegration.workspace_id == workspace_id,
+            UserIntegration.provider == IntegrationType.GMAIL,
+            UserIntegration.status == IntegrationStatus.CONNECTED,
+            UserIntegration.is_deleted == False,
+        )
+        if integration and (integration.config or {}).get("auth_type") == "oauth2":
+            try:
+                return await _send_via_gmail_oauth_api(
+                    integration=integration,
+                    recipient_email=recipient_email,
+                    subject=subject,
+                    body=body,
+                    recipient_name=recipient_name,
+                )
+            except Exception as exc:
+                logger.error("Gmail OAuth REST API send failed: %s", exc, exc_info=True)
+                return {
+                    "dispatched": False,
+                    "mode": "failed",
+                    "platform": "Gmail",
+                    "credential_source": "workspace_integration",
+                    "sender_email": integration.account_name,
+                    "recipient_email": recipient_email,
+                    "error": str(exc),
+                    "note": f"Gmail OAuth delivery error: {str(exc)}",
+                }
+
+        sender_email, app_password, cred_source = await ExternalExecutionService._resolve_gmail_credentials(
+            workspace_id
+        )
+
+        if not sender_email or not app_password:
+            return {
+                "dispatched": False,
+                "mode": "simulated",
+                "platform": "Gmail",
+                "credential_source": cred_source,
+                "requires_integration_setup": True,
+                "recipient_email": recipient_email,
+                "note": "Approved and logged in database. Connect Gmail via Google OAuth in Integrations to send live emails.",
+            }
+
+        try:
+            await asyncio.to_thread(
+                _send_smtp_ssl_blocking,
+                sender_email,
+                app_password,
+                recipient_email,
+                subject,
+                body,
+                recipient_name,
+            )
+            return {
+                "dispatched": True,
+                "mode": "live_smtp",
+                "platform": "Gmail",
+                "credential_source": cred_source,
+                "sender_email": sender_email,
+                "recipient_email": recipient_email,
+                "subject": subject,
+                "note": f"Real email sent from {sender_email} to {recipient_email}.",
+            }
+        except Exception as exc:
+            logger.error("Gmail SMTP dispatch failed: %s", exc, exc_info=True)
+            return {
+                "dispatched": False,
+                "mode": "failed",
+                "platform": "Gmail",
+                "credential_source": cred_source,
+                "sender_email": sender_email,
+                "recipient_email": recipient_email,
+                "error": str(exc),
+                "note": f"SMTP delivery error: {str(exc)}",
+            }
+
+    @staticmethod
+    async def sync_deliverable_to_notion(
+        workspace_id: PydanticObjectId,
+        deliverable: Deliverable,
+    ) -> Dict[str, Any]:
+        """
+        Exports a Deliverable as a formatted page in the customer's Notion workspace.
+        """
+        token, target_id, parent_type, cred_source = await ExternalExecutionService._resolve_notion_credentials(
+            workspace_id
+        )
+
+        if not token or not target_id:
+            return {
+                "synced": False,
+                "mode": "not_configured",
+                "credential_source": cred_source,
+                "requires_integration_setup": True,
+                "note": "Connect Notion (API integration token + database_id or parent_page_id) in Integrations to export.",
+            }
+
+        blocks = _markdown_to_notion_blocks(deliverable.content_markdown)
+        parent_obj = {parent_type: target_id}
+        properties_obj: Dict[str, Any] = {
+            "title": {
+                "title": [
+                    {
+                        "type": "text",
+                        "text": {"content": f"[{deliverable.tracking_code}] {deliverable.title}"[:180]},
+                    }
+                ]
+            }
+        }
+        if parent_type == "database_id":
+            properties_obj = {
+                "Name": {
+                    "title": [
+                        {
+                            "type": "text",
+                            "text": {"content": f"[{deliverable.tracking_code}] {deliverable.title}"[:180]},
+                        }
+                    ]
+                }
+            }
+
+        request_body = {
+            "parent": parent_obj,
+            "properties": properties_obj,
+            "children": blocks,
+        }
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Notion-Version": "2022-06-28",
+            "Content-Type": "application/json",
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await client.post("https://api.notion.com/v1/pages", json=request_body, headers=headers)
+            if resp.status_code >= 400:
+                return {
+                    "synced": False,
+                    "mode": "failed",
+                    "credential_source": cred_source,
+                    "error": resp.text,
+                    "note": f"Notion API returned {resp.status_code}",
+                }
+            data = resp.json()
+            return {
+                "synced": True,
+                "mode": "live_notion",
+                "credential_source": cred_source,
+                "page_id": data.get("id"),
+                "url": data.get("url"),
+                "note": "Deliverable synced to customer Notion workspace.",
+            }
+        except Exception as exc:
+            logger.error("Notion export failed: %s", exc, exc_info=True)
+            return {
+                "synced": False,
+                "mode": "failed",
+                "credential_source": cred_source,
+                "error": str(exc),
+                "note": f"Notion sync error: {str(exc)}",
+            }

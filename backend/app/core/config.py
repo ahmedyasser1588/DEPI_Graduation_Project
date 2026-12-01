@@ -1,6 +1,9 @@
+from pathlib import Path
 from typing import List, Union
 from pydantic import AnyHttpUrl, validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_ROOT_ENV = Path(__file__).resolve().parents[3] / ".env"
 
 
 class Settings(BaseSettings):
@@ -29,10 +32,17 @@ class Settings(BaseSettings):
     GROQ_API_KEY: str = ""
     GOOGLE_API_KEY: str = ""
 
-    # Optional Integrations
+    # Optional Integrations & Google OAuth 2.0
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_AUTH_REDIRECT_URI: str = "http://localhost:8001/api/v1/auth/google/callback"
+    GOOGLE_GMAIL_REDIRECT_URI: str = "http://localhost:8001/api/v1/ops/integrations/gmail/oauth-callback"
     TAVILY_API_KEY: str = ""
     NOTION_API_KEY: str = ""
     NOTION_DATABASE_ID: str = ""
+    NOTION_CLIENT_ID: str = ""
+    NOTION_CLIENT_SECRET: str = ""
+    NOTION_REDIRECT_URI: str = "http://localhost:8001/api/v1/ops/integrations/notion/oauth-callback"
     GMAIL_SENDER_EMAIL: str = ""
     GMAIL_APP_PASSWORD: str = ""
 
@@ -44,7 +54,7 @@ class Settings(BaseSettings):
     ]
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(str(_ROOT_ENV), ".env"),
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="allow",

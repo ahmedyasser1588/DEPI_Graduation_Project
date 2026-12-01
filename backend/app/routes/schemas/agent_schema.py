@@ -26,6 +26,11 @@ class AgentHireRequest(BaseModel):
     custom_instructions: Optional[str] = Field(default=None, description="Custom prompt instructions or tone preference")
 
 
+class HiredAgentUpdateRequest(BaseModel):
+    status: Optional[AgentStatus] = Field(default=None, description="active, paused, or terminated")
+    custom_instructions: Optional[str] = None
+
+
 class HiredAgentResponse(BaseModel):
     id: str
     workspace_id: str

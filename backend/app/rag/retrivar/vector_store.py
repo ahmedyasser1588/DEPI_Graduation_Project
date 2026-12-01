@@ -1,6 +1,6 @@
 import hashlib
 import logging
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from langchain_core.documents import Document
 from langchain_chroma import Chroma
 from app.rag.retrivar.embedding import get_embedding
@@ -42,3 +42,28 @@ def create_vector_store(chunks: List[Document]) -> Chroma:
         vs.add_documents(documents=chunks, ids=ids)
 
     return vs
+
+
+def delete_document_chunks(document_id: str, workspace_id: Optional[str] = None) -> int:
+    """Removes all chunks belonging to a document (scoped by workspace) from ChromaDB."""
+    vs = get_vector_store()
+    if workspace_id:
+        where_filter: Dict[str, Any] = {
+            "$and": [
+                {"document_id": str(document_id)},
+                {"workspace_id": str(workspace_id)},
+            ]
+        }
+    else:
+        where_filter = {"document_id": str(document_id)}
+
+    try:
+        existing = vs.get(where=where_filter)
+        ids = existing.get("ids", [])
+        if ids:
+            vs.delete(ids=ids)
+            logger.info("Deleted %d chunks for document_id=%s", len(ids), document_id)
+        return len(ids)
+    except Exception as exc:
+        logger.warning("Failed to delete chunks for document_id=%s: %s", document_id, exc)
+        return 0

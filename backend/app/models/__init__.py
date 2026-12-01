@@ -28,6 +28,11 @@ from app.models.memory import (
     DocumentMetadata,
     BrandMemory,
 )
+from app.models.approval import (
+    ApprovalRequest,
+    ApprovalStatus,
+    ExternalActionType,
+)
 from app.enums import (
     AgentCategory,
     AgentSource,
@@ -48,6 +53,7 @@ ALL_DOCUMENT_MODELS = [
     Conversation,
     ChatMessage,
     Deliverable,
+    ApprovalRequest,
     UserIntegration,
     WorkspaceSubscription,
     DocumentMetadata,
@@ -77,6 +83,9 @@ __all__ = [
     "StartupBilling",
     "DocumentMetadata",
     "BrandMemory",
+    "ApprovalRequest",
+    "ApprovalStatus",
+    "ExternalActionType",
     "AgentCategory",
     "AgentSource",
     "AgentStatus",

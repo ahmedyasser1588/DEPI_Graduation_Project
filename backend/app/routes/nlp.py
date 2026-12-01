@@ -1,61 +1,31 @@
-from fastapi import APIRouter, HTTPException, status
-from app.routes.schemas import SearchRequest, SearchResultItem, RAGQueryRequest, RAGQueryResponse
-from app.enums import ResponseSignal
-from app.rag import RAGService
+from fastapi import APIRouter, Depends
+
+from app.controllers import KnowledgeController
+from app.core.security import get_current_user
+from app.models.user import User
+from app.routes.schemas import RAGQueryRequest, RAGQueryResponse, SearchRequest
 
 nlp_router = APIRouter(
     prefix="/api/v1/nlp",
-    tags=["NLP & RAG"]
+    tags=["NLP & Multi-Tenant RAG"],
 )
-
-_rag_service_instance = None
-
-
-def get_rag_service() -> RAGService:
-    global _rag_service_instance
-    if _rag_service_instance is None:
-        _rag_service_instance = RAGService()
-    return _rag_service_instance
 
 
 @nlp_router.post("/index/search/{workspace_id}")
-async def search_index(workspace_id: str, request: SearchRequest):
-    """Semantic vector search across brand workspace documents."""
-    try:
-        service = get_rag_service()
-        docs = service.retrieve(question=request.query, top_k=request.limit)
-        return {
-            "signal": ResponseSignal.SEARCH_VECTOR_DB_SUCCESS.value,
-            "workspace_id": workspace_id,
-            "results": [
-                {
-                    "content": d.page_content,
-                    "metadata": d.metadata
-                }
-                for d in docs
-            ]
-        }
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Search failed: {str(e)}"
-        )
+async def search_index(
+    workspace_id: str,
+    request: SearchRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Tenant-isolated semantic + keyword vector search across workspace documents."""
+    return await KnowledgeController.search_knowledge(workspace_id, current_user, request)
 
 
 @nlp_router.post("/index/answer/{workspace_id}", response_model=RAGQueryResponse)
-async def answer_rag_question(workspace_id: str, request: RAGQueryRequest):
-    """Execute end-to-end RAG query grounded in workspace documents with citations."""
-    try:
-        service = get_rag_service()
-        result = service.ask(question=request.question, top_k=request.limit)
-        return RAGQueryResponse(
-            signal=ResponseSignal.RAG_ANSWER_SUCCESS.value,
-            answer=result["answer"],
-            sources=result["sources"],
-            total_sources=result["total_sources"]
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"RAG generation failed: {str(e)}"
-        )
+async def answer_rag_question(
+    workspace_id: str,
+    request: RAGQueryRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Tenant-isolated end-to-end RAG answer grounded in workspace Knowledge Base."""
+    return await KnowledgeController.answer_question(workspace_id, current_user, request)

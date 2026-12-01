@@ -85,6 +85,11 @@ def get_bm25_index():
         return None, []
 
 
+def invalidate_bm25_cache() -> None:
+    """Clears the cached BM25 index after new documents are ingested or deleted."""
+    get_bm25_index.cache_clear()
+
+
 def bm25_search(
     query: str,
     top_k: int = 15,
@@ -147,15 +152,37 @@ class AdvancedRAGRetriever(BaseRetriever):
     initial_k: int = Field(default_factory=lambda: settings.initial_k)
     metadata_filter: Optional[Dict[str, Any]] = None
 
+    def _safe_dense_search(
+        self,
+        vs: Any,
+        query: str,
+        k: int,
+        use_mmr: bool = False,
+    ) -> List[Document]:
+        """Executes Chroma dense/MMR search safely when collection or filter is empty."""
+        filter_kwargs = {"filter": self.metadata_filter} if self.metadata_filter else {}
+        try:
+            if use_mmr:
+                return vs.max_marginal_relevance_search(
+                    query,
+                    k=k,
+                    fetch_k=self.initial_k,
+                    lambda_mult=settings.mmr_lambda,
+                    **filter_kwargs,
+                )
+            return vs.similarity_search(query, k=k, **filter_kwargs)
+        except Exception as exc:
+            logger.warning("Chroma search returned empty due to error/empty store: %s", exc)
+            return []
+
     def _get_relevant_documents(
         self, query: str, *, run_manager: Optional[CallbackManagerForRetrieverRun] = None
     ) -> List[Document]:
         vs = get_vector_store()
-        filter_kwargs = {"filter": self.metadata_filter} if self.metadata_filter else {}
 
         if self.strategy == "hybrid":
             # 1. Dense Semantic Search from ChromaDB
-            dense_candidates = vs.similarity_search(query, k=self.initial_k, **filter_kwargs)
+            dense_candidates = self._safe_dense_search(vs, query, k=self.initial_k)
 
             # 2. Sparse Lexical Search from BM25
             bm25_candidates = bm25_search(query, top_k=self.initial_k, metadata_filter=self.metadata_filter)
@@ -167,23 +194,17 @@ class AdvancedRAGRetriever(BaseRetriever):
             return rerank_documents(query, fused_candidates, top_k=self.top_k)
 
         elif self.strategy == "rerank":
-            candidates = vs.similarity_search(query, k=self.initial_k, **filter_kwargs)
+            candidates = self._safe_dense_search(vs, query, k=self.initial_k)
             return rerank_documents(query, candidates, top_k=self.top_k)
 
         elif self.strategy == "bm25":
             return bm25_search(query, top_k=self.top_k, metadata_filter=self.metadata_filter)
 
         elif self.strategy == "mmr":
-            return vs.max_marginal_relevance_search(
-                query,
-                k=self.top_k,
-                fetch_k=self.initial_k,
-                lambda_mult=settings.mmr_lambda,
-                **filter_kwargs
-            )
+            return self._safe_dense_search(vs, query, k=self.top_k, use_mmr=True)
 
         else:
-            return vs.similarity_search(query, k=self.top_k, **filter_kwargs)
+            return self._safe_dense_search(vs, query, k=self.top_k)
 
 
 def get_retriver(

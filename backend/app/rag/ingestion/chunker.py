@@ -1,6 +1,6 @@
 import re
 import json
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from app.rag.configuration.settings import settings
@@ -36,11 +36,16 @@ def metadata_fixer(metadata: Dict[str, Any]) -> Dict[str, Any]:
     return cleaned
 
 
-def chunk_documents(docs: List[Document], inject_context: bool = True) -> List[Document]:
+def chunk_documents(
+    docs: List[Document],
+    inject_context: bool = True,
+    chunk_size: Optional[int] = None,
+    chunk_overlap: Optional[int] = None,
+) -> List[Document]:
     """Cleans, chunks, and sanitizes documents, assigning deterministic chunk metadata."""
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size=settings.chunk_size,
-        chunk_overlap=settings.chunk_overlap,
+        chunk_size=chunk_size or settings.chunk_size,
+        chunk_overlap=chunk_overlap if chunk_overlap is not None else settings.chunk_overlap,
         length_function=len,
         separators=["\n\n", "\n", ". ", " ", ""],
         add_start_index=True,

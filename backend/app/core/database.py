@@ -1,8 +1,6 @@
 import logging
 from motor.motor_asyncio import AsyncIOMotorClient
 from beanie import init_beanie
-import chromadb
-from chromadb.config import Settings as ChromaSettings
 
 from app.core.config import settings
 from app.models import ALL_DOCUMENT_MODELS
@@ -30,8 +28,15 @@ async def init_mongodb():
 
 
 def init_chromadb():
-    """Initialize ChromaDB client for vector storage and RAG."""
+    """Initialize ChromaDB client for vector storage and RAG (lazy import)."""
     logger.info("Connecting to ChromaDB at %s:%s", settings.CHROMA_HOST, settings.CHROMA_PORT)
+    try:
+        import chromadb
+        from chromadb.config import Settings as ChromaSettings
+    except Exception as e:
+        logger.warning("ChromaDB import skipped (%s).", e)
+        return
+
     try:
         db_manager.chroma_client = chromadb.HttpClient(
             host=settings.CHROMA_HOST,

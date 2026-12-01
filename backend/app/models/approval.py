@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import Enum
-from typing import Optional, Dict, Any
+from typing import Annotated, Optional, Dict, Any
 from beanie import PydanticObjectId, Indexed
 from pydantic import Field
 from app.models.base import StartupScopedDocument
@@ -20,6 +20,7 @@ class ExternalActionType(str, Enum):
     EMAIL_OUTREACH = "email_outreach"
     WHATSAPP_MESSAGE = "whatsapp_message"
     SALES_CALL = "sales_call"
+    DISCOUNT_APPROVAL = "discount_approval"
     CAMPAIGN_UPDATE = "campaign_update"
     THIRD_PARTY_INTEGRATION = "third_party_integration"
 
@@ -29,9 +30,13 @@ class ApprovalRequest(StartupScopedDocument):
     Approval Center Request.
     Enforces Human-in-the-Loop governance before any agent executes an external action.
     """
-    proposed_by_employee_id: PydanticObjectId = Field(
-        ...,
+    proposed_by_employee_id: Optional[PydanticObjectId] = Field(
+        default=None,
         description="The AI employee that prepared this action"
+    )
+    proposed_by_name: str = Field(
+        default="Karim",
+        description="Display name of the proposing AI employee"
     )
     action_type: ExternalActionType = Field(..., description="Category of external action")
     destination_platform: str = Field(
@@ -54,7 +59,7 @@ class ApprovalRequest(StartupScopedDocument):
     )
     
     # Review & Audit Trail
-    status: Indexed(ApprovalStatus) = Field(
+    status: Annotated[ApprovalStatus, Indexed()] = Field(
         default=ApprovalStatus.PENDING,
         description="Current approval status"
     )

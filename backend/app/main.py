@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.core.database import init_mongodb, init_chromadb, close_mongodb
+from app.db.seed_catalog import seed_agent_catalog
 from app.routes import (
     base_router,
     auth_router,
@@ -12,6 +13,10 @@ from app.routes import (
     agents_router,
     data_router,
     nlp_router,
+    chat_router,
+    approvals_router,
+    deliverables_router,
+    ops_router,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -23,6 +28,10 @@ async def lifespan(app: FastAPI):
     """Application lifespan: Startup and Shutdown lifecycle events."""
     logger.info("Initializing %s API services...", settings.PROJECT_NAME)
     await init_mongodb()
+    try:
+        await seed_agent_catalog()
+    except Exception as exc:
+        logger.warning("Agent catalog auto-seed skipped during startup: %s", exc)
     init_chromadb()
     yield
     logger.info("Gracefully closing %s API connections...", settings.PROJECT_NAME)
@@ -31,7 +40,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
-    description="Autonomous AI workforce platform with specialized AI employees, multi-tenancy, and integrated RAG.",
+    description="Autonomous AI workforce platform (Mowuzzuf.ai) with specialized AI employees, multi-tenancy, HITL approvals, and integrated RAG.",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -52,3 +61,7 @@ app.include_router(workspaces_router)
 app.include_router(agents_router)
 app.include_router(data_router)
 app.include_router(nlp_router)
+app.include_router(chat_router)
+app.include_router(approvals_router)
+app.include_router(deliverables_router)
+app.include_router(ops_router)

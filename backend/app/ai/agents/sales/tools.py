@@ -11,8 +11,11 @@ Dedicated sales tools for Karim (Deal Closer):
 
 import re
 import logging
-from typing import Optional, Dict, Any, List
+from contextvars import ContextVar
+from typing import Optional, Dict, Any, List, Set
 from langchain_core.tools import tool
+
+active_hired_roles_ctx: ContextVar[Optional[Set[str]]] = ContextVar("active_hired_roles_ctx", default=None)
 
 # Schemas import (Clean architecture: input schemas defined in schemas.py)
 from app.ai.agents.sales.schemas import (
@@ -413,10 +416,30 @@ def check_specialist_availability(
             "can_delegate": True,
             "specialist": spec,
             "action": "delegate_to_orchestrator",
-            "message": f"Alex is available to coordinate across the team."
+            "message": "Alex is available to coordinate across the team."
         }
 
-    # Gated by subscription for paid specialists (Nora, Tarek, Salma, Youssef)
+    # Check live workspace hired roles if running inside ChatController context
+    active_roles = active_hired_roles_ctx.get()
+    role_map = {
+        "marketing": "marketing_specialist",
+        "research": "market_customer_researcher",
+        "finance": "financial_analyst",
+        "pitch": "pitch_advisor",
+    }
+    if active_roles is not None and role_map.get(matched_key) in active_roles:
+        return {
+            "is_hired": True,
+            "can_delegate": True,
+            "specialist": spec,
+            "action": "handoff_allowed",
+            "message": (
+                f"{spec['name']} ({spec['role']}) is currently active in this workspace. "
+                "You can collaborate or recommend handing off this task to their chat thread."
+            ),
+        }
+
+    # Gated by subscription for unhired specialists (Nora, Tarek, Salma, Youssef)
     return {
         "is_hired": False,
         "can_delegate": False,

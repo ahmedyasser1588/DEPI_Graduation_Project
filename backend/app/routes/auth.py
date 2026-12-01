@@ -1,73 +1,92 @@
-from fastapi import APIRouter, HTTPException, status
-from app.routes.schemas import UserRegisterRequest, UserLoginRequest, UserResponse, TokenResponse
+from typing import Optional
+from fastapi import APIRouter, Depends, Query, status
+
+from app.controllers import AuthController
+from app.core.security import get_current_user
 from app.models.user import User
-from app.models.workspace import Workspace
+from app.routes.schemas import (
+    GoogleAuthRequest,
+    GoogleAuthUrlResponse,
+    PasswordChangeRequest,
+    SwitchWorkspaceRequest,
+    TokenResponse,
+    UserLoginRequest,
+    UserRegisterRequest,
+    UserResponse,
+    UserUpdateRequest,
+)
 
 auth_router = APIRouter(
     prefix="/api/v1/auth",
-    tags=["Authentication"]
+    tags=["Authentication"],
 )
 
 
-@auth_router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+@auth_router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(request: UserRegisterRequest):
-    """Register a new user account and provision default brand workspace."""
-    existing_user = await User.find_one(User.email == request.email)
-    if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="A user with this email address already exists."
-        )
-
-    # Note: In production, hash password via passlib bcrypt
-    user = User(
-        email=request.email,
-        hashed_password=f"hash_{request.password}",
-        full_name=request.full_name
-    )
-    await user.insert()
-
-    # Automatically create initial workspace if requested
-    workspace_name = request.workspace_name or f"{request.full_name}'s Workspace"
-    workspace = Workspace(
-        owner_id=user.id,
-        name=workspace_name,
-        slug=workspace_name.lower().replace(" ", "-")
-    )
-    await workspace.insert()
-
-    user.current_active_workspace_id = workspace.id
-    await user.save()
-
-    return UserResponse(
-        id=str(user.id),
-        email=user.email,
-        full_name=user.full_name,
-        is_active=user.is_active,
-        current_active_workspace_id=str(user.current_active_workspace_id)
-    )
+    """Register a new founder account, provision default workspace + Alex, and issue JWT."""
+    return await AuthController.register(request)
 
 
 @auth_router.post("/login", response_model=TokenResponse)
 async def login(request: UserLoginRequest):
-    """Authenticate user credentials and issue session JWT token."""
-    user = await User.find_one(User.email == request.email)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password."
-        )
+    """Authenticate email & password and issue a Bearer JWT token."""
+    return await AuthController.login(request)
 
-    user_response = UserResponse(
-        id=str(user.id),
-        email=user.email,
-        full_name=user.full_name,
-        is_active=user.is_active,
-        current_active_workspace_id=str(user.current_active_workspace_id) if user.current_active_workspace_id else None
+
+@auth_router.get("/google/url", response_model=GoogleAuthUrlResponse)
+async def get_google_login_url(
+    redirect_uri: Optional[str] = Query(default=None, description="Frontend or API callback URL"),
+):
+    """Generate Google OAuth 2.0 Sign-In authorization URL."""
+    return AuthController.get_google_login_url(redirect_uri=redirect_uri)
+
+
+@auth_router.post("/google", response_model=TokenResponse)
+async def google_sign_in(request: GoogleAuthRequest):
+    """Sign in or register using a Google OAuth authorization code or ID token."""
+    return await AuthController.authenticate_with_google(request)
+
+
+@auth_router.get("/google/callback", response_model=TokenResponse)
+async def google_login_callback(
+    code: str = Query(...),
+    state: Optional[str] = Query(default=None),
+):
+    """Browser redirect callback for testing Google Sign-In directly via API."""
+    return await AuthController.authenticate_with_google(
+        GoogleAuthRequest(code=code, state=state)
     )
 
-    return TokenResponse(
-        access_token="mock_dev_jwt_token_for_testing",
-        token_type="bearer",
-        user=user_response
-    )
+
+@auth_router.get("/me", response_model=UserResponse)
+async def get_me(current_user: User = Depends(get_current_user)):
+    """Retrieve currently authenticated user profile."""
+    return await AuthController.get_profile(current_user)
+
+
+@auth_router.patch("/me", response_model=UserResponse)
+async def update_me(
+    request: UserUpdateRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Update authenticated user's profile fields."""
+    return await AuthController.update_profile(current_user, request)
+
+
+@auth_router.post("/change-password")
+async def change_password(
+    request: PasswordChangeRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Change authenticated user's password after verifying current password."""
+    return await AuthController.change_password(current_user, request)
+
+
+@auth_router.post("/switch-workspace", response_model=UserResponse)
+async def switch_workspace(
+    request: SwitchWorkspaceRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Switch user's active brand workspace."""
+    return await AuthController.switch_workspace(current_user, request.workspace_id)

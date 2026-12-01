@@ -13,6 +13,7 @@ Implements Karim's reasoning and tool-calling execution as a compiled LangGraph 
     * `deliverable_evaluator` -> END
 """
 
+import json
 import logging
 from typing import Annotated, Sequence, TypedDict, Optional, List, Dict, Any, Literal
 
@@ -189,28 +190,62 @@ async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
             metadata={"agent": "Karim", "domain": "sales"},
         )
 
-    # Check for HITL tool calls or outputs
+    # Check for HITL tool outputs or Marketplace upsells
     pending_approval: Optional[PendingApprovalAction] = None
     marketplace_upsell: Optional[Dict[str, Any]] = None
 
     for msg in messages:
-        # Check ToolMessages or tool call responses
-        if hasattr(msg, "content") and isinstance(msg.content, str):
-            if "pending_founder_approval" in msg.content or "Approval Center" in msg.content:
+        if not (hasattr(msg, "content") and isinstance(msg.content, str)):
+            continue
+        raw_content = msg.content.strip()
+
+        parsed_tool_data: Optional[Dict[str, Any]] = None
+        if raw_content.startswith("{") and raw_content.endswith("}"):
+            try:
+                candidate = json.loads(raw_content)
+                if isinstance(candidate, dict):
+                    parsed_tool_data = candidate
+            except json.JSONDecodeError:
+                parsed_tool_data = None
+
+        if parsed_tool_data and parsed_tool_data.get("status") == "pending_founder_approval":
+            recipient = parsed_tool_data.get("recipient", {})
+            email_payload = parsed_tool_data.get("payload", {})
+            pending_approval = PendingApprovalAction(
+                action_type=parsed_tool_data.get("action_type", "email_outreach"),
+                destination_platform=parsed_tool_data.get("destination_platform", "Gmail"),
+                payload={
+                    "recipient_name": recipient.get("name", ""),
+                    "recipient_email": recipient.get("email", ""),
+                    "subject": email_payload.get("subject", ""),
+                    "body": email_payload.get("body", ""),
+                    "stage": email_payload.get("stage", "Initial Contact"),
+                },
+                justification="Outbound email outreach prepared for prospect and requires founder approval.",
+                requires_approval=True,
+            )
+        elif "pending_founder_approval" in raw_content or "Approval Center" in raw_content:
+            if pending_approval is None:
                 pending_approval = PendingApprovalAction(
                     action_type="email_outreach",
                     destination_platform="Gmail",
                     payload={"preview": final_text[:300]},
                     justification="Outbound email outreach prepared for prospect and requires founder approval.",
-                    requires_approval=True
+                    requires_approval=True,
                 )
-            if "marketplace_card" in msg.content or "Marketplace" in msg.content:
+
+        if parsed_tool_data and parsed_tool_data.get("action") == "marketplace_upsell":
+            card = parsed_tool_data.get("marketplace_card")
+            if isinstance(card, dict):
+                marketplace_upsell = card
+        elif "marketplace_card" in raw_content or "Marketplace" in raw_content:
+            if marketplace_upsell is None:
                 for agent_key in ["Nora", "Tarek", "Salma", "Youssef"]:
-                    if agent_key in msg.content:
+                    if agent_key in raw_content:
                         marketplace_upsell = {
                             "agent_name": agent_key,
                             "price": "$5/month",
-                            "cta": f"Hire {agent_key} from Marketplace"
+                            "cta": f"Hire {agent_key} from Marketplace",
                         }
                         break
 

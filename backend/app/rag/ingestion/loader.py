@@ -126,6 +126,44 @@ def _register_uploaded_metadata(doc_id: str, title: str, source_format: str):
         logger.warning(f"Could not update metadata file: {e}")
 
 
+def load_workspace_file(
+    file_path: Path,
+    workspace_id: str,
+    document_id: str,
+    original_filename: str,
+) -> List[Document]:
+    """
+    Loads a single saved workspace file (PDF, TXT, or MD) and tags every Document
+    with strict multi-tenant `workspace_id` and `document_id` metadata.
+    """
+    ext = Path(original_filename).suffix.lower()
+    title = Path(original_filename).stem.replace("_", " ").replace("-", " ")
+
+    if ext == ".pdf":
+        loader = PyPDFLoader(str(file_path))
+        loaded_docs = loader.load()
+    elif ext in {".txt", ".md"}:
+        loader = TextLoader(str(file_path), encoding="utf-8")
+        loaded_docs = loader.load()
+    else:
+        raise ValueError(f"Unsupported file format: {ext}")
+
+    valid_docs: List[Document] = []
+    for doc in loaded_docs:
+        if not doc.page_content or not doc.page_content.strip():
+            continue
+        doc.metadata["workspace_id"] = str(workspace_id)
+        doc.metadata["document_id"] = str(document_id)
+        doc.metadata["source"] = original_filename
+        doc.metadata["title"] = title
+        doc.metadata["type"] = "uploaded_doc"
+        doc.metadata["section"] = "Knowledge Base"
+        doc.metadata["source_format"] = ext.lstrip(".")
+        valid_docs.append(doc)
+
+    return valid_docs
+
+
 def load_uploaded_files(uploaded_files: list) -> List[Document]:
     """Loads and parses files uploaded via Streamlit (PDF, TXT, MD) and registers them in metadata."""
     import tempfile

@@ -31,6 +31,7 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+client_secret*.json
 
 # Database & Chroma local data storage
 data/
