@@ -97,6 +97,23 @@ class SalesPlaybookDeliverable(BaseModel):
         )
 
 
+class LeadSentimentAnalysis(BaseModel):
+    """Real-time sentiment and buying intent analysis of the prospect."""
+    sentiment: str = Field(default="neutral", description="Detected customer sentiment: positive, curious, skeptical, price_resistant, frustrated, or ready_to_buy")
+    buying_intent_score: float = Field(default=0.5, description="Buying intent probability between 0.0 (unlikely) and 1.0 (ready to purchase)")
+    buying_signals: List[str] = Field(default_factory=list, description="Key detected buying signals or pain indicators")
+    recommended_closing_tactic: Optional[str] = Field(None, description="Recommended closing technique based on buying temperature")
+
+
+class PendingApprovalAction(BaseModel):
+    """Structured pending external action requiring human founder sign-off."""
+    action_type: str = Field(..., description="Action category (e.g., email_outreach, discount_approval)")
+    destination_platform: str = Field(default="Gmail", description="Target channel or tool")
+    payload: Dict[str, Any] = Field(..., description="Details of the proposal (recipient, subject, body, discount %)")
+    justification: str = Field(..., description="Karim's commercial rationale for why the founder should approve this")
+    requires_approval: bool = Field(default=True, description="Strict HITL gate flag")
+
+
 class SalesAgentResponse(BaseModel):
     """Standard response model returned by Karim's execution node."""
     reply: str = Field(..., description="Conversational explanation or immediate advice for the founder")
@@ -109,4 +126,16 @@ class SalesAgentResponse(BaseModel):
     follow_up_suggestions: List[str] = Field(
         default_factory=list,
         description="2-3 relevant next questions the founder can ask"
+    )
+    sentiment_analysis: Optional[LeadSentimentAnalysis] = Field(
+        default=None,
+        description="Real-time prospect sentiment and buying signal tracking"
+    )
+    pending_approval: Optional[PendingApprovalAction] = Field(
+        default=None,
+        description="Populated if Karim triggered an action gated by Human-in-the-Loop review"
+    )
+    marketplace_upsell: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Marketplace upsell card if prospect requested an unhired specialist capability"
     )

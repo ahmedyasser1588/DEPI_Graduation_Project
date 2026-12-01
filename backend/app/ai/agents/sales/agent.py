@@ -33,6 +33,8 @@ from app.ai.agents.sales.prompts import SALES_SYSTEM_PROMPT
 from app.ai.agents.sales.schemas import (
     SalesAgentResponse,
     SalesPlaybookDeliverable,
+    LeadSentimentAnalysis,
+    PendingApprovalAction,
 )
 from app.ai.agents.sales.tools import SALES_TOOLS, query_workspace_knowledge
 from app.ai.tools import ALL_SHARED_TOOLS
@@ -56,10 +58,13 @@ ACTIVE_SALES_TOOLS = SALES_TOOLS + ALL_SHARED_TOOLS
 # ==============================================================================
 
 class SalesAgentState(TypedDict):
-    """Internal StateGraph state schema for Karim."""
+    """Internal StateGraph state schema for Karim with advanced agentic tracking."""
     messages: Annotated[Sequence[BaseMessage], add_messages]
     workspace_id: Optional[str]
     deliverable: Optional[DeliverableDraft]
+    sentiment_analysis: Optional[LeadSentimentAnalysis]
+    pending_approval: Optional[PendingApprovalAction]
+    marketplace_upsell: Optional[Dict[str, Any]]
 
 
 # ==============================================================================
@@ -122,9 +127,46 @@ def should_continue(state: SalesAgentState) -> Literal["tools", "deliverable_eva
     return "deliverable_evaluator"
 
 
+def _analyze_lead_sentiment(text: str) -> LeadSentimentAnalysis:
+    """Extracts prospect sentiment, buying intent, and signals from conversation."""
+    lower = text.lower()
+    signals = []
+    sentiment = "curious"
+    intent_score = 0.5
+    closing_tactic = "Value Demonstration"
+
+    # Buying signals
+    if any(k in lower for k in ["كم السعر", "بكم", "pricing", "cost", "how much", "اشتراك", "عقد"]):
+        signals.append("Pricing & Investment Inquiry")
+        intent_score += 0.2
+    if any(k in lower for k in ["طريقة الدفع", "contract", "payment", "فاتورة", "visa", "start now", "جاهز"]):
+        signals.append("Immediate Purchase Intent")
+        sentiment = "ready_to_buy"
+        intent_score = 0.95
+        closing_tactic = "Direct Close (Urgency + Payment Link)"
+    if any(k in lower for k in ["غالي", "expensive", "too much", "ميزانية", "budget", "discount", "خصم"]):
+        signals.append("Price Resistance / Margin Scrutiny")
+        sentiment = "price_resistant"
+        intent_score = 0.45
+        closing_tactic = "ROI Framing & Scope Reduction"
+    if any(k in lower for k in ["منافس", "competitor", "غيركم", "بديل"]):
+        signals.append("Competitor Comparison")
+        sentiment = "skeptical"
+        closing_tactic = "Differentiator Matrix (Feature Advantage)"
+
+    intent_score = max(0.1, min(1.0, intent_score))
+    return LeadSentimentAnalysis(
+        sentiment=sentiment,
+        buying_intent_score=intent_score,
+        buying_signals=signals if signals else ["General Qualification Inquiry"],
+        recommended_closing_tactic=closing_tactic,
+    )
+
+
 async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
     """
-    Node 3: Evaluates whether to package a DeliverableDraft for Notion / MongoDB.
+    Node 3: Evaluates whether to package a DeliverableDraft for Notion / MongoDB,
+    and extracts HITL pending approvals, marketplace upsells, and buying signals.
     """
     messages = state["messages"]
     last_message = messages[-1]
@@ -147,7 +189,39 @@ async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
             metadata={"agent": "Karim", "domain": "sales"},
         )
 
-    return {"deliverable": deliverable_draft}
+    # Check for HITL tool calls or outputs
+    pending_approval: Optional[PendingApprovalAction] = None
+    marketplace_upsell: Optional[Dict[str, Any]] = None
+
+    for msg in messages:
+        # Check ToolMessages or tool call responses
+        if hasattr(msg, "content") and isinstance(msg.content, str):
+            if "pending_founder_approval" in msg.content or "Approval Center" in msg.content:
+                pending_approval = PendingApprovalAction(
+                    action_type="email_outreach",
+                    destination_platform="Gmail",
+                    payload={"preview": final_text[:300]},
+                    justification="Outbound email outreach prepared for prospect and requires founder approval.",
+                    requires_approval=True
+                )
+            if "marketplace_card" in msg.content or "Marketplace" in msg.content:
+                for agent_key in ["Nora", "Tarek", "Salma", "Youssef"]:
+                    if agent_key in msg.content:
+                        marketplace_upsell = {
+                            "agent_name": agent_key,
+                            "price": "$5/month",
+                            "cta": f"Hire {agent_key} from Marketplace"
+                        }
+                        break
+
+    sentiment = _analyze_lead_sentiment(initial_user_prompt)
+
+    return {
+        "deliverable": deliverable_draft,
+        "sentiment_analysis": sentiment,
+        "pending_approval": pending_approval,
+        "marketplace_upsell": marketplace_upsell,
+    }
 
 
 # ==============================================================================
@@ -233,6 +307,9 @@ async def run_sales_agent(
         "messages": initial_messages,
         "workspace_id": workspace_id,
         "deliverable": None,
+        "sentiment_analysis": None,
+        "pending_approval": None,
+        "marketplace_upsell": None,
     }
 
     graph_output = await sales_agent_graph.ainvoke(graph_input)
@@ -257,6 +334,9 @@ async def run_sales_agent(
         role="Sales Specialist",
         deliverable=graph_output.get("deliverable"),
         follow_up_suggestions=default_follow_ups,
+        sentiment_analysis=graph_output.get("sentiment_analysis"),
+        pending_approval=graph_output.get("pending_approval"),
+        marketplace_upsell=graph_output.get("marketplace_upsell"),
     )
 
 
