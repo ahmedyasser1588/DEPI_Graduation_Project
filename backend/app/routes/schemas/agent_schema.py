@@ -19,6 +19,7 @@ class AgentCatalogResponse(BaseModel):
     tags: List[str]
     monthly_price: float
     capabilities: List[str]
+    is_enabled: bool = True
 
 
 class AgentHireRequest(BaseModel):

@@ -145,10 +145,41 @@ async def seed_agent_catalog():
             logger.info("Employee already exists: %s - %s", existing.name, existing.title)
 
 
+async def seed_admin_and_config():
+    """Ensures default root admin account and singleton PlatformConfig exist."""
+    from app.core.security import hash_password
+    from app.models.admin import PlatformConfig
+    from app.models.user import User
+
+    existing_admin = await User.find_one(User.email == "admin")
+    if not existing_admin:
+        admin_user = User(
+            email="admin",
+            hashed_password=hash_password("Admin@123"),
+            full_name="Mowuzzuf Root Admin",
+            role="ADMIN",
+            is_active=True,
+            is_superuser=True,
+        )
+        await admin_user.insert()
+        logger.info("Seeded root admin account: admin")
+    elif existing_admin.role != "ADMIN" or not existing_admin.is_superuser:
+        existing_admin.role = "ADMIN"
+        existing_admin.is_superuser = True
+        await existing_admin.save()
+
+    existing_cfg = await PlatformConfig.find_one(PlatformConfig.config_key == "global")
+    if not existing_cfg:
+        cfg = PlatformConfig(config_key="global")
+        await cfg.insert()
+        logger.info("Seeded default global PlatformConfig")
+
+
 async def main():
     await init_mongodb()
     try:
         await seed_agent_catalog()
+        await seed_admin_and_config()
     finally:
         await close_mongodb()
 

@@ -206,10 +206,20 @@ async def verify_workspace_access(workspace_id: str, current_user: User) -> Work
             detail="Workspace not found.",
         )
 
-    if workspace.owner_id != current_user.id and not current_user.is_superuser:
+    if workspace.owner_id != current_user.id and not current_user.is_superuser and current_user.role != "ADMIN":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have access to this workspace.",
         )
 
     return workspace
+
+
+async def get_current_admin(current_user: User = Depends(get_current_user)) -> User:
+    """FastAPI dependency enforcing strict Platform Administrator RBAC access."""
+    if not current_user.is_superuser and current_user.role != "ADMIN":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator privileges are required for this endpoint.",
+        )
+    return current_user

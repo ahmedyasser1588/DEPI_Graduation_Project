@@ -10,11 +10,13 @@ and Server-Sent Events (SSE) live response streaming.
 import asyncio
 import json
 import logging
-from typing import AsyncGenerator, Dict, Any, List, Optional
+from typing import AsyncGenerator, Dict, Any, List, Optional, Tuple
 
 from beanie import PydanticObjectId
 from fastapi import HTTPException, status
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+
+from app.ai.tools.rag_tool import active_agent_catalog_id_ctx, query_workspace_knowledge
 
 from app.core.security import parse_object_id, verify_workspace_access
 from app.enums import (
@@ -124,19 +126,52 @@ def _resolve_action_type(raw_action: str) -> ExternalActionType:
     return ExternalActionType.EMAIL_OUTREACH
 
 
-async def _run_specialist_agent(
+def _sales_response_to_dict(sales_res: Any) -> Dict[str, Any]:
+    return {
+        "reply": sales_res.reply,
+        "deliverable": sales_res.deliverable.model_dump() if sales_res.deliverable else None,
+        "pending_approval": sales_res.pending_approval.model_dump() if sales_res.pending_approval else None,
+        "sentiment_analysis": sales_res.sentiment_analysis.model_dump() if sales_res.sentiment_analysis else None,
+        "marketplace_upsell": sales_res.marketplace_upsell,
+        "follow_up_suggestions": sales_res.follow_up_suggestions,
+    }
+
+
+def _pitch_draft_to_dict(draft: Any) -> Dict[str, Any]:
+    reply_text = f"### {draft.title}\n\n{draft.summary or ''}\n\n{draft.content}".strip()
+    return {
+        "reply": reply_text,
+        "deliverable": draft.model_dump(),
+        "pending_approval": None,
+        "sentiment_analysis": None,
+        "marketplace_upsell": None,
+        "follow_up_suggestions": [
+            "Would you like me to score and audit a specific slide?",
+            "Should we rehearse tough VC Q&A objections next?",
+        ],
+    }
+
+
+async def _build_specialist_runtime_inputs(
     ws: Workspace,
     hired_agent: HiredAgent,
     user_text: str,
     history_messages: List[ChatMessage],
+    user_id: Optional[str] = None,
+    conversation_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """
-    Dispatches execution to the appropriate specialized AI agent engine
-    based on `hired_agent.category`, returning a unified response dict.
-    """
+    """Shared context, Langfuse callback, and RAG prompt builder for sync & streamed agent runs."""
+    from app.services.observability import ObservabilityService
+
+    callbacks = ObservabilityService.get_langfuse_callbacks(
+        user_id=user_id,
+        session_id=conversation_id or str(ws.id),
+        trace_name=f"{hired_agent.name}_{hired_agent.category.value}",
+        metadata={"workspace_id": str(ws.id), "agent": hired_agent.name},
+        tags=[hired_agent.category.value, hired_agent.name.lower()],
+    )
     brand_summary, memories_summary = await _load_brand_summary(ws)
 
-    # Convert DB chat history into LangChain messages (keep last 12 turns for context efficiency)
     lc_history: List[BaseMessage] = []
     for msg in history_messages[-12:]:
         if msg.sender == MessageSender.USER:
@@ -144,74 +179,24 @@ async def _run_specialist_agent(
         elif msg.sender == MessageSender.AGENT:
             lc_history.append(AIMessage(content=msg.content))
 
-    # 1. Karim — Sales Specialist & Deal Closer
-    if hired_agent.category == AgentCategory.SALES_SPECIALIST:
-        from app.ai.agents.sales.agent import run_sales_agent
-        from app.ai.agents.sales.tools import active_hired_roles_ctx
+    return {
+        "callbacks": callbacks,
+        "brand_summary": brand_summary,
+        "memories_summary": memories_summary,
+        "lc_history": lc_history,
+    }
 
-        # Populate live active hired roles for Marketplace upsell vs handoff guard
-        active_hired = await HiredAgent.find(
-            HiredAgent.workspace_id == ws.id,
-            HiredAgent.status == AgentStatus.ACTIVE,
-            HiredAgent.is_deleted == False,
-        ).to_list()
-        hired_role_values = {a.category.value for a in active_hired}
 
-        context_prefix = ""
-        if brand_summary or memories_summary:
-            context_prefix = (
-                f"Company Profile:\n{brand_summary}\n"
-                + (f"\nBrand Memory:\n{memories_summary}" if memories_summary else "")
-            )
-        enriched_history = list(lc_history)
-        if context_prefix:
-            enriched_history.insert(0, SystemMessage(content=context_prefix))
-
-        token = active_hired_roles_ctx.set(hired_role_values)
-        try:
-            sales_res = await run_sales_agent(
-                user_message=user_text,
-                workspace_id=str(ws.id),
-                conversation_history=enriched_history,
-            )
-        finally:
-            active_hired_roles_ctx.reset(token)
-        return {
-            "reply": sales_res.reply,
-            "deliverable": sales_res.deliverable.model_dump() if sales_res.deliverable else None,
-            "pending_approval": sales_res.pending_approval.model_dump() if sales_res.pending_approval else None,
-            "sentiment_analysis": sales_res.sentiment_analysis.model_dump() if sales_res.sentiment_analysis else None,
-            "marketplace_upsell": sales_res.marketplace_upsell,
-            "follow_up_suggestions": sales_res.follow_up_suggestions,
-        }
-
-    # 2. Youssef — Pitch Advisor
-    if hired_agent.category == AgentCategory.PITCH_ADVISOR:
-        from app.ai.agents.pitch.agent import run_pitch_agent
-
-        draft = await run_pitch_agent(
-            user_request=user_text,
-            workspace_id=str(ws.id),
-            business_context=brand_summary,
-            brand_memory_context=memories_summary,
-            custom_instructions=hired_agent.custom_instructions,
-        )
-        reply_text = f"### {draft.title}\n\n{draft.summary or ''}\n\n{draft.content}".strip()
-        return {
-            "reply": reply_text,
-            "deliverable": draft.model_dump(),
-            "pending_approval": None,
-            "sentiment_analysis": None,
-            "marketplace_upsell": None,
-            "follow_up_suggestions": [
-                "Would you like me to score and audit a specific slide?",
-                "Should we rehearse tough VC Q&A objections next?",
-            ],
-        }
-
-    # 3. Alex (Cofounder) & Other Specialists (Nora, Tarek, Salma) — RAG-grounded LLM execution
+async def _prepare_general_agent_llm_call(
+    ws: Workspace,
+    hired_agent: HiredAgent,
+    user_text: str,
+    brand_summary: str,
+    memories_summary: str,
+    lc_history: List[BaseMessage],
+) -> tuple[Any, List[BaseMessage]]:
+    """Builds grounded RAG + Brand Memory messages and LLM for Alex, Nora, Tarek, and Salma."""
     from app.ai.llm_factory import get_llm
-    from app.ai.tools.rag_tool import query_workspace_knowledge
 
     catalog_entry = await AgentCatalog.get(hired_agent.catalog_id)
     base_persona = (
@@ -219,7 +204,12 @@ async def _run_specialist_agent(
         if catalog_entry
         else f"You are {hired_agent.name}, {hired_agent.title}."
     )
-    rag_context = query_workspace_knowledge(query=user_text, workspace_id=str(ws.id), limit=4)
+    rag_context = query_workspace_knowledge(
+        query=user_text,
+        workspace_id=str(ws.id),
+        catalog_id=str(hired_agent.catalog_id),
+        limit=4,
+    )
 
     system_prompt = (
         f"{base_persona}\n\n"
@@ -235,17 +225,231 @@ async def _run_specialist_agent(
     messages: List[BaseMessage] = [SystemMessage(content=system_prompt)]
     messages.extend(lc_history)
     messages.append(HumanMessage(content=user_text))
+    return llm, messages
 
-    response = await llm.ainvoke(messages)
-    reply_text = str(response.content) if hasattr(response, "content") else str(response)
-    return {
-        "reply": reply_text,
-        "deliverable": None,
-        "pending_approval": None,
-        "sentiment_analysis": None,
-        "marketplace_upsell": None,
-        "follow_up_suggestions": [],
-    }
+
+async def _run_specialist_agent(
+    ws: Workspace,
+    hired_agent: HiredAgent,
+    user_text: str,
+    history_messages: List[ChatMessage],
+    user_id: Optional[str] = None,
+    conversation_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Dispatches synchronous execution to the appropriate specialized AI agent engine,
+    scoping all RAG lookups to both the user's workspace and the agent's Admin Global RAG.
+    """
+    cat_token = active_agent_catalog_id_ctx.set(str(hired_agent.catalog_id))
+    try:
+        runtime = await _build_specialist_runtime_inputs(
+            ws=ws,
+            hired_agent=hired_agent,
+            user_text=user_text,
+            history_messages=history_messages,
+            user_id=user_id,
+            conversation_id=conversation_id,
+        )
+        callbacks = runtime["callbacks"]
+        brand_summary = runtime["brand_summary"]
+        memories_summary = runtime["memories_summary"]
+        lc_history = runtime["lc_history"]
+
+        # 1. Karim — Sales Specialist & Deal Closer
+        if hired_agent.category == AgentCategory.SALES_SPECIALIST:
+            from app.ai.agents.sales.agent import run_sales_agent
+            from app.ai.agents.sales.tools import active_hired_roles_ctx
+
+            active_hired = await HiredAgent.find(
+                HiredAgent.workspace_id == ws.id,
+                HiredAgent.status == AgentStatus.ACTIVE,
+                HiredAgent.is_deleted == False,
+            ).to_list()
+            hired_role_values = {a.category.value for a in active_hired}
+
+            enriched_history = list(lc_history)
+            if brand_summary or memories_summary:
+                enriched_history.insert(
+                    0,
+                    SystemMessage(
+                        content=f"Company Profile:\n{brand_summary}\n"
+                        + (f"\nBrand Memory:\n{memories_summary}" if memories_summary else "")
+                    ),
+                )
+
+            role_token = active_hired_roles_ctx.set(hired_role_values)
+            try:
+                sales_res = await run_sales_agent(
+                    user_message=user_text,
+                    workspace_id=str(ws.id),
+                    conversation_history=enriched_history,
+                    callbacks=callbacks,
+                )
+            finally:
+                active_hired_roles_ctx.reset(role_token)
+            return _sales_response_to_dict(sales_res)
+
+        # 2. Youssef — Pitch Advisor
+        if hired_agent.category == AgentCategory.PITCH_ADVISOR:
+            from app.ai.agents.pitch.agent import run_pitch_agent
+
+            draft = await run_pitch_agent(
+                user_request=user_text,
+                workspace_id=str(ws.id),
+                business_context=brand_summary,
+                brand_memory_context=memories_summary,
+                custom_instructions=hired_agent.custom_instructions,
+            )
+            return _pitch_draft_to_dict(draft)
+
+        # 3. Alex (Cofounder) & Other Specialists (Nora, Tarek, Salma)
+        llm, messages = await _prepare_general_agent_llm_call(
+            ws=ws,
+            hired_agent=hired_agent,
+            user_text=user_text,
+            brand_summary=brand_summary,
+            memories_summary=memories_summary,
+            lc_history=lc_history,
+        )
+        response = (
+            await llm.ainvoke(messages, config={"callbacks": callbacks})
+            if callbacks
+            else await llm.ainvoke(messages)
+        )
+        reply_text = str(response.content) if hasattr(response, "content") else str(response)
+        return {
+            "reply": reply_text,
+            "deliverable": None,
+            "pending_approval": None,
+            "sentiment_analysis": None,
+            "marketplace_upsell": None,
+            "follow_up_suggestions": [],
+        }
+    finally:
+        active_agent_catalog_id_ctx.reset(cat_token)
+
+
+async def _stream_specialist_agent(
+    ws: Workspace,
+    hired_agent: HiredAgent,
+    user_text: str,
+    history_messages: List[ChatMessage],
+    user_id: Optional[str] = None,
+    conversation_id: Optional[str] = None,
+) -> AsyncGenerator[Tuple[str, Any], None]:
+    """
+    Real-time token & execution-stage streaming across all 6 specialists, scoping RAG
+    queries to both the user's workspace and Admin Global Agent Playbooks.
+    """
+    cat_token = active_agent_catalog_id_ctx.set(str(hired_agent.catalog_id))
+    try:
+        yield ("status", {"stage": "context", "message": "Loading workspace memory & global playbooks..."})
+        runtime = await _build_specialist_runtime_inputs(
+            ws=ws,
+            hired_agent=hired_agent,
+            user_text=user_text,
+            history_messages=history_messages,
+            user_id=user_id,
+            conversation_id=conversation_id,
+        )
+        callbacks = runtime["callbacks"]
+        brand_summary = runtime["brand_summary"]
+        memories_summary = runtime["memories_summary"]
+        lc_history = runtime["lc_history"]
+
+        # 1. Karim — Live LangGraph astream_events(v2) streaming
+        if hired_agent.category == AgentCategory.SALES_SPECIALIST:
+            from app.ai.agents.sales.agent import stream_sales_agent
+            from app.ai.agents.sales.tools import active_hired_roles_ctx
+
+            active_hired = await HiredAgent.find(
+                HiredAgent.workspace_id == ws.id,
+                HiredAgent.status == AgentStatus.ACTIVE,
+                HiredAgent.is_deleted == False,
+            ).to_list()
+            hired_role_values = {a.category.value for a in active_hired}
+
+            enriched_history = list(lc_history)
+            if brand_summary or memories_summary:
+                enriched_history.insert(
+                    0,
+                    SystemMessage(
+                        content=f"Company Profile:\n{brand_summary}\n"
+                        + (f"\nBrand Memory:\n{memories_summary}" if memories_summary else "")
+                    ),
+                )
+
+            role_token = active_hired_roles_ctx.set(hired_role_values)
+            try:
+                async for ev in stream_sales_agent(
+                    user_message=user_text,
+                    workspace_id=str(ws.id),
+                    conversation_history=enriched_history,
+                    callbacks=callbacks,
+                ):
+                    if ev["event"] == "result":
+                        yield ("result", _sales_response_to_dict(ev["data"]))
+                    else:
+                        yield (ev["event"], ev["data"])
+            finally:
+                active_hired_roles_ctx.reset(role_token)
+            return
+
+        # 2. Youssef — Stage-guided streaming
+        if hired_agent.category == AgentCategory.PITCH_ADVISOR:
+            from app.ai.agents.pitch.agent import run_pitch_agent
+
+            yield ("status", {"stage": "pitch", "message": "Youssef is structuring your investor deck..."})
+            draft = await run_pitch_agent(
+                user_request=user_text,
+                workspace_id=str(ws.id),
+                business_context=brand_summary,
+                brand_memory_context=memories_summary,
+                custom_instructions=hired_agent.custom_instructions,
+            )
+            result_dict = _pitch_draft_to_dict(draft)
+            words = result_dict["reply"].split(" ")
+            for idx in range(0, len(words), 6):
+                piece = " ".join(words[idx : idx + 6]) + (" " if idx + 6 < len(words) else "")
+                yield ("token", {"text": piece})
+                await asyncio.sleep(0.01)
+            yield ("result", result_dict)
+            return
+
+        # 3. Alex, Nora, Tarek, Salma — Real native LLM token streaming (`llm.astream`)
+        yield ("status", {"stage": "rag", "message": f"{hired_agent.name} is consulting knowledge vault..."})
+        llm, messages = await _prepare_general_agent_llm_call(
+            ws=ws,
+            hired_agent=hired_agent,
+            user_text=user_text,
+            brand_summary=brand_summary,
+            memories_summary=memories_summary,
+            lc_history=lc_history,
+        )
+
+        yield ("status", {"stage": "generating", "message": f"{hired_agent.name} is writing..."})
+        streamed_parts: List[str] = []
+        run_cfg = {"callbacks": callbacks} if callbacks else None
+        stream_iter = llm.astream(messages, config=run_cfg) if run_cfg else llm.astream(messages)
+        async for chunk in stream_iter:
+            text_piece = chunk.content if hasattr(chunk, "content") else str(chunk)
+            if isinstance(text_piece, str) and text_piece:
+                streamed_parts.append(text_piece)
+                yield ("token", {"text": text_piece})
+
+        yield (
+            "result",
+            {
+                "reply": "".join(streamed_parts),
+                "deliverable": None,
+                "pending_approval": None,
+                "sentiment_analysis": None,
+                "marketplace_upsell": None,
+                "follow_up_suggestions": [],
+            },
+        )
+    finally:
+        active_agent_catalog_id_ctx.reset(cat_token)
 
 
 class ChatController:
@@ -339,12 +543,13 @@ class ChatController:
         return {"message": "Conversation deleted successfully."}
 
     @staticmethod
-    async def send_message(
+    async def _prepare_turn_context(
         workspace_id: str,
         conversation_id: str,
         current_user: User,
         content: str,
-    ) -> ChatTurnResponse:
+    ) -> Tuple[Workspace, Conversation, HiredAgent, List[ChatMessage], ChatMessage]:
+        """Validates workspace/agent access, loads prior messages, and persists the user turn."""
         ws = await verify_workspace_access(workspace_id, current_user)
         conv_obj_id = parse_object_id(conversation_id, label="conversation_id")
 
@@ -363,13 +568,11 @@ class ChatController:
                 detail="The assigned AI agent is paused or no longer active.",
             )
 
-        # Fetch existing messages before inserting the current turn
         prior_messages = await ChatMessage.find(
             ChatMessage.conversation_id == conv.id,
             ChatMessage.is_deleted == False,
         ).sort("+created_at").to_list()
 
-        # Persist User Message
         user_msg = ChatMessage(
             workspace_id=ws.id,
             conversation_id=conv.id,
@@ -378,16 +581,18 @@ class ChatController:
             content=content.strip(),
         )
         await user_msg.insert()
+        return ws, conv, hired, prior_messages, user_msg
 
-        # Run Agent Brain
-        agent_result = await _run_specialist_agent(
-            ws=ws,
-            hired_agent=hired,
-            user_text=content.strip(),
-            history_messages=prior_messages,
-        )
-
-        # Persist Deliverable if generated
+    @staticmethod
+    async def _persist_assistant_turn(
+        ws: Workspace,
+        conv: Conversation,
+        hired: HiredAgent,
+        user_prompt: str,
+        user_msg: ChatMessage,
+        agent_result: Dict[str, Any],
+    ) -> ChatTurnResponse:
+        """Persists generated deliverables, HITL approvals, and the final assistant turn."""
         saved_deliverable_ids: List[PydanticObjectId] = []
         deliverable_payload: Optional[Dict[str, Any]] = agent_result.get("deliverable")
         if deliverable_payload:
@@ -410,7 +615,6 @@ class ChatController:
             deliverable_payload["id"] = str(deliv.id)
             deliverable_payload["tracking_code"] = tracking_code
 
-        # Persist HITL ApprovalRequest if triggered
         approval_payload: Optional[Dict[str, Any]] = agent_result.get("pending_approval")
         if approval_payload:
             approval_doc = ApprovalRequest(
@@ -423,14 +627,13 @@ class ChatController:
                 justification_reason=approval_payload.get(
                     "justification", "Outbound communication requires founder review."
                 ),
-                context_summary=content.strip()[:280],
+                context_summary=user_prompt.strip()[:280],
                 status=ApprovalStatus.PENDING,
             )
             await approval_doc.insert()
             approval_payload["id"] = str(approval_doc.id)
             approval_payload["status"] = ApprovalStatus.PENDING.value
 
-        # Persist Assistant Message
         ai_metadata: Dict[str, Any] = {}
         if agent_result.get("sentiment_analysis"):
             ai_metadata["sentiment_analysis"] = agent_result["sentiment_analysis"]
@@ -451,8 +654,6 @@ class ChatController:
             metadata=ai_metadata,
         )
         await assistant_msg.insert()
-
-        # Touch conversation timestamp
         await conv.save()
 
         return ChatTurnResponse(
@@ -466,6 +667,33 @@ class ChatController:
         )
 
     @staticmethod
+    async def send_message(
+        workspace_id: str,
+        conversation_id: str,
+        current_user: User,
+        content: str,
+    ) -> ChatTurnResponse:
+        ws, conv, hired, prior_messages, user_msg = await ChatController._prepare_turn_context(
+            workspace_id, conversation_id, current_user, content
+        )
+        agent_result = await _run_specialist_agent(
+            ws=ws,
+            hired_agent=hired,
+            user_text=content.strip(),
+            history_messages=prior_messages,
+            user_id=str(current_user.id),
+            conversation_id=str(conv.id),
+        )
+        return await ChatController._persist_assistant_turn(
+            ws=ws,
+            conv=conv,
+            hired=hired,
+            user_prompt=content.strip(),
+            user_msg=user_msg,
+            agent_result=agent_result,
+        )
+
+    @staticmethod
     async def stream_message(
         workspace_id: str,
         conversation_id: str,
@@ -473,37 +701,62 @@ class ChatController:
         content: str,
     ) -> AsyncGenerator[str, None]:
         """
-        Server-Sent Events (SSE) generator streaming agent status, incremental text chunks,
-        deliverables, HITL approvals, and completion payload to the frontend.
+        Real-time Server-Sent Events (SSE) generator streaming live LLM tokens,
+        tool execution stages, deliverables, HITL approvals, and completion payload.
         """
         def _format_sse(event: str, data: Any) -> str:
             return f"event: {event}\ndata: {json.dumps(data, default=str, ensure_ascii=False)}\n\n"
 
-        yield _format_sse("status", {"stage": "analyzing", "message": "Analyzing workspace context & RAG..."})
+        yield _format_sse("status", {"stage": "analyzing", "message": "Preparing workspace & specialist context..."})
 
-        turn = await ChatController.send_message(
-            workspace_id=workspace_id,
-            conversation_id=conversation_id,
-            current_user=current_user,
-            content=content,
-        )
+        try:
+            ws, conv, hired, prior_messages, user_msg = await ChatController._prepare_turn_context(
+                workspace_id, conversation_id, current_user, content
+            )
 
-        # Stream the assistant text in clean token chunks for smooth UI rendering
-        reply_text = turn.assistant_message.content
-        words = reply_text.split(" ")
-        chunk_size = 6
-        for idx in range(0, len(words), chunk_size):
-            piece = " ".join(words[idx : idx + chunk_size])
-            if idx + chunk_size < len(words):
-                piece += " "
-            yield _format_sse("token", {"text": piece})
-            await asyncio.sleep(0.015)
+            agent_result: Optional[Dict[str, Any]] = None
+            async for event_name, payload in _stream_specialist_agent(
+                ws=ws,
+                hired_agent=hired,
+                user_text=content.strip(),
+                history_messages=prior_messages,
+                user_id=str(current_user.id),
+                conversation_id=str(conv.id),
+            ):
+                if event_name == "result":
+                    agent_result = payload
+                else:
+                    yield _format_sse(event_name, payload)
 
-        if turn.deliverable:
-            yield _format_sse("deliverable", turn.deliverable)
-        if turn.pending_approval:
-            yield _format_sse("approval", turn.pending_approval)
-        if turn.marketplace_upsell:
-            yield _format_sse("upsell", turn.marketplace_upsell)
+            if agent_result is None:
+                agent_result = {
+                    "reply": "",
+                    "deliverable": None,
+                    "pending_approval": None,
+                    "sentiment_analysis": None,
+                    "marketplace_upsell": None,
+                    "follow_up_suggestions": [],
+                }
 
-        yield _format_sse("done", turn.model_dump(mode="json"))
+            turn = await ChatController._persist_assistant_turn(
+                ws=ws,
+                conv=conv,
+                hired=hired,
+                user_prompt=content.strip(),
+                user_msg=user_msg,
+                agent_result=agent_result,
+            )
+
+            if turn.deliverable:
+                yield _format_sse("deliverable", turn.deliverable)
+            if turn.pending_approval:
+                yield _format_sse("approval", turn.pending_approval)
+            if turn.marketplace_upsell:
+                yield _format_sse("upsell", turn.marketplace_upsell)
+
+            yield _format_sse("done", turn.model_dump(mode="json"))
+        except HTTPException as http_exc:
+            yield _format_sse("error", {"status_code": http_exc.status_code, "detail": http_exc.detail})
+        except Exception as exc:
+            logger.error("SSE streaming failed: %s", exc, exc_info=True)
+            yield _format_sse("error", {"status_code": 500, "detail": str(exc)})

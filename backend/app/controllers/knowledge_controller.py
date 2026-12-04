@@ -27,6 +27,7 @@ from app.routes.schemas import (
     FileUploadResponse,
     ProcessRequest,
     ProcessResponse,
+    RAGEvalRequest,
     RAGQueryRequest,
     RAGQueryResponse,
     SearchRequest,
@@ -332,3 +333,21 @@ class KnowledgeController:
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f"{ResponseSignal.RAG_ANSWER_FAILED.value}: {str(exc)}",
             )
+
+    @staticmethod
+    async def evaluate_rag(
+        workspace_id: str, current_user: User, request: RAGEvalRequest
+    ) -> dict:
+        ws = await verify_workspace_access(workspace_id, current_user)
+        from app.services.evaluation import EvaluationService
+
+        cases_dicts = (
+            [c.model_dump() for c in request.cases] if request.cases else None
+        )
+        return EvaluationService.evaluate_workspace_rag(
+            workspace_id=str(ws.id),
+            cases=cases_dicts,
+            strategy=request.strategy,
+            top_k=request.top_k,
+            run_generation=request.run_generation,
+        )

@@ -9,6 +9,7 @@ _ROUTER_MODULES = {
     "approvals_router": "app.routes.approvals",
     "deliverables_router": "app.routes.deliverables",
     "ops_router": "app.routes.ops",
+    "admin_router": "app.routes.admin",
 }
 
 

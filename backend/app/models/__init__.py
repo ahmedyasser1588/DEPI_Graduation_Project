@@ -33,6 +33,13 @@ from app.models.approval import (
     ApprovalStatus,
     ExternalActionType,
 )
+from app.models.admin import (
+    PlatformConfig,
+    AuthActivityLog,
+    PageTrafficStat,
+    AdminAuditEntry,
+    AgentGlobalDocument,
+)
 from app.enums import (
     AgentCategory,
     AgentSource,
@@ -58,6 +65,11 @@ ALL_DOCUMENT_MODELS = [
     WorkspaceSubscription,
     DocumentMetadata,
     BrandMemory,
+    PlatformConfig,
+    AuthActivityLog,
+    PageTrafficStat,
+    AdminAuditEntry,
+    AgentGlobalDocument,
 ]
 
 __all__ = [
@@ -83,6 +95,11 @@ __all__ = [
     "StartupBilling",
     "DocumentMetadata",
     "BrandMemory",
+    "PlatformConfig",
+    "AuthActivityLog",
+    "PageTrafficStat",
+    "AdminAuditEntry",
+    "AgentGlobalDocument",
     "ApprovalRequest",
     "ApprovalStatus",
     "ExternalActionType",

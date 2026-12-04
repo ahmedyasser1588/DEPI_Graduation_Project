@@ -46,11 +46,17 @@ class Settings(BaseSettings):
     GMAIL_SENDER_EMAIL: str = ""
     GMAIL_APP_PASSWORD: str = ""
 
+    # Langfuse Observability & Evaluation
+    LANGFUSE_PUBLIC_KEY: str = ""
+    LANGFUSE_SECRET_KEY: str = ""
+    LANGFUSE_HOST: str = "https://cloud.langfuse.com"
+
     # CORS
     CORS_ORIGINS: List[str] = [
         "http://localhost:4200",
         "http://localhost:8001",
         "http://localhost:3000",
+        "https://mowuzzufai-8dhn.vercel.app",
     ]
 
     model_config = SettingsConfigDict(

@@ -35,6 +35,7 @@ class AgentCatalog(AppBaseDocument):
     
     system_prompt_template: str = Field(..., description="Base AI prompt instructing role persona and output formats")
     capabilities: List[str] = Field(default_factory=list, description="Supported actions and tool integrations")
+    is_enabled: bool = Field(default=True, description="Global availability switch controlled by Platform Admin")
 
     class Settings:
         name = "agent_catalog"

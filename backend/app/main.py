@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.core.database import init_mongodb, init_chromadb, close_mongodb
-from app.db.seed_catalog import seed_agent_catalog
+from app.db.seed_catalog import seed_admin_and_config, seed_agent_catalog
 from app.routes import (
     base_router,
     auth_router,
@@ -17,6 +17,7 @@ from app.routes import (
     approvals_router,
     deliverables_router,
     ops_router,
+    admin_router,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -30,8 +31,9 @@ async def lifespan(app: FastAPI):
     await init_mongodb()
     try:
         await seed_agent_catalog()
+        await seed_admin_and_config()
     except Exception as exc:
-        logger.warning("Agent catalog auto-seed skipped during startup: %s", exc)
+        logger.warning("Agent catalog / admin auto-seed skipped during startup: %s", exc)
     init_chromadb()
     yield
     logger.info("Gracefully closing %s API connections...", settings.PROJECT_NAME)
@@ -65,3 +67,4 @@ app.include_router(chat_router)
 app.include_router(approvals_router)
 app.include_router(deliverables_router)
 app.include_router(ops_router)
+app.include_router(admin_router)

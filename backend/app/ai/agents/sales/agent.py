@@ -15,7 +15,7 @@ Implements Karim's reasoning and tool-calling execution as a compiled LangGraph 
 
 import json
 import logging
-from typing import Annotated, Sequence, TypedDict, Optional, List, Dict, Any, Literal
+from typing import Annotated, AsyncGenerator, Sequence, TypedDict, Optional, List, Dict, Any, Literal
 
 from langchain_core.messages import (
     BaseMessage,
@@ -24,6 +24,7 @@ from langchain_core.messages import (
     SystemMessage,
 )
 from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
@@ -103,14 +104,17 @@ def _is_playbook_requested(message: str) -> bool:
     return any(trigger in msg_lower for trigger in _PLAYBOOK_TRIGGERS)
 
 
-async def call_sales_model(state: SalesAgentState) -> Dict[str, Any]:
+async def call_sales_model(
+    state: SalesAgentState,
+    config: Optional[RunnableConfig] = None,
+) -> Dict[str, Any]:
     """
-    Node 1: Executes the LLM with tool binding.
+    Node 1: Executes the LLM with tool binding (forwarding config for live token streaming & callbacks).
     """
     llm = get_sales_llm()
     llm_with_tools = llm.bind_tools(ACTIVE_SALES_TOOLS)
 
-    response = await llm_with_tools.ainvoke(state["messages"])
+    response = await llm_with_tools.ainvoke(state["messages"], config=config)
     return {"messages": [response]}
 
 
@@ -299,18 +303,16 @@ sales_agent_graph = create_sales_graph()
 # 6. High-Level Execution Interfaces
 # ==============================================================================
 
-async def run_sales_agent(
+def _prepare_sales_invocation(
     user_message: str,
     workspace_id: Optional[str] = None,
     conversation_history: Optional[List[BaseMessage]] = None,
     config: Optional[SalesAgentConfig] = None,
-) -> SalesAgentResponse:
-    """
-    Executes Karim via his compiled LangGraph StateGraph.
-    """
+    callbacks: Optional[List[Any]] = None,
+) -> tuple[SalesAgentState, Dict[str, Any]]:
+    """Shared input & Langfuse callback assembly for invoke and real-time streaming runs."""
     cfg = config or sales_config
 
-    # Step A: Retrieve Brand Context via RAG from ChromaDB
     brand_context = "No specific brand documentation uploaded yet. Use reasonable assumptions."
     if cfg.enable_rag and workspace_id:
         try:
@@ -324,7 +326,6 @@ async def run_sales_agent(
         except Exception as e:
             logger.warning(f"RAG retrieval skipped for sales agent: {e}")
 
-    # Step B: Assemble System & Conversational Messages
     full_system_prompt = (
         f"{SALES_SYSTEM_PROMPT}\n\n"
         f"--- VERIFIED BRAND KNOWLEDGE CONTEXT (FROM CHROMADB) ---\n"
@@ -337,7 +338,6 @@ async def run_sales_agent(
         initial_messages.extend(conversation_history)
     initial_messages.append(HumanMessage(content=user_message))
 
-    # Step C: Invoke the Compiled StateGraph
     graph_input: SalesAgentState = {
         "messages": initial_messages,
         "workspace_id": workspace_id,
@@ -347,9 +347,26 @@ async def run_sales_agent(
         "marketplace_upsell": None,
     }
 
-    graph_output = await sales_agent_graph.ainvoke(graph_input)
+    invoke_config: Dict[str, Any] = {}
+    if callbacks:
+        invoke_config["callbacks"] = callbacks
+    else:
+        try:
+            from app.services.observability import ObservabilityService
+            auto_cbs = ObservabilityService.get_langfuse_callbacks(
+                session_id=workspace_id,
+                trace_name="karim_sales_agent",
+                tags=["sales", "langgraph"],
+            )
+            if auto_cbs:
+                invoke_config["callbacks"] = auto_cbs
+        except Exception:
+            pass
 
-    # Extract final AIMessage content
+    return graph_input, invoke_config
+
+
+def _build_sales_response(graph_output: Dict[str, Any], fallback_text: str = "") -> SalesAgentResponse:
     final_messages = graph_output.get("messages", [])
     final_reply_text = ""
     for msg in reversed(final_messages):
@@ -364,7 +381,7 @@ async def run_sales_agent(
     ]
 
     return SalesAgentResponse(
-        reply=final_reply_text,
+        reply=final_reply_text or fallback_text,
         agent_name="Karim",
         role="Sales Specialist",
         deliverable=graph_output.get("deliverable"),
@@ -373,6 +390,82 @@ async def run_sales_agent(
         pending_approval=graph_output.get("pending_approval"),
         marketplace_upsell=graph_output.get("marketplace_upsell"),
     )
+
+
+async def run_sales_agent(
+    user_message: str,
+    workspace_id: Optional[str] = None,
+    conversation_history: Optional[List[BaseMessage]] = None,
+    config: Optional[SalesAgentConfig] = None,
+    callbacks: Optional[List[Any]] = None,
+) -> SalesAgentResponse:
+    """Executes Karim via his compiled LangGraph StateGraph."""
+    graph_input, invoke_config = _prepare_sales_invocation(
+        user_message=user_message,
+        workspace_id=workspace_id,
+        conversation_history=conversation_history,
+        config=config,
+        callbacks=callbacks,
+    )
+
+    graph_output = (
+        await sales_agent_graph.ainvoke(graph_input, config=invoke_config)
+        if invoke_config
+        else await sales_agent_graph.ainvoke(graph_input)
+    )
+    return _build_sales_response(graph_output)
+
+
+async def stream_sales_agent(
+    user_message: str,
+    workspace_id: Optional[str] = None,
+    conversation_history: Optional[List[BaseMessage]] = None,
+    config: Optional[SalesAgentConfig] = None,
+    callbacks: Optional[List[Any]] = None,
+) -> AsyncGenerator[Dict[str, Any], None]:
+    """Streams Karim's tool stages and live LLM tokens over LangGraph astream_events(v2)."""
+    yield {"event": "status", "data": {"stage": "rag", "message": "Searching brand & sales playbook RAG..."}}
+    graph_input, invoke_config = _prepare_sales_invocation(
+        user_message=user_message,
+        workspace_id=workspace_id,
+        conversation_history=conversation_history,
+        config=config,
+        callbacks=callbacks,
+    )
+
+    yield {"event": "status", "data": {"stage": "thinking", "message": "Karim is analyzing your request..."}}
+    streamed_chunks: List[str] = []
+    final_output: Dict[str, Any] = {}
+
+    async for ev in sales_agent_graph.astream_events(
+        graph_input,
+        config=invoke_config or None,
+        version="v2",
+    ):
+        kind = ev.get("event")
+        if kind == "on_tool_start":
+            tool_name = ev.get("name", "tool")
+            yield {
+                "event": "status",
+                "data": {"stage": "tool", "tool": tool_name, "message": f"Running {tool_name}..."},
+            }
+        elif kind == "on_chat_model_stream":
+            chunk = ev.get("data", {}).get("chunk")
+            chunk_text = getattr(chunk, "content", "") if chunk else ""
+            has_tool_chunks = bool(getattr(chunk, "tool_call_chunks", None))
+            if isinstance(chunk_text, str) and chunk_text and not has_tool_chunks:
+                streamed_chunks.append(chunk_text)
+                yield {"event": "token", "data": {"text": chunk_text}}
+        elif kind == "on_chain_end" and ev.get("name") == "LangGraph":
+            candidate = ev.get("data", {}).get("output")
+            if isinstance(candidate, dict):
+                final_output = candidate
+
+    response = _build_sales_response(final_output, fallback_text="".join(streamed_chunks))
+    if not streamed_chunks and response.reply:
+        yield {"event": "token", "data": {"text": response.reply}}
+
+    yield {"event": "result", "data": response}
 
 
 async def sales_node(state: Dict[str, Any]) -> Dict[str, Any]:

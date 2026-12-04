@@ -7,11 +7,39 @@ and indexed workspace documents from ChromaDB.
 """
 
 import logging
+from contextvars import ContextVar
 from typing import Optional, Dict, Any, List
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
+
+# Scopes tool-based RAG calls to the active AI specialist's catalog ID (Admin Global RAG)
+active_agent_catalog_id_ctx: ContextVar[Optional[str]] = ContextVar(
+    "active_agent_catalog_id_ctx", default=None
+)
+
+
+def build_rag_scope_filter(
+    workspace_id: Optional[str] = None,
+    catalog_id: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Builds a joint Chroma/BM25 metadata filter combining the user's private workspace
+    and the specialist agent's Admin Global RAG Vault (`global_agent_<catalog_id>`).
+    """
+    effective_catalog_id = catalog_id or active_agent_catalog_id_ctx.get()
+    scopes: List[str] = []
+    if workspace_id:
+        scopes.append(str(workspace_id))
+    if effective_catalog_id:
+        scopes.append(f"global_agent_{effective_catalog_id}")
+
+    if not scopes:
+        return None
+    if len(scopes) == 1:
+        return {"workspace_id": scopes[0]}
+    return {"workspace_id": {"$in": scopes}}
 
 
 def query_workspace_knowledge(
@@ -19,28 +47,21 @@ def query_workspace_knowledge(
     workspace_id: Optional[str] = None,
     limit: int = 4,
     strategy: Optional[str] = None,
+    catalog_id: Optional[str] = None,
 ) -> str:
     """
-    Retrieves the most relevant text chunks for a given query from workspace brand documents
-    indexed in ChromaDB.
-
-    Args:
-        query: Search question or topic.
-        workspace_id: Optional workspace ID to filter documents belonging to a specific brand.
-        limit: Maximum number of chunks to return (default: 4).
-        strategy: Retrieval strategy ('hybrid', 'rerank', 'bm25', 'mmr', or None for default).
-
-    Returns:
-        Formatted context string containing retrieved document citations and content.
+    Retrieves the most relevant text chunks from BOTH the workspace brand documents
+    and the active specialist's Admin Global RAG Vault indexed in ChromaDB.
     """
     try:
         # Lazy import RAGService to avoid heavy startup and gRPC DLL overhead
         from app.rag import RAGService
 
         rag_service = RAGService()
-        metadata_filter: Optional[Dict[str, Any]] = None
-        if workspace_id:
-            metadata_filter = {"workspace_id": str(workspace_id)}
+        metadata_filter = build_rag_scope_filter(
+            workspace_id=workspace_id,
+            catalog_id=catalog_id,
+        )
 
         docs = rag_service.retrieve(
             question=query,
@@ -60,8 +81,10 @@ def query_workspace_knowledge(
                 or f"Document {i}"
             )
             section = doc.metadata.get("section", "General")
+            ws_scope = str(doc.metadata.get("workspace_id", ""))
+            origin = "Global Agent Playbook" if ws_scope.startswith("global_agent_") else "Brand Workspace"
             context_blocks.append(
-                f"[Source {i}: {title} | Section: {section}]\n{doc.page_content.strip()}"
+                f"[Source {i} ({origin}): {title} | Section: {section}]\n{doc.page_content.strip()}"
             )
 
         return "\n\n---\n\n".join(context_blocks)

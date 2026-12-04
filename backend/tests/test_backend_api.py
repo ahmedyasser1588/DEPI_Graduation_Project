@@ -115,6 +115,7 @@ def test_fastapi_routes_and_openapi_schema():
     expected_paths = [
         "/api/v1/auth/register",
         "/api/v1/auth/login",
+        "/api/v1/auth/logout",
         "/api/v1/auth/google/url",
         "/api/v1/auth/google",
         "/api/v1/auth/google/callback",
@@ -132,6 +133,8 @@ def test_fastapi_routes_and_openapi_schema():
         "/api/v1/data/process/{workspace_id}",
         "/api/v1/nlp/index/search/{workspace_id}",
         "/api/v1/nlp/index/answer/{workspace_id}",
+        "/api/v1/nlp/evaluate/{workspace_id}",
+        "/api/v1/nlp/evaluate/agents/benchmark",
         "/api/v1/chat/{workspace_id}/conversations",
         "/api/v1/chat/{workspace_id}/conversations/{conversation_id}/send",
         "/api/v1/chat/{workspace_id}/conversations/{conversation_id}/stream",
@@ -148,6 +151,24 @@ def test_fastapi_routes_and_openapi_schema():
         "/api/v1/ops/integrations/{workspace_id}/notion/oauth-callback",
         "/api/v1/ops/integrations/notion/oauth-callback",
         "/api/v1/ops/billing/{workspace_id}",
+        "/api/v1/admin/controls/public",
+        "/api/v1/admin/telemetry/visit",
+        "/api/v1/admin/overview",
+        "/api/v1/admin/agents",
+        "/api/v1/admin/agents/{catalog_id}/toggle",
+        "/api/v1/admin/agents/{catalog_id}/rag",
+        "/api/v1/admin/agents/{catalog_id}/rag/upload",
+        "/api/v1/admin/agents/{catalog_id}/rag/{doc_id}",
+        "/api/v1/admin/users",
+        "/api/v1/admin/users/{user_id}/status",
+        "/api/v1/admin/users/{user_id}/role",
+        "/api/v1/admin/users/{user_id}",
+        "/api/v1/admin/workspaces",
+        "/api/v1/admin/logs",
+        "/api/v1/admin/logs/auth",
+        "/api/v1/admin/controls",
+        "/api/v1/admin/settings",
+        "/api/v1/admin/settings/rotate-key",
     ]
     for path in expected_paths:
         assert path in paths, f"Missing expected endpoint: {path}"
@@ -163,6 +184,9 @@ def test_protected_routes_require_bearer_token():
     assert _asgi_request("GET", f"/api/v1/chat/{ws_id}/conversations").status_code == 401
     assert _asgi_request("GET", f"/api/v1/ops/billing/{ws_id}").status_code == 401
     assert _asgi_request("POST", f"/api/v1/nlp/index/search/{ws_id}", json={"query": "price"}).status_code == 401
+    assert _asgi_request("GET", "/api/v1/admin/overview").status_code == 401
+    assert _asgi_request("GET", "/api/v1/admin/users").status_code == 401
+    assert _asgi_request("PUT", "/api/v1/admin/controls", json={}).status_code == 401
 
 
 # ==============================================================================
@@ -445,5 +469,383 @@ def test_notion_oauth_url_and_token_url_building():
         assert "api.notion.com/v1/oauth/authorize" in url
         assert "owner=user" in url
         assert "notion_oauth_client_123" in url
+
+
+def test_vercel_cors_langfuse_and_evaluation_pipeline():
+    from app.core.config import settings
+    from app.services.evaluation import EvaluationService
+    from app.services.observability import ObservabilityService
+
+    assert "https://mowuzzufai-8dhn.vercel.app" in settings.CORS_ORIGINS
+
+    # Observability safely degrades when unconfigured
+    with patch("app.services.observability.settings.LANGFUSE_PUBLIC_KEY", ""):
+        assert ObservabilityService.is_enabled() is False
+        assert ObservabilityService.get_langfuse_callbacks() == []
+
+    # Run Sales Agent Benchmark (Karim)
+    bench = EvaluationService.evaluate_sales_agent()
+    assert bench["total_cases"] == 6
+    assert bench["passed_cases"] == 6
+    assert bench["pass_rate"] == 1.0
+
+    # Verify RAG Evaluation Metrics Calculation (Hit Rate + MRR)
+    from langchain_core.documents import Document
+
+    mock_rag = MagicMock()
+    mock_rag.retrieve.return_value = [
+        Document(page_content="Unrelated filler text", metadata={}),
+        Document(page_content="Each AI employee seat costs $5 per month.", metadata={}),
+    ]
+    with patch("app.rag.RAGService", return_value=mock_rag):
+        rag_eval = EvaluationService.evaluate_workspace_rag(
+            workspace_id="ws_eval_1",
+            cases=[{"question": "Seat pricing?", "expected_keywords": ["$5", "month"]}],
+        )
+    assert rag_eval["hit_rate"] == 1.0
+    assert rag_eval["mrr"] == 0.5  # First hit appeared at rank #2 -> 1/2 = 0.5
+    assert rag_eval["avg_keyword_coverage"] == 1.0
+
+
+# ==============================================================================
+# 6. Admin Control Plane, RBAC & Policy Enforcement Tests
+# ==============================================================================
+
+def test_admin_rbac_and_username_login():
+    from app.controllers.auth_controller import AuthController
+    from app.core.security import get_current_admin, get_current_user
+    from app.routes.schemas import UserLoginRequest
+
+    admin_user = MagicMock()
+    admin_user.id = PydanticObjectId()
+    admin_user.email = "admin"
+    admin_user.full_name = "Mowuzzuf Root Admin"
+    admin_user.role = "ADMIN"
+    admin_user.is_superuser = True
+    admin_user.is_active = True
+    admin_user.is_deleted = False
+    admin_user.avatar_url = None
+    admin_user.sign_in_count = 0
+    admin_user.hashed_password = hash_password("Admin@123")
+    admin_user.current_active_workspace_id = None
+    admin_user.save = AsyncMock()
+
+    async def _login_admin():
+        with patch("app.controllers.auth_controller.User") as MockUserCls:
+            MockUserCls.email = "email"
+            MockUserCls.find_one = AsyncMock(return_value=admin_user)
+            return await AuthController.login(
+                UserLoginRequest(email="admin", password="Admin@123")
+            )
+
+    res = asyncio.run(_login_admin())
+    assert res.user.email == "admin"
+    assert res.user.role == "ADMIN"
+    assert res.user.is_superuser is True
+
+    # Normal user is denied 403 on admin dependency & HTTP endpoint
+    regular_user = MagicMock()
+    regular_user.id = PydanticObjectId()
+    regular_user.email = "founder@daz.com"
+    regular_user.role = "USER"
+    regular_user.is_superuser = False
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(get_current_admin(regular_user))
+    assert exc_info.value.status_code == 403
+
+    try:
+        app.dependency_overrides[get_current_user] = lambda: regular_user
+        denied = _asgi_request("GET", "/api/v1/admin/overview")
+        assert denied.status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+
+    allowed = asyncio.run(get_current_admin(admin_user))
+    assert allowed.email == "admin"
+
+
+def test_admin_controller_site_controls_and_key_rotation():
+    from app.controllers.admin_controller import AdminController
+    from app.routes.schemas import SiteControlsPayload
+
+    fake_cfg = MagicMock()
+    fake_cfg.maintenance_mode = False
+    fake_cfg.allow_public_signup = True
+    fake_cfg.allow_agent_hiring = True
+    fake_cfg.strict_hitl_enforcement = True
+    fake_cfg.default_seat_price_usd = 5.0
+    fake_cfg.max_vault_storage_mb = 500
+    fake_cfg.announcement_enabled = False
+    fake_cfg.announcement_message = "Nominal"
+    fake_cfg.master_api_key = "mwz_admin_sys_oldkey123456"
+    fake_cfg.updated_at = datetime.now(timezone.utc)
+    fake_cfg.save = AsyncMock()
+
+    admin_actor = MagicMock()
+    admin_actor.email = "admin"
+
+    async def _run():
+        with patch(
+            "app.controllers.admin_controller.get_or_create_platform_config",
+            AsyncMock(return_value=fake_cfg),
+        ), patch("app.controllers.admin_controller.record_audit", AsyncMock()):
+            updated = await AdminController.update_site_controls(
+                SiteControlsPayload(
+                    maintenance_mode=True,
+                    allow_public_signup=False,
+                    allow_agent_hiring=False,
+                    strict_hitl_enforcement=True,
+                    default_seat_price_usd=9.0,
+                    max_vault_storage_mb=1024,
+                    announcement_enabled=True,
+                    announcement_message="Scheduled upgrade",
+                ),
+                admin_actor,
+            )
+            rotated = await AdminController.rotate_master_key(admin_actor)
+            return updated, rotated
+
+    controls_res, key_res = asyncio.run(_run())
+    assert controls_res.maintenance_mode is True
+    assert controls_res.allow_public_signup is False
+    assert controls_res.default_seat_price_usd == 9.0
+    assert key_res.master_api_key.startswith("mwz_admin_sys_")
+    assert key_res.master_api_key != "mwz_admin_sys_oldkey123456"
+
+
+def test_policy_enforcement_blocks_disabled_signup_and_paused_agent():
+    from app.controllers.agent_controller import AgentController
+    from app.controllers.auth_controller import AuthController
+    from app.routes.schemas import AgentHireRequest, UserRegisterRequest
+
+    disabled_signup_cfg = MagicMock()
+    disabled_signup_cfg.allow_public_signup = False
+
+    async def _try_signup():
+        with patch(
+            "app.controllers.auth_controller.get_policy_config_safe",
+            AsyncMock(return_value=disabled_signup_cfg),
+        ), patch("app.controllers.auth_controller.record_auth_activity", AsyncMock()):
+            await AuthController.register(
+                UserRegisterRequest(
+                    email="blocked@daz.com",
+                    password="StrongPass!2026",
+                    full_name="Blocked User",
+                )
+            )
+
+    with pytest.raises(HTTPException) as signup_exc:
+        asyncio.run(_try_signup())
+    assert signup_exc.value.status_code == 403
+
+    # Test hiring disabled globally
+    ws_id = PydanticObjectId()
+    cat_id = PydanticObjectId()
+    mock_ws = MagicMock()
+    mock_ws.id = ws_id
+    mock_user = MagicMock()
+    mock_user.id = PydanticObjectId()
+
+    hiring_off_cfg = MagicMock()
+    hiring_off_cfg.allow_agent_hiring = False
+
+    async def _try_hire_global_off():
+        with patch(
+            "app.controllers.agent_controller.verify_workspace_access",
+            AsyncMock(return_value=mock_ws),
+        ), patch(
+            "app.controllers.agent_controller.get_policy_config_safe",
+            AsyncMock(return_value=hiring_off_cfg),
+        ):
+            await AgentController.hire_agent(
+                str(ws_id), mock_user, AgentHireRequest(catalog_id=str(cat_id))
+            )
+
+    with pytest.raises(HTTPException) as hire_exc_1:
+        asyncio.run(_try_hire_global_off())
+    assert hire_exc_1.value.status_code == 403
+
+    # Test hiring a specific paused agent template
+    hiring_on_cfg = MagicMock()
+    hiring_on_cfg.allow_agent_hiring = True
+    paused_agent = MagicMock()
+    paused_agent.id = cat_id
+    paused_agent.name = "Karim"
+    paused_agent.is_deleted = False
+    paused_agent.is_enabled = False
+
+    async def _try_hire_paused_agent():
+        with patch(
+            "app.controllers.agent_controller.verify_workspace_access",
+            AsyncMock(return_value=mock_ws),
+        ), patch(
+            "app.controllers.agent_controller.get_policy_config_safe",
+            AsyncMock(return_value=hiring_on_cfg),
+        ), patch(
+            "app.controllers.agent_controller.AgentCatalog.get",
+            AsyncMock(return_value=paused_agent),
+        ):
+            await AgentController.hire_agent(
+                str(ws_id), mock_user, AgentHireRequest(catalog_id=str(cat_id))
+            )
+
+    with pytest.raises(HTTPException) as hire_exc_2:
+        asyncio.run(_try_hire_paused_agent())
+    assert hire_exc_2.value.status_code == 403
+
+
+# ==============================================================================
+# 7. Joint Workspace + Global Agent RAG & Real-Time SSE Streaming Tests
+# ==============================================================================
+
+def test_joint_workspace_and_global_agent_rag_filter():
+    from langchain_core.documents import Document
+    from app.ai.tools.rag_tool import (
+        active_agent_catalog_id_ctx,
+        build_rag_scope_filter,
+        query_workspace_knowledge,
+    )
+    from app.rag.retrivar.retriver import _matches_metadata_filter
+
+    cat_id = str(PydanticObjectId())
+    ws_id = str(PydanticObjectId())
+
+    token = active_agent_catalog_id_ctx.set(cat_id)
+    try:
+        flt = build_rag_scope_filter(workspace_id=ws_id)
+        assert flt == {"workspace_id": {"$in": [ws_id, f"global_agent_{cat_id}"]}}
+        assert _matches_metadata_filter({"workspace_id": ws_id}, flt) is True
+        assert _matches_metadata_filter({"workspace_id": f"global_agent_{cat_id}"}, flt) is True
+        assert _matches_metadata_filter({"workspace_id": "other_ws"}, flt) is False
+
+        mock_rag = MagicMock()
+        mock_rag.retrieve.return_value = [
+            Document(
+                page_content="Brand pricing is $5/seat.",
+                metadata={"workspace_id": ws_id, "title": "Pricing.md", "section": "Plans"},
+            ),
+            Document(
+                page_content="Always handle price objections via ROI framing.",
+                metadata={
+                    "workspace_id": f"global_agent_{cat_id}",
+                    "title": "Sales_Bible.pdf",
+                    "section": "Objections",
+                },
+            ),
+        ]
+        with patch("app.rag.RAGService", return_value=mock_rag):
+            ctx = query_workspace_knowledge("pricing objections", workspace_id=ws_id, limit=4)
+
+        assert "(Brand Workspace): Pricing.md" in ctx
+        assert "(Global Agent Playbook): Sales_Bible.pdf" in ctx
+    finally:
+        active_agent_catalog_id_ctx.reset(token)
+
+
+def test_real_time_sse_token_streaming():
+    from app.controllers.chat_controller import ChatController
+    from app.enums import AgentCategory, AgentStatus
+    from app.routes.schemas import ChatTurnResponse
+
+    ws_id = PydanticObjectId()
+    conv_id = PydanticObjectId()
+    hired_id = PydanticObjectId()
+    cat_id = PydanticObjectId()
+
+    mock_user = MagicMock()
+    mock_user.id = PydanticObjectId()
+    mock_user.full_name = "Ziad"
+
+    mock_ws = MagicMock()
+    mock_ws.id = ws_id
+    mock_ws.name = "DAZ"
+    mock_ws.industry = "AI"
+    mock_ws.brand_description = "Autonomous AI workforce"
+    mock_ws.target_audience = "Founders"
+    mock_ws.website_url = None
+    mock_ws.settings = None
+
+    mock_conv = MagicMock()
+    mock_conv.id = conv_id
+
+    mock_hired = MagicMock()
+    mock_hired.id = hired_id
+    mock_hired.catalog_id = cat_id
+    mock_hired.name = "Alex"
+    mock_hired.title = "AI Cofounder"
+    mock_hired.category = AgentCategory.COFOUNDER_ORCHESTRATOR
+    mock_hired.status = AgentStatus.ACTIVE
+    mock_hired.custom_instructions = None
+
+    mock_user_msg = MagicMock()
+    mock_user_msg.id = PydanticObjectId()
+    mock_user_msg.conversation_id = conv_id
+    mock_user_msg.workspace_id = ws_id
+
+    class _MockLLM:
+        async def astream(self, messages, config=None):
+            for word in ["Hello ", "Founder", "!"]:
+                chunk = MagicMock()
+                chunk.content = word
+                yield chunk
+
+    captured_turns = []
+
+    async def _fake_persist(ws, conv, hired, user_prompt, user_msg, agent_result):
+        captured_turns.append(agent_result["reply"])
+        msg_dto = {
+            "id": str(PydanticObjectId()),
+            "conversation_id": str(conv_id),
+            "workspace_id": str(ws_id),
+            "sender": "agent",
+            "sender_name": "Alex",
+            "content": agent_result["reply"],
+            "thought_process": None,
+            "deliverable_ids": [],
+            "metadata": {},
+            "created_at": datetime.now(timezone.utc),
+        }
+        user_dto = dict(msg_dto, sender="user", sender_name="Ziad", content=user_prompt)
+        return ChatTurnResponse(user_message=user_dto, assistant_message=msg_dto)
+
+    async def _run_stream():
+        events = []
+        with patch.object(
+            ChatController,
+            "_prepare_turn_context",
+            AsyncMock(return_value=(mock_ws, mock_conv, mock_hired, [], mock_user_msg)),
+        ), patch.object(
+            ChatController,
+            "_persist_assistant_turn",
+            side_effect=_fake_persist,
+        ), patch(
+            "app.controllers.chat_controller._load_brand_summary",
+            AsyncMock(return_value=("Brand: DAZ", "")),
+        ), patch(
+            "app.controllers.chat_controller.AgentCatalog.get",
+            AsyncMock(return_value=None),
+        ), patch(
+            "app.controllers.chat_controller.query_workspace_knowledge",
+            return_value="[Source 1 (Global Agent Playbook): CoFounder.md]\nThink ROI.",
+        ), patch(
+            "app.ai.llm_factory.get_llm",
+            return_value=_MockLLM(),
+        ):
+            async for raw in ChatController.stream_message(
+                str(ws_id), str(conv_id), mock_user, "Give me growth advice"
+            ):
+                events.append(raw)
+        return events
+
+    stream_output = asyncio.run(_run_stream())
+    joined = "".join(stream_output)
+    assert "event: status" in joined
+    assert 'event: token\ndata: {"text": "Hello "}' in joined
+    assert 'event: token\ndata: {"text": "Founder"}' in joined
+    assert 'event: token\ndata: {"text": "!"}' in joined
+    assert "event: done" in joined
+    assert captured_turns == ["Hello Founder!"]
+
 
 

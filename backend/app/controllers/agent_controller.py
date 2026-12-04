@@ -9,6 +9,7 @@ and keeping WorkspaceSubscription billing synchronized.
 from typing import List, Optional
 from fastapi import HTTPException, status
 
+from app.controllers.admin_controller import get_policy_config_safe
 from app.core.security import parse_object_id, verify_workspace_access
 from app.db.seed_catalog import seed_agent_catalog
 from app.enums import AgentCategory, AgentSource, AgentStatus, PlanType
@@ -40,6 +41,7 @@ def _to_catalog_response(agent: AgentCatalog) -> AgentCatalogResponse:
         tags=agent.tags,
         monthly_price=agent.monthly_price,
         capabilities=agent.capabilities,
+        is_enabled=getattr(agent, "is_enabled", True),
     )
 
 
@@ -124,6 +126,13 @@ class AgentController:
         workspace_id: str, current_user: User, request: AgentHireRequest
     ) -> HiredAgentResponse:
         ws = await verify_workspace_access(workspace_id, current_user)
+        cfg = await get_policy_config_safe()
+        if cfg and not cfg.allow_agent_hiring:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Agent hiring is currently disabled by administrator.",
+            )
+
         catalog_obj_id = parse_object_id(request.catalog_id, label="catalog_id")
 
         agent_template = await AgentCatalog.get(catalog_obj_id)
@@ -131,6 +140,11 @@ class AgentController:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Agent not found in catalog.",
+            )
+        if getattr(agent_template, "is_enabled", True) is False:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"{agent_template.name} is currently paused by platform administrator.",
             )
 
         # Prevent duplicate active hiring of the same specialist

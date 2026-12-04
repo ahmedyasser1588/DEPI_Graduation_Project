@@ -1,3 +1,4 @@
+from app.controllers.admin_controller import AdminController
 from app.controllers.auth_controller import AuthController
 from app.controllers.workspace_controller import WorkspaceController
 from app.controllers.knowledge_controller import KnowledgeController, get_rag_service
@@ -8,6 +9,7 @@ from app.controllers.deliverable_controller import DeliverableController
 from app.controllers.workspace_ops_controller import WorkspaceOpsController
 
 __all__ = [
+    "AdminController",
     "AuthController",
     "WorkspaceController",
     "KnowledgeController",

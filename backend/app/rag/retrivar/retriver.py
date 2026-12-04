@@ -90,6 +90,39 @@ def invalidate_bm25_cache() -> None:
     get_bm25_index.cache_clear()
 
 
+def _matches_metadata_filter(
+    doc_metadata: Dict[str, Any],
+    metadata_filter: Optional[Dict[str, Any]],
+) -> bool:
+    """Evaluates Chroma-style metadata filters (exact, $in, $and, $or) for BM25."""
+    if not metadata_filter:
+        return True
+    for key, expected in metadata_filter.items():
+        if key == "$and" and isinstance(expected, list):
+            if not all(_matches_metadata_filter(doc_metadata, sub) for sub in expected):
+                return False
+        elif key == "$or" and isinstance(expected, list):
+            if not any(_matches_metadata_filter(doc_metadata, sub) for sub in expected):
+                return False
+        elif isinstance(expected, dict):
+            actual = doc_metadata.get(key)
+            if "$in" in expected:
+                if actual not in expected["$in"]:
+                    return False
+            elif "$eq" in expected:
+                if actual != expected["$eq"]:
+                    return False
+            elif "$ne" in expected:
+                if actual == expected["$ne"]:
+                    return False
+            elif actual != expected:
+                return False
+        else:
+            if doc_metadata.get(key) != expected:
+                return False
+    return True
+
+
 def bm25_search(
     query: str,
     top_k: int = 15,
@@ -107,10 +140,8 @@ def bm25_search(
     for idx, score in enumerate(scores):
         if score > 0:
             doc = documents[idx]
-            if metadata_filter:
-                match = all(doc.metadata.get(k) == v for k, v in metadata_filter.items())
-                if not match:
-                    continue
+            if metadata_filter and not _matches_metadata_filter(doc.metadata, metadata_filter):
+                continue
             scored_results.append((doc, score))
 
     scored_results.sort(key=lambda x: x[1], reverse=True)

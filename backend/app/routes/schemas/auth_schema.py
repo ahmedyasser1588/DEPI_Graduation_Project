@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, EmailStr, Field
 
 
@@ -12,7 +12,7 @@ class UserRegisterRequest(BaseModel):
 
 
 class UserLoginRequest(BaseModel):
-    email: EmailStr = Field(..., description="Login email")
+    email: str = Field(..., min_length=2, description="Login email or admin username")
     password: str = Field(..., description="Account password")
 
 
@@ -45,10 +45,13 @@ class GoogleAuthUrlResponse(BaseModel):
 
 class UserResponse(BaseModel):
     id: str
-    email: EmailStr
+    email: str
     full_name: str
+    role: Literal["ADMIN", "USER"] = "USER"
     avatar_url: Optional[str] = None
     is_active: bool
+    is_superuser: bool = False
+    sign_in_count: int = 0
     current_active_workspace_id: Optional[str] = None
 
 

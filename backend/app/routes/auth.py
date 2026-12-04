@@ -30,8 +30,14 @@ async def register(request: UserRegisterRequest):
 
 @auth_router.post("/login", response_model=TokenResponse)
 async def login(request: UserLoginRequest):
-    """Authenticate email & password and issue a Bearer JWT token."""
+    """Authenticate email or admin username & password and issue a Bearer JWT token."""
     return await AuthController.login(request)
+
+
+@auth_router.post("/logout")
+async def logout(current_user: User = Depends(get_current_user)):
+    """Record explicit sign-out event for security audit telemetry."""
+    return await AuthController.logout(current_user)
 
 
 @auth_router.get("/google/url", response_model=GoogleAuthUrlResponse)

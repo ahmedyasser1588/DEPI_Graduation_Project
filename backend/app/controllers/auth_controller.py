@@ -5,13 +5,15 @@ Handles registration (with default workspace, subscription, and core Alex onboar
 bcrypt credential verification, JWT token issuance, profile updates, and workspace switching.
 """
 
+import inspect
+import logging
 import re
 import secrets
 import uuid
-import logging
 from typing import Optional
 from fastapi import HTTPException, status
 
+from app.controllers.admin_controller import get_policy_config_safe, record_auth_activity
 from app.core.config import settings
 from app.core.security import (
     hash_password,
@@ -21,6 +23,7 @@ from app.core.security import (
 )
 from app.enums import AgentCategory, PlanType
 from app.models.agent import AgentCatalog, HiredAgent
+from app.models.base import utc_now
 from app.models.subscription import WorkspaceSubscription
 from app.models.user import User
 from app.models.workspace import Workspace
@@ -41,17 +44,49 @@ logger = logging.getLogger(__name__)
 
 def _to_user_response(user: User) -> UserResponse:
     """Maps a User Beanie document to a safe public UserResponse DTO."""
+    role_val = getattr(user, "role", "USER")
+    if role_val not in ("ADMIN", "USER"):
+        role_val = "USER"
+    raw_super = getattr(user, "is_superuser", False)
+    superuser_val = raw_super if isinstance(raw_super, bool) else False
+    raw_count = getattr(user, "sign_in_count", 0)
+    sign_in_val = raw_count if isinstance(raw_count, int) else 0
+
     return UserResponse(
         id=str(user.id),
         email=user.email,
         full_name=user.full_name,
+        role=role_val,
         avatar_url=user.avatar_url,
         is_active=user.is_active,
+        is_superuser=superuser_val,
+        sign_in_count=sign_in_val,
         current_active_workspace_id=(
             str(user.current_active_workspace_id)
             if user.current_active_workspace_id
             else None
         ),
+    )
+
+
+async def _record_user_sign_in(user: User, event_type: str, detail: str = "") -> None:
+    """Increments sign-in metrics and writes AuthActivityLog safely across live & mocked runs."""
+    try:
+        current_count = getattr(user, "sign_in_count", 0)
+        user.sign_in_count = (current_count if isinstance(current_count, int) else 0) + 1
+        user.last_seen_at = utc_now()
+        save_res = user.save()
+        if inspect.isawaitable(save_res):
+            await save_res
+    except Exception as exc:
+        logger.debug("Skipping user sign-in metric update: %s", exc)
+
+    await record_auth_activity(
+        email=str(getattr(user, "email", "")),
+        event_type=event_type,
+        auth_status="SUCCESS",
+        full_name=str(getattr(user, "full_name", "User")),
+        detail=detail,
     )
 
 
@@ -134,6 +169,20 @@ class AuthController:
         initial brand workspace + free subscription, provisions Alex (if seeded),
         and issues an active JWT access token.
         """
+        cfg = await get_policy_config_safe()
+        if cfg and not cfg.allow_public_signup:
+            await record_auth_activity(
+                email=request.email.strip().lower(),
+                event_type="BLOCKED_LOGIN",
+                auth_status="BLOCKED",
+                full_name=request.full_name.strip(),
+                detail="Public registration disabled by platform policy.",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Public registration is currently disabled by administrator.",
+            )
+
         normalized_email = request.email.strip().lower()
         existing_user = await User.find_one(User.email == normalized_email)
         if existing_user:
@@ -155,6 +204,7 @@ class AuthController:
             industry=request.industry,
             brand_description=request.brand_description,
         )
+        await _record_user_sign_in(user, "REGISTER", detail="Founder registered")
         return _issue_token_response(user)
 
     @staticmethod
@@ -205,6 +255,13 @@ class AuthController:
         user = await User.find_one(User.email == normalized_email)
         if user:
             if user.is_deleted or not user.is_active:
+                await record_auth_activity(
+                    email=normalized_email,
+                    event_type="BLOCKED_LOGIN",
+                    auth_status="BLOCKED",
+                    full_name=user.full_name,
+                    detail="Google login blocked for inactive account.",
+                )
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="This account is inactive or deleted.",
@@ -212,7 +269,22 @@ class AuthController:
             if avatar_url and not user.avatar_url:
                 user.avatar_url = avatar_url
                 await user.save()
+            await _record_user_sign_in(user, "GOOGLE_AUTH", detail="Google OAuth login")
             return _issue_token_response(user)
+
+        cfg = await get_policy_config_safe()
+        if cfg and not cfg.allow_public_signup:
+            await record_auth_activity(
+                email=normalized_email,
+                event_type="BLOCKED_LOGIN",
+                auth_status="BLOCKED",
+                full_name=full_name,
+                detail="Google auto-signup blocked while public signup is disabled.",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Public registration is currently disabled by administrator.",
+            )
 
         # First-time Google user: auto-register & provision default workspace
         user = User(
@@ -223,35 +295,55 @@ class AuthController:
         )
         await user.insert()
         await _provision_initial_workspace(user=user)
+        await _record_user_sign_in(user, "GOOGLE_AUTH", detail="Google OAuth auto-registered")
         return _issue_token_response(user)
 
     @staticmethod
     async def login(request: UserLoginRequest) -> TokenResponse:
-        """Authenticates email + bcrypt password and issues a signed JWT."""
+        """Authenticates email/username + bcrypt password and issues a signed JWT."""
         normalized_email = request.email.strip().lower()
         user = await User.find_one(User.email == normalized_email)
 
         if not user or user.is_deleted or not verify_password(request.password, user.hashed_password):
+            await record_auth_activity(
+                email=normalized_email,
+                event_type="BLOCKED_LOGIN",
+                auth_status="BLOCKED",
+                full_name=user.full_name if user else "Unknown",
+                detail="Invalid credentials",
+            )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password.",
             )
 
         if not user.is_active:
+            await record_auth_activity(
+                email=user.email,
+                event_type="BLOCKED_LOGIN",
+                auth_status="BLOCKED",
+                full_name=user.full_name,
+                detail="Account suspended by administrator",
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="This account has been deactivated.",
             )
 
-        access_token = create_access_token(
-            subject=str(user.id),
-            extra_claims={"email": user.email},
+        await _record_user_sign_in(user, "SIGN_IN", detail="Password verified")
+        return _issue_token_response(user)
+
+    @staticmethod
+    async def logout(current_user: User) -> dict:
+        """Records explicit user sign-out event in the security audit trail."""
+        await record_auth_activity(
+            email=current_user.email,
+            event_type="SIGN_OUT",
+            auth_status="SUCCESS",
+            full_name=current_user.full_name,
+            detail="Explicit session sign-out",
         )
-        return TokenResponse(
-            access_token=access_token,
-            token_type="bearer",
-            user=_to_user_response(user),
-        )
+        return {"message": "Signed out cleanly."}
 
     @staticmethod
     async def get_profile(current_user: User) -> UserResponse:
