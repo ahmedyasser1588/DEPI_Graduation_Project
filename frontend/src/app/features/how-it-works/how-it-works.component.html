@@ -1,0 +1,473 @@
+<div class="min-h-screen bg-slate-50/70 text-slate-900 font-sans flex flex-col relative overflow-x-clip">
+
+  <!-- Subtle Floating Background Auras -->
+  <div class="pointer-events-none fixed top-20 right-10 w-[500px] h-[360px] rounded-full bg-indigo-200/20 blur-3xl animate-float-slow z-0"></div>
+  <div class="pointer-events-none fixed bottom-20 -left-24 w-80 h-80 rounded-full bg-emerald-200/15 blur-3xl animate-float-delayed z-0"></div>
+
+  <!-- ==================== PUBLIC HEADER ==================== -->
+  <app-public-navbar class="relative z-50"></app-public-navbar>
+
+  <main class="relative z-10 flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-20">
+
+    <!-- ==================== HERO HEADER ==================== -->
+    <section class="max-w-3xl space-y-5">
+      <div class="animate-fade-up inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-indigo-50 border border-indigo-200/80 text-[10px] font-mono font-bold text-indigo-700 uppercase tracking-wider shadow-xs">
+        <span class="w-1.5 h-1.5 rounded-full bg-indigo-600"></span>
+        <span>THE AUTONOMOUS OPERATING MODEL</span>
+      </div>
+
+      <h1 class="animate-fade-up animate-delay-1 text-3xl sm:text-5xl font-bold text-slate-900 tracking-tight leading-[1.12]">
+        From Disposable Prompts to a Persistent AI Workforce.
+      </h1>
+
+      <p class="animate-fade-up animate-delay-2 text-sm sm:text-base text-slate-500 max-w-2xl leading-relaxed">
+        Discover how Mowuzzuf.ai integrates specialized, autonomous employees directly into your startup's core operational loop in four deterministic, enterprise-governed stages.
+      </p>
+
+      <div class="animate-fade-up animate-delay-3 flex flex-wrap items-center gap-2.5 pt-1">
+        @for (pill of heroTrustPills; track pill) {
+          <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 shadow-xs transition-transform hover:-translate-y-0.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-indigo-600"></span>
+            <span>{{ pill }}</span>
+          </span>
+        }
+      </div>
+    </section>
+
+    <!-- ==================== STAGE 01: PROCUREMENT ==================== -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center" appScrollReveal>
+      <div class="lg:col-span-5 space-y-3.5">
+        <span class="inline-block px-2.5 py-0.5 rounded bg-indigo-50 border border-indigo-200/80 text-[10px] font-mono font-bold text-indigo-700 uppercase tracking-wider">
+          STEP 01 // PROCUREMENT
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+          Procure Role-Specialized Employees
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+          Choose from our marketplace of autonomous professionals (Sales Closers, Growth Marketers, Financial Modelers) at $5/month per seat. Every agent arrives pre-trained on domain-tested playbooks, ready to execute without prompt friction.
+        </p>
+        <div class="flex flex-wrap items-center gap-4 pt-2 text-[11px] font-mono text-slate-500">
+          <span class="flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+            <span>SLA: Sub-second Spin-up</span>
+          </span>
+          <span>•</span>
+          <span class="flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+            </svg>
+            <span>Flat $5.00/Seat Fixed</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- Stage 01 Card -->
+      <div class="lg:col-span-7">
+        <div class="card-hover bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100">
+            <div class="flex items-center gap-3.5">
+              <div class="w-11 h-11 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-700 font-bold text-sm flex items-center justify-center flex-shrink-0">
+                KM
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-bold text-slate-900">Karim Mansour</span>
+                  <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 font-semibold">
+                    WRK-SLS01
+                  </span>
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">Sales Specialist & Deal Closer</div>
+              </div>
+            </div>
+
+            <div class="sm:text-right">
+              <div class="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-600">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                <span>Ready for Deployment</span>
+              </div>
+              <div class="mt-0.5">
+                <span class="text-lg font-bold text-slate-900">$5.00</span>
+                <span class="text-[11px] text-slate-400">/mo/seat</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5">
+              <div class="text-[9px] font-mono uppercase tracking-wider text-slate-400 font-bold mb-2">
+                DOMAIN PLAYBOOKS
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">B2B Qualification</span>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">Cold Outreach Cadence</span>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">Objection Matrix</span>
+              </div>
+            </div>
+
+            <div class="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5 flex flex-col justify-between">
+              <div class="text-[9px] font-mono uppercase tracking-wider text-slate-400 font-bold mb-1.5">
+                PERFORMANCE INDEX
+              </div>
+              <div>
+                <div class="flex items-center gap-2 mb-2">
+                  <span class="text-base font-bold text-slate-900">4.98</span>
+                  <span class="text-amber-500 text-xs tracking-tight">★★★★★</span>
+                </div>
+                <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div class="btn-primary h-full rounded-full" style="width: 98%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STAGE 02: DATA INGESTION ==================== -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center" appScrollReveal>
+      <!-- Stage 02 Card -->
+      <div class="lg:col-span-7 order-2 lg:order-1">
+        <div class="card-hover bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+          <div class="bg-slate-50/90 border border-slate-200/80 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center flex-shrink-0">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+              </div>
+              <div>
+                <div class="text-xs font-bold text-slate-900">
+                  Company_Pricing_2025.pdf <span class="text-slate-400 font-normal ml-1">2.4 MB</span>
+                </div>
+                <div class="text-[10px] font-mono text-slate-400">SHA256: 8fe1a5...23e189a</div>
+              </div>
+            </div>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-mono font-bold self-start sm:self-auto">
+              <span>✓</span>
+              <span>Indexed & Vectorized</span>
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3 text-center">
+              <div class="text-[10px] text-slate-400 mb-1">Embeddings Model</div>
+              <div class="text-xs font-mono font-bold text-slate-800">text-embed-3-large</div>
+            </div>
+            <div class="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3 text-center">
+              <div class="text-[10px] text-slate-400 mb-1">Vector Chunks</div>
+              <div class="text-xs font-mono font-bold text-slate-800">1,420 Chunks</div>
+            </div>
+            <div class="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3 text-center">
+              <div class="text-[10px] text-slate-400 mb-1">Retrieval Latency</div>
+              <div class="text-xs font-mono font-bold text-slate-800">12 ms</div>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+            <span class="text-indigo-700 font-semibold flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
+              <span>Vault Isolation: TENANT_VAULT_8104</span>
+            </span>
+            <span class="text-slate-500">Cosine Similarity: <strong class="text-slate-900">0.941</strong></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 order-1 lg:order-2 space-y-3.5">
+        <span class="inline-block px-2.5 py-0.5 rounded bg-indigo-50 border border-indigo-200/80 text-[10px] font-mono font-bold text-indigo-700 uppercase tracking-wider">
+          STEP 02 // DATA INGESTION
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+          Ground Employees in Your Company Truth
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+          Upload your pitch decks, pricing sheets, and product PDFs into your private ChromaDB vector vault. Your employees reason exclusively against your verified operational context, mathematically eliminating hallucination vectors.
+        </p>
+        <div class="flex flex-wrap items-center gap-4 pt-2 text-[11px] font-mono text-slate-500">
+          <span class="flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
+            </svg>
+            <span>ChromaDB Tenant Vaults</span>
+          </span>
+          <span>•</span>
+          <span class="flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+            <span>Sub-15ms Query Latency</span>
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STAGE 03: EXECUTION ==================== -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center" appScrollReveal>
+      <div class="lg:col-span-5 space-y-3.5">
+        <span class="inline-block px-2.5 py-0.5 rounded bg-indigo-50 border border-indigo-200/80 text-[10px] font-mono font-bold text-indigo-700 uppercase tracking-wider">
+          STEP 03 // EXECUTION
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+          Direct 1-on-1 Collaborative Studio
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+          Direct your hired specialist inside an analytical workspace. Diagnose bottlenecks, calculate custom contract quotes, and produce structured, versioned deliverables backed by auditable ReAct reasoning loops.
+        </p>
+        <div class="flex flex-wrap items-center gap-4 pt-2 text-[11px] font-mono text-slate-500">
+          <span class="flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+            </svg>
+            <span>Transparent ReAct Chains</span>
+          </span>
+          <span>•</span>
+          <span class="flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span>Zero-Shot Execution</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- Stage 03 Card -->
+      <div class="lg:col-span-7">
+        <div class="card-hover bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3.5">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div class="flex items-center gap-2 text-xs font-bold text-slate-900">
+              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span>Live Session with Karim Mansour</span>
+            </div>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
+              SESSION ID: AST-9401
+            </span>
+          </div>
+
+          <!-- Operator Prompt -->
+          <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-xs text-slate-700 leading-relaxed">
+            <span class="font-mono font-bold text-indigo-600 mr-1.5">OPERATOR:</span>
+            <span>Evaluate prospective deal ACV for Horizon FinTech: 40 seats, annual commitment, requested 15% procurement discount.</span>
+          </div>
+
+          <!-- Tool Call -->
+          <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="text-[11px] font-mono text-slate-700 truncate flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+              <span class="text-slate-400">TOOL CALL:</span>
+              <span class="font-semibold">calculate_lead_roi(seats=40, term=12, discount=0.15)</span>
+            </div>
+            <span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-mono font-bold flex-shrink-0 self-start sm:self-auto">
+              RESULT: NOT LEAKY
+            </span>
+          </div>
+
+          <!-- Agent Response -->
+          <div class="bg-indigo-50/60 border border-indigo-200/80 rounded-xl p-3.5 space-y-1">
+            <div class="text-xs font-bold text-slate-900">
+              <span class="font-mono text-indigo-600 mr-1.5">KARIM:</span>
+              <span>Contract Approved at Adjusted Margins:</span>
+            </div>
+            <div class="text-[11px] font-mono text-slate-600 pl-1">
+              Base ACV: $2,400 | Discount: -$360 | <strong class="text-slate-900">Net ACV: $2,040 / year</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STAGE 04: GOVERNANCE & SYNC ==================== -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center" appScrollReveal>
+      <!-- Stage 04 Card -->
+      <div class="lg:col-span-7 order-2 lg:order-1">
+        <div class="card-hover bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+              <span class="text-[9px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-bold">
+                DELIVERABLE PLAY-101
+              </span>
+              <span class="text-sm font-bold text-slate-900">Enterprise B2B Sales Playbook</span>
+            </div>
+
+            <span
+              class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border self-start sm:self-auto"
+              [ngClass]="isDeliverableApproved() ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-50 border-amber-200 text-amber-700'"
+            >
+              @if (isDeliverableApproved()) {
+                <span>✓</span>
+              } @else {
+                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              }
+              <span>{{ isDeliverableApproved() ? 'Approved & Signed Off' : 'Awaiting Sign-off' }}</span>
+            </span>
+          </div>
+
+          <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-4 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-500 border-b border-slate-200/80 pb-2">
+              <span>AUTHOR: Karim Mansour</span>
+              <span>WORD COUNT: 2,540</span>
+              <span class="text-emerald-600 font-bold">STATUS: {{ isDeliverableApproved() ? 'APPROVED' : 'DRAFT_READY' }}</span>
+            </div>
+            <p class="text-[11px] font-mono text-slate-600 leading-relaxed">
+              "Section 3.2: Multi-threaded Account Penetration for High-Growth Fintech. Identifies security gatekeepers, compliance requirements, and CFO validation checkpoints..."
+            </p>
+          </div>
+
+          <div class="text-[10px] font-mono text-slate-400">
+            Immutable Audit Trace ID: #TX-99310
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <a
+              routerLink="/deliverables"
+              class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Adjust Parameters
+            </a>
+            <button
+              type="button"
+              (click)="toggleDeliverableApproval()"
+              class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white transition-colors cursor-pointer"
+              [ngClass]="isDeliverableApproved() ? 'bg-emerald-700' : 'bg-emerald-600 hover:bg-emerald-700'"
+            >
+              {{ isDeliverableApproved() ? '✓ Deliverable Approved' : '✓ Approve Deliverable' }}
+            </button>
+            <button
+              type="button"
+              (click)="syncToNotion()"
+              class="btn-primary px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+            >
+              {{ isSyncedToNotion() ? '✓ Synced to Notion' : 'Sync to Notion' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 order-1 lg:order-2 space-y-3.5">
+        <span class="inline-block px-2.5 py-0.5 rounded bg-indigo-50 border border-indigo-200/80 text-[10px] font-mono font-bold text-indigo-700 uppercase tracking-wider">
+          STEP 04 // GOVERNANCE & SYNC
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+          Review, Authorize, and Export
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+          Maintain executive control over external outputs. Review synthesized Sales Playbooks, Financial Forecasts, and Campaign Sprints. Sign off with 1-click approvals, then auto-dispatch to Notion or your CRM.
+        </p>
+        <div class="flex flex-wrap items-center gap-4 pt-2 text-[11px] font-mono text-slate-500">
+          <span class="flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+            </svg>
+            <span>Human-in-the-Loop Mandate</span>
+          </span>
+          <span>•</span>
+          <span class="flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span>Instant Notion & CRM Sync</span>
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== COMPARISON TABLE ==================== -->
+    <section class="space-y-8 pt-4" appScrollReveal>
+      <div class="text-center max-w-2xl mx-auto space-y-2">
+        <span class="inline-block px-3 py-0.5 rounded-full bg-indigo-50 border border-indigo-200/80 text-[10px] font-mono font-bold text-indigo-700 uppercase tracking-wider">
+          SYSTEM ARCHITECTURE ANALYSIS
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+          Generic Chatbots vs. Mowuzzuf.ai Autonomous Workforce
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-500">
+          Why single-prompt LLM wrappers fail at compounding enterprise operations.
+        </p>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 bg-slate-50/70">
+                <th class="py-4 px-6 text-xs font-bold text-slate-900 w-1/4">Evaluation Criterion</th>
+                <th class="py-4 px-6 text-xs font-bold text-slate-700 w-3/8">Generic AI Chatbots</th>
+                <th class="py-4 px-6 text-xs font-bold text-indigo-600 w-3/8 bg-indigo-50/40">Mowuzzuf.ai Operating Model</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 text-xs">
+              @for (row of comparisonRows; track row.criterion) {
+                <tr class="hover:bg-slate-50/50 transition-colors">
+                  <td class="py-4 px-6 align-top">
+                    <div class="font-bold text-slate-900">{{ row.criterion }}</div>
+                    <div class="text-[11px] text-slate-400 mt-0.5">{{ row.subtitle }}</div>
+                  </td>
+                  <td class="py-4 px-6 align-top text-slate-600">
+                    <div class="flex items-start gap-2">
+                      <span class="text-rose-500 font-bold mt-0.5">✕</span>
+                      <span>{{ row.generic }}</span>
+                    </div>
+                  </td>
+                  <td class="py-4 px-6 align-top text-slate-800 bg-indigo-50/20 font-medium">
+                    <div class="flex items-start gap-2">
+                      <span class="text-emerald-600 font-bold mt-0.5">✓</span>
+                      <span>{{ row.mowuzzuf }}</span>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== BOTTOM CTA BANNER ==================== -->
+    <section appScrollReveal class="card-hover bg-white rounded-2xl border border-slate-200 p-7 sm:p-10 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+      <div class="space-y-2 max-w-2xl">
+        <div class="text-[10px] font-mono uppercase tracking-wider text-indigo-600 font-bold flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          <span>OPERATIONAL READINESS IN SECONDS</span>
+        </div>
+        <h2 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+          Ready to staff your company with world-class specialists?
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-500 leading-relaxed">
+          Deploy your first autonomous role specialist in under 60 seconds. Flat $5/month per seat with a risk-free 14-day money-back guarantee.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3 flex-shrink-0">
+        <a
+          routerLink="/marketplace"
+          class="btn-primary px-5 py-3 rounded-xl text-xs font-bold shadow-md transition-all inline-flex items-center gap-2 cursor-pointer"
+        >
+          <span>Explore the Marketplace & Hire</span>
+          <span>→</span>
+        </a>
+        <a
+          routerLink="/pricing"
+          class="px-5 py-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+        >
+          View Commercial Pricing
+        </a>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== PUBLIC FOOTER ==================== -->
+  <app-public-footer></app-public-footer>
+
+</div>

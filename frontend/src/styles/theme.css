@@ -1,0 +1,58 @@
+/* ==========================================================================
+   Mowuzzuf.ai Design Tokens: Colors, Typography, Motion & Elevation
+   Imported globally via src/styles.css
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+
+:root {
+  /* Brand Colors */
+  --color-primary: #4F46E5;
+  --color-primary-hover: #4338CA;
+  --color-primary-active: #3730A3;
+  --color-primary-soft: #EEF2FF;
+  --color-primary-border: #C7D2FE;
+  --color-primary-glow: #818CF8;
+
+  /* Neutral / Surface Colors */
+  --color-bg-app: #F8FAFC;
+  --color-bg-surface: #FFFFFF;
+  --color-bg-muted: #F1F5F9;
+  --color-border: #E2E8F0;
+  --color-border-subtle: #F1F5F9;
+
+  /* Text Colors */
+  --color-text-primary: #0F172A;
+  --color-text-secondary: #475569;
+  --color-text-muted: #94A3B8;
+  --color-text-on-primary: #FFFFFF;
+
+  /* Semantic Status Colors */
+  --color-success: #10B981;
+  --color-success-hover: #059669;
+  --color-success-soft: #ECFDF5;
+  --color-warning: #D97706;
+  --color-warning-soft: #FFFBEB;
+  --color-danger: #E11D48;
+  --color-danger-soft: #FFF1F2;
+
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+  /* Font Weights (Softened Hierarchy) */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 600;
+  --weight-extrabold: 700;
+
+  /* Elevation & Motion */
+  --shadow-primary-btn: 0 4px 14px -2px rgba(79, 70, 229, 0.32);
+  --shadow-primary-btn-hover: 0 8px 20px -3px rgba(79, 70, 229, 0.42);
+  --shadow-card-hover: 0 20px 40px -10px rgba(79, 70, 229, 0.14), 0 8px 18px -5px rgba(15, 23, 42, 0.06);
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-card: transform 0.32s var(--ease-spring),
+                     box-shadow 0.32s var(--ease-spring),
+                     border-color 0.25s ease;
+}

@@ -1,0 +1,214 @@
+<div class="admin-page bg-[#F8FAFC] min-h-screen px-4 sm:px-6 lg:px-8 py-6">
+  <div class="max-w-7xl mx-auto space-y-6">
+    <!-- Admin Header -->
+    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div class="space-y-1.5">
+        <div class="inline-flex items-center gap-2 text-[11px] font-mono">
+          <span class="text-emerald-700 font-semibold">{{ enabledAgentsCount() }} / {{ catalog().length }} AI Agents Active</span>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+          Platform Admin Dashboard
+        </h1>
+        <p class="text-sm text-slate-600">
+          Control all 6 AI specialists, upload per-agent RAG files, and inspect real user sign-ins and agent adoption.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <a routerLink="/admin/agents" class="rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors">
+          Manage 6 Agents &amp; Upload RAG →
+        </a>
+        <a routerLink="/admin/controls" class="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 transition-colors">
+          Site Controls
+        </a>
+      </div>
+    </div>
+
+    <!-- Mobile Admin Sub-Navigation -->
+    <nav class="flex md:hidden flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+      <a routerLink="/admin" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Overview</a>
+      <a routerLink="/admin/agents" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">6 Agents &amp; RAG</a>
+      <a routerLink="/admin/logs" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Logs</a>
+      <a routerLink="/admin/users" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Users</a>
+      <a routerLink="/admin/controls" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Controls</a>
+      <a routerLink="/admin/settings" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Settings</a>
+    </nav>
+
+    <!-- 5 Real KPI Cards (Zero Fake Baseline Numbers) -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-1.5">
+        <span class="text-[10px] font-mono font-bold uppercase text-slate-500">SITE VISITORS</span>
+        <p class="text-3xl font-bold text-slate-900">{{ totalVisitors() }}</p>
+        <p class="text-xs text-slate-500">Unique public visitors tracked</p>
+      </div>
+
+      <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-1.5">
+        <span class="text-[10px] font-mono font-bold uppercase text-slate-500">REGISTERED USERS</span>
+        <p class="text-3xl font-bold text-slate-900">{{ registeredNonAdminCount() }}</p>
+        <p class="text-xs text-emerald-700 font-semibold">{{ totalSignInsCount() }} user sign-ins</p>
+      </div>
+
+      <div class="card-hover rounded-2xl border border-indigo-200 bg-indigo-50/40 p-5 space-y-1.5">
+        <span class="text-[10px] font-mono font-bold uppercase text-[#4F46E5]">6 AI AGENTS ACTIVE</span>
+        <p class="text-3xl font-bold text-slate-900">{{ enabledAgentsCount() }} <span class="text-base font-normal text-slate-500">/ 6</span></p>
+        <p class="text-xs text-[#4F46E5] font-semibold">{{ totalAgentUsersCount() }} user(s) used agents</p>
+      </div>
+
+      <div class="card-hover rounded-2xl border border-emerald-200/80 bg-emerald-50/30 p-5 space-y-1.5">
+        <span class="text-[10px] font-mono font-bold uppercase text-emerald-700">AGENT RAG FILES</span>
+        <p class="text-3xl font-bold text-emerald-700">{{ totalRagFilesCount() }}</p>
+        <p class="text-xs text-slate-600">Uploaded by Admin across roster</p>
+      </div>
+
+      <div class="card-hover rounded-2xl border border-rose-200/80 bg-white p-5 space-y-1.5">
+        <span class="text-[10px] font-mono font-bold uppercase text-slate-500">BLOCKED ATTEMPTS</span>
+        <p class="text-3xl font-bold text-rose-600">{{ blockedLoginCount() }}</p>
+        <p class="text-xs text-slate-500">Unregistered / invalid logins</p>
+      </div>
+    </div>
+
+    <!-- 6 Autonomous Agents Control & Usage Overview -->
+    <div class="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">6 Autonomous Agents &mdash; Usage &amp; RAG Grounding</h2>
+          <p class="text-xs text-slate-500">See how many users used each agent and upload dedicated RAG files per specialist</p>
+        </div>
+        <a routerLink="/admin/agents" class="text-xs font-semibold text-[#4F46E5] hover:underline">
+          Open Full RAG Upload Console →
+        </a>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div *ngFor="let agent of catalog()" class="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <img [src]="agent.avatar_url" [alt]="agent.name" class="h-10 w-10 rounded-xl object-cover border border-slate-200" />
+              <div class="min-w-0">
+                <p class="text-sm font-bold text-slate-900 truncate">{{ agent.name }}</p>
+                <p class="text-[11px] text-slate-500 truncate">{{ agent.title }}</p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              (click)="toggleAgent(agent)"
+              class="shrink-0 rounded-lg px-2.5 py-1 text-[10px] font-mono font-bold border cursor-pointer"
+              [ngClass]="adminService.isAgentEnabled(agent.id)
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-amber-200 bg-amber-50 text-amber-800'">
+              {{ adminService.isAgentEnabled(agent.id) ? 'ACTIVE' : 'PAUSED' }}
+            </button>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 rounded-lg bg-white border border-slate-200/80 p-2.5 text-center text-xs">
+            <div>
+              <span class="block text-[9px] font-mono text-slate-400 uppercase">USERS</span>
+              <strong class="text-slate-900">{{ adminService.getUsageForAgent(agent.id).usedByEmails.length }}</strong>
+            </div>
+            <div>
+              <span class="block text-[9px] font-mono text-slate-400 uppercase">CHATS</span>
+              <strong class="text-[#4F46E5]">{{ adminService.getUsageForAgent(agent.id).totalInteractions }}</strong>
+            </div>
+            <div>
+              <span class="block text-[9px] font-mono text-slate-400 uppercase">RAG FILES</span>
+              <strong class="text-emerald-700">{{ adminService.getRagFilesForAgent(agent.id).length }}</strong>
+            </div>
+          </div>
+
+          <div class="flex justify-end">
+            <a
+              [routerLink]="['/admin/agents']"
+              [queryParams]="{ agent: agent.id }"
+              class="text-xs font-semibold text-[#4F46E5] hover:underline">
+              Upload RAG &amp; Inspect Users →
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Grid: Recent Auth Activity + Quick Site Controls -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div class="lg:col-span-7 rounded-2xl border border-slate-200 bg-white overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="text-sm font-bold text-slate-900">Recent Sign-Ins &amp; Registrations</h3>
+          <a routerLink="/admin/logs" class="text-xs font-semibold text-[#4F46E5] hover:underline">Open Auth Ledger →</a>
+        </div>
+        <div class="divide-y divide-slate-100">
+          <div *ngFor="let ev of recentAuthEvents()" class="px-5 py-3 flex items-center justify-between gap-3 text-xs">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="rounded px-1.5 py-0.5 text-[10px] font-mono font-bold"
+                  [ngClass]="ev.status === 'BLOCKED' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'">
+                  {{ ev.eventType }}
+                </span>
+                <strong class="text-slate-900 truncate">{{ ev.email }}</strong>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-0.5 truncate">{{ ev.detail }}</p>
+            </div>
+            <span class="font-mono text-[11px] text-slate-400 shrink-0">{{ formatTime(ev.timestamp) }}</span>
+          </div>
+          <div *ngIf="recentAuthEvents().length === 0" class="px-5 py-6 text-center text-xs text-slate-500">
+            No user authentication events logged yet.
+          </div>
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-slate-900">Quick Site Controls</h3>
+          <a routerLink="/admin/controls" class="text-xs font-semibold text-[#4F46E5] hover:underline">All Settings →</a>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-bold text-slate-900">Maintenance Mode Banner</p>
+            <p class="text-[11px] text-slate-500">Global banner across public site</p>
+          </div>
+          <button
+            type="button"
+            (click)="toggleMaintenance()"
+            class="rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer"
+            [ngClass]="siteConfig().maintenanceMode ? 'bg-amber-500 text-slate-950' : 'bg-slate-200 text-slate-700'">
+            {{ siteConfig().maintenanceMode ? 'ON' : 'OFF' }}
+          </button>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-bold text-slate-900">Public Account Registration</p>
+            <p class="text-[11px] text-slate-500">Allow new visitors to register</p>
+          </div>
+          <button
+            type="button"
+            (click)="togglePublicSignup()"
+            class="rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer"
+            [ngClass]="siteConfig().allowPublicSignup ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'">
+            {{ siteConfig().allowPublicSignup ? 'OPEN' : 'PAUSED' }}
+          </button>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-bold text-slate-900">Marketplace Agent Hiring</p>
+            <p class="text-[11px] text-slate-500">Allow users to hire specialists</p>
+          </div>
+          <button
+            type="button"
+            (click)="toggleAgentHiring()"
+            class="rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer"
+            [ngClass]="siteConfig().allowAgentHiring ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'">
+            {{ siteConfig().allowAgentHiring ? 'ENABLED' : 'PAUSED' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

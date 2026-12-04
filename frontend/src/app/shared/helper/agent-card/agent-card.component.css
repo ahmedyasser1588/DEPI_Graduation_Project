@@ -1,0 +1,5 @@
+/* Agent Card Component Styles - Tokens & .card-hover imported from src/styles/theme.css & styles.css */
+:host {
+  display: block;
+  height: 100%;
+}

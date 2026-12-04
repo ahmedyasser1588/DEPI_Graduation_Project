@@ -1,0 +1,173 @@
+<div class="admin-logs-page bg-[#F8FAFC] min-h-screen px-4 sm:px-6 lg:px-8 py-6">
+  <div class="max-w-7xl mx-auto space-y-6">
+    <!-- Header -->
+    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div class="space-y-1.5">
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+          Site Visitors &amp; Sign-In Ledger
+        </h1>
+        <p class="text-sm text-slate-600">
+          Live breakdown of total website visits, page views, registrations, successful sign-ins, and blocked access attempts.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button type="button" (click)="clearHistory()" class="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 cursor-pointer">
+          Clear Log Buffer
+        </button>
+        <button type="button" (click)="exportCsv()" class="rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white shadow-sm cursor-pointer">
+          Export Auth CSV
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Admin Sub-Navigation -->
+    <nav class="flex md:hidden flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+      <a routerLink="/admin" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Overview</a>
+      <a routerLink="/admin/agents" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">6 Agents &amp; RAG</a>
+      <a routerLink="/admin/logs" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Logs</a>
+      <a routerLink="/admin/users" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Users</a>
+      <a routerLink="/admin/controls" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Controls</a>
+      <a routerLink="/admin/settings" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Settings</a>
+    </nav>
+
+    <!-- Traffic & Login Summary Strip -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div class="rounded-2xl border border-slate-200 bg-white p-4">
+        <p class="text-[10px] font-mono font-bold uppercase text-slate-500">UNIQUE VISITORS</p>
+        <p class="text-2xl font-bold text-slate-900 mt-1">{{ totalVisitors() | number }}</p>
+      </div>
+      <div class="rounded-2xl border border-slate-200 bg-white p-4">
+        <p class="text-[10px] font-mono font-bold uppercase text-slate-500">TOTAL PAGE HITS</p>
+        <p class="text-2xl font-bold text-[#4F46E5] mt-1">{{ totalPageViews() | number }}</p>
+      </div>
+      <div class="rounded-2xl border border-slate-200 bg-white p-4">
+        <p class="text-[10px] font-mono font-bold uppercase text-slate-500">SESSION PAGE HITS</p>
+        <p class="text-2xl font-bold text-slate-900 mt-1">{{ sessionPageHits() }}</p>
+      </div>
+      <div class="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4">
+        <p class="text-[10px] font-mono font-bold uppercase text-emerald-700">SUCCESS LOGINS / REGISTERS</p>
+        <p class="text-2xl font-bold text-emerald-700 mt-1">{{ totalSignInsCount() + totalRegistrationsCount() }}</p>
+      </div>
+      <div class="rounded-2xl border border-rose-200 bg-rose-50/40 p-4">
+        <p class="text-[10px] font-mono font-bold uppercase text-rose-700">BLOCKED LOGINS</p>
+        <p class="text-2xl font-bold text-rose-600 mt-1">{{ blockedLoginCount() }}</p>
+      </div>
+    </div>
+
+    <!-- Authentication & Access Logs Table -->
+    <div class="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+      <div class="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            *ngFor="let tab of [
+              { id: 'ALL', label: 'All Events' },
+              { id: 'SIGN_IN', label: 'Sign Ins' },
+              { id: 'REGISTER', label: 'Registrations' },
+              { id: 'BLOCKED', label: 'Blocked / Failed' },
+              { id: 'SIGN_OUT', label: 'Sign Outs' }
+            ]"
+            type="button"
+            (click)="activeTab.set($any(tab.id))"
+            class="rounded-xl px-3 py-1.5 text-xs font-semibold border transition-colors cursor-pointer"
+            [ngClass]="activeTab() === tab.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'">
+            {{ tab.label }}
+          </button>
+        </div>
+
+        <input
+          type="text"
+          [ngModel]="searchQuery()"
+          (ngModelChange)="searchQuery.set($event)"
+          placeholder="Search email, name, IP address..."
+          class="w-full lg:w-72 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 border-b border-slate-200 text-[10px] font-mono uppercase text-slate-500">
+            <tr>
+              <th class="px-5 py-3">Timestamp</th>
+              <th class="px-4 py-3">User &amp; Email</th>
+              <th class="px-4 py-3">Event Type</th>
+              <th class="px-4 py-3">Status</th>
+              <th class="px-4 py-3">Source IP &amp; Client</th>
+              <th class="px-5 py-3">Details</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <tr *ngFor="let log of filteredLogs()" class="hover:bg-slate-50/70">
+              <td class="px-5 py-3.5 font-mono text-slate-500 whitespace-nowrap">{{ formatTimestamp(log.timestamp) }}</td>
+              <td class="px-4 py-3.5">
+                <p class="font-bold text-slate-900">{{ log.fullName }}</p>
+                <p class="font-mono text-[11px] text-slate-500">{{ log.email }}</p>
+              </td>
+              <td class="px-4 py-3.5">
+                <span class="rounded-md border px-2 py-0.5 text-[10px] font-mono font-bold" [ngClass]="getBadgeClass(log.eventType, log.status)">
+                  {{ log.eventType }}
+                </span>
+              </td>
+              <td class="px-4 py-3.5">
+                <span class="font-mono font-semibold" [ngClass]="log.status === 'BLOCKED' ? 'text-rose-600' : 'text-emerald-700'">
+                  {{ log.status }}
+                </span>
+              </td>
+              <td class="px-4 py-3.5 font-mono text-[11px] text-slate-600">
+                <p>{{ log.ipAddress }}</p>
+                <p class="text-slate-400">{{ log.device }}</p>
+              </td>
+              <td class="px-5 py-3.5 text-slate-600">{{ log.detail }}</td>
+            </tr>
+            <tr *ngIf="filteredLogs().length === 0">
+              <td colspan="6" class="px-5 py-10 text-center text-sm text-slate-500">
+                No authentication logs match your filter.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Page-by-Page Traffic Breakdown -->
+    <div class="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="text-sm font-bold text-slate-900">Traffic Breakdown by Page Route</h2>
+        <span class="text-[11px] font-mono text-slate-500">Live SPA Navigation Telemetry</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 border-b border-slate-200 text-[10px] font-mono uppercase text-slate-500">
+            <tr>
+              <th class="px-5 py-3">Page Name</th>
+              <th class="px-4 py-3">Route Path</th>
+              <th class="px-4 py-3">Total Views</th>
+              <th class="px-4 py-3">Unique Visitors</th>
+              <th class="px-4 py-3">Avg Time</th>
+              <th class="px-5 py-3 w-48">Share</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <tr *ngFor="let stat of routeStats()" class="hover:bg-slate-50/60">
+              <td class="px-5 py-3 font-semibold text-slate-900">{{ stat.label }}</td>
+              <td class="px-4 py-3 font-mono text-[#4F46E5]">{{ stat.route }}</td>
+              <td class="px-4 py-3 font-mono font-bold text-slate-900">{{ stat.views | number }}</td>
+              <td class="px-4 py-3 font-mono text-slate-600">{{ stat.uniqueVisitors | number }}</td>
+              <td class="px-4 py-3 font-mono text-slate-500">{{ stat.avgTimeLabel }}</td>
+              <td class="px-5 py-3">
+                <div class="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                  <div class="h-full rounded-full bg-[#4F46E5]" [style.width.%]="getTrafficPct(stat.views)"></div>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>

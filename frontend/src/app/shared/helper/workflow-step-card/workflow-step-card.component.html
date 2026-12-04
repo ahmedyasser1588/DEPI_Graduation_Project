@@ -1,0 +1,19 @@
+<div class="card-hover group bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex flex-col justify-between cursor-pointer h-full">
+  <div>
+    <div class="flex items-center justify-between mb-4">
+      <span class="step-label text-xs font-mono font-bold">{{ step.step }}</span>
+      <div class="step-icon-box w-9 h-9 rounded-xl flex items-center justify-center transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" [attr.d]="step.icon" />
+        </svg>
+      </div>
+    </div>
+
+    <h3 class="text-sm font-bold text-slate-950 mb-2">{{ step.title }}</h3>
+    <p class="text-xs text-slate-600 leading-relaxed mb-4">{{ step.description }}</p>
+  </div>
+
+  <div class="pt-3 border-t border-slate-100 text-[10px] font-mono text-slate-400 font-medium">
+    {{ step.tag }}
+  </div>
+</div>

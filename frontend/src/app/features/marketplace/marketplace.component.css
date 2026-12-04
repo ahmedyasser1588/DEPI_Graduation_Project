@@ -1,0 +1,9 @@
+/* Marketplace Component Styles - Tokens from src/styles/theme.css */
+:host {
+  display: block;
+}
+
+.supervisor-card {
+  background: linear-gradient(180deg, #ffffff 0%, #f5f3ff 100%);
+  border-color: var(--color-primary-border) !important;
+}

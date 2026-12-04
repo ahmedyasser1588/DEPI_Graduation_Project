@@ -1,0 +1,12 @@
+/* Brand Logo Component Styles - Tokens from src/styles/theme.css */
+:host {
+  display: inline-block;
+}
+
+.brand-logo {
+  font-family: var(--font-sans);
+}
+
+.brand-logo-accent {
+  color: var(--color-primary);
+}

@@ -1,0 +1,5 @@
+/* Main Layout Styles */
+:host {
+  display: block;
+}
+

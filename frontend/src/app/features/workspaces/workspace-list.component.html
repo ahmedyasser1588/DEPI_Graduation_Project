@@ -1,0 +1,574 @@
+<div class="p-6 lg:p-8 max-w-[1440px] mx-auto space-y-6 font-sans">
+
+  <!-- ==================== HEADER ==================== -->
+  <section class="animate-fade-up flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <div>
+      <div class="text-[10px] font-mono uppercase tracking-wider text-indigo-600 font-bold mb-1">
+        AUTONOMOUS OPS // WORKSPACE GOVERNANCE
+      </div>
+      <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+        Workspace & Platform Settings
+      </h1>
+      <p class="text-xs sm:text-sm text-slate-500 mt-1">
+        Manage tenant profiles, AI execution parameters, Human-in-the-Loop guardrails, and billing quotas.
+      </p>
+    </div>
+
+    <div class="flex items-center gap-3 flex-shrink-0">
+      <a
+        routerLink="/workspaces/onboarding"
+        class="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 transition-colors shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
+      >
+        <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+        </svg>
+        <span>Knowledge Onboarding</span>
+      </a>
+
+      <button
+        type="button"
+        (click)="setTab('workspaces'); toggleNewWorkspaceForm()"
+        class="btn-primary px-4 py-2 rounded-xl text-xs font-bold shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
+      >
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+        </svg>
+        <span>New Workspace</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- ==================== SAVE FEEDBACK BANNER ==================== -->
+  @if (saveBanner()) {
+    <div class="animate-fade-in rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between text-xs text-emerald-800 shadow-xs">
+      <div class="flex items-center gap-2 font-semibold">
+        <svg class="w-4 h-4 text-emerald-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span>{{ saveBanner() }}</span>
+      </div>
+      <button
+        type="button"
+        (click)="saveBanner.set(null)"
+        class="text-emerald-600 hover:text-emerald-900 text-xs font-bold cursor-pointer"
+      >
+        ✕
+      </button>
+    </div>
+  }
+
+  <!-- ==================== SETTINGS TABS ==================== -->
+  <nav class="animate-fade-up animate-delay-1 flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
+    @for (tab of tabs; track tab.id) {
+      <button
+        type="button"
+        (click)="setTab(tab.id)"
+        class="px-4 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer"
+        [ngClass]="activeTab() === tab.id ? 'btn-primary border-indigo-600' : 'bg-white border-slate-200 text-slate-600 hover:border-indigo-300 hover:text-slate-900'"
+      >
+        {{ tab.label }}
+      </button>
+    }
+  </nav>
+
+  <!-- ==================== TAB 1: GENERAL & BRAND ==================== -->
+  @if (activeTab() === 'general') {
+    <section class="animate-fade-in grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- Left 8 Cols: Active Workspace Metadata -->
+      <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
+        <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Active Workspace Profile</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Company truth and branding injected into every specialist prompt.</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-[10px] font-mono font-bold text-indigo-700">
+            ID: {{ activeWorkspace().id.slice(-8) }}
+          </span>
+        </div>
+
+        <form (ngSubmit)="saveGeneralSettings()" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-800 mb-1.5">Workspace Name *</label>
+              <input
+                type="text"
+                [(ngModel)]="wsName"
+                name="wsName"
+                required
+                class="w-full bg-slate-50/70 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-800 mb-1.5">Tenant Slug</label>
+              <input
+                type="text"
+                [(ngModel)]="wsSlug"
+                name="wsSlug"
+                class="w-full bg-slate-50/70 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-700 focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-800 mb-1.5">Industry Sector</label>
+              <div class="relative">
+                <select
+                  [(ngModel)]="wsIndustry"
+                  name="wsIndustry"
+                  class="w-full bg-slate-50/70 border border-slate-200 rounded-xl pl-3.5 pr-8 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors appearance-none cursor-pointer"
+                >
+                  @for (ind of industryOptions; track ind) {
+                    <option [value]="ind">{{ ind }}</option>
+                  }
+                </select>
+                <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-slate-400">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-800 mb-1.5">Corporate Website</label>
+              <input
+                type="url"
+                [(ngModel)]="wsWebsite"
+                name="wsWebsite"
+                class="w-full bg-slate-50/70 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-800 mb-1.5">Target Audience & ICP</label>
+            <input
+              type="text"
+              [(ngModel)]="wsTargetAudience"
+              name="wsTargetAudience"
+              class="w-full bg-slate-50/70 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+            />
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-800 mb-1.5">Brand Context & Value Proposition</label>
+            <textarea
+              [(ngModel)]="wsDescription"
+              name="wsDescription"
+              rows="3"
+              class="w-full bg-slate-50/70 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+            ></textarea>
+          </div>
+
+          <div class="pt-2 flex justify-end">
+            <button
+              type="submit"
+              class="btn-primary px-5 py-2.5 rounded-xl text-xs font-bold shadow-xs cursor-pointer"
+            >
+              Save Workspace Changes
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Right 4 Cols: Account Owner & Tenant Health -->
+      <div class="lg:col-span-4 space-y-5">
+        <div class="card-hover bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <span class="text-xs font-bold text-slate-900">Root Administrative Owner</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[9px] font-mono font-bold text-emerald-700">
+              ACTIVE
+            </span>
+          </div>
+
+          <div class="flex items-center gap-3.5">
+            <img
+              [src]="userAvatarUrl()"
+              [alt]="currentUser()?.full_name || 'Owner'"
+              class="w-12 h-12 rounded-xl object-cover border border-slate-200"
+            />
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-slate-900 truncate">{{ currentUser()?.full_name || 'Account Owner' }}</div>
+              <div class="text-xs text-slate-500 truncate">{{ currentUser()?.email || 'Signed In' }}</div>
+              <div class="text-[10px] font-mono text-indigo-600 font-semibold mt-0.5">Founder & CEO</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-hover bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3 font-mono text-xs">
+          <div class="flex items-center justify-between pb-2.5 border-b border-slate-100 text-[10px]">
+            <span class="text-slate-500 font-bold">TENANT TELEMETRY</span>
+            <span class="text-emerald-600 font-bold flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              HEALTHY
+            </span>
+          </div>
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-slate-500">VECTOR NAMESPACE</span>
+            <span class="text-slate-900 font-semibold">workspace_{{ activeWorkspace().id.slice(-6) }}</span>
+          </div>
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-slate-500">ENCRYPTION</span>
+            <span class="text-emerald-600 font-bold">AES-256-GCM</span>
+          </div>
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-slate-500">MODEL TRAINING</span>
+            <span class="text-indigo-600 font-bold">DISABLED (ZERO RETENTION)</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  }
+
+  <!-- ==================== TAB 2: WORKSPACES SWITCHER & CREATION ==================== -->
+  @if (activeTab() === 'workspaces') {
+    <section class="animate-fade-in space-y-6">
+      @if (isCreatingWorkspace()) {
+        <div class="animate-fade-in bg-white rounded-2xl border border-indigo-200 p-6 shadow-sm space-y-4">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <h2 class="text-base font-bold text-slate-900">Create New Isolated Workspace</h2>
+            <button
+              type="button"
+              (click)="toggleNewWorkspaceForm()"
+              class="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+
+          <form (ngSubmit)="createWorkspace()" class="grid grid-cols-1 sm:grid-cols-2 gap-4" autocomplete="off">
+            <div>
+              <label class="block text-xs font-bold text-slate-800 mb-1.5">Company / Workspace Name *</label>
+              <input
+                type="text"
+                [(ngModel)]="newWsName"
+                name="newWsName"
+                required
+                class="w-full bg-slate-50/70 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-800 mb-1.5">Industry Sector</label>
+              <select
+                [(ngModel)]="newWsIndustry"
+                name="newWsIndustry"
+                class="w-full bg-slate-50/70 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors cursor-pointer"
+              >
+                <option value="" disabled>Select Industry Sector</option>
+                @for (ind of industryOptions; track ind) {
+                  <option [value]="ind">{{ ind }}</option>
+                }
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-800 mb-1.5">Website URL</label>
+              <input
+                type="url"
+                [(ngModel)]="newWsWebsite"
+                name="newWsWebsite"
+                class="w-full bg-slate-50/70 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+              />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-800 mb-1.5">Target Audience</label>
+              <input
+                type="text"
+                [(ngModel)]="newWsAudience"
+                name="newWsAudience"
+                class="w-full bg-slate-50/70 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+              />
+            </div>
+
+            <div class="sm:col-span-2 flex justify-end pt-1">
+              <button
+                type="submit"
+                [disabled]="!newWsName.trim()"
+                class="btn-primary px-5 py-2.5 rounded-xl disabled:opacity-50 text-xs font-bold cursor-pointer"
+              >
+                Provision Isolated Workspace
+              </button>
+            </div>
+          </form>
+        </div>
+      }
+
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        @for (ws of allWorkspaces(); track ws.id) {
+          <div
+            class="card-hover bg-white rounded-2xl border p-5 flex flex-col justify-between shadow-sm"
+            [ngClass]="ws.id === activeWorkspace().id ? 'border-indigo-500' : 'border-slate-200'"
+          >
+            <div>
+              <div class="flex items-center justify-between mb-3">
+                <span class="text-[9px] font-mono px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 font-bold uppercase">
+                  {{ ws.industry || 'ENTERPRISE TENANT' }}
+                </span>
+                @if (ws.id === activeWorkspace().id) {
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[9px] font-mono font-bold text-emerald-700">
+                    ACTIVE
+                  </span>
+                }
+              </div>
+
+              <h3 class="text-base font-bold text-slate-900">{{ ws.name }}</h3>
+              <div class="text-[11px] font-mono text-slate-400 mt-0.5">/{{ ws.slug }}</div>
+              <p class="text-xs text-slate-600 mt-3 leading-relaxed line-clamp-2">
+                {{ ws.brand_description || 'Isolated ChromaDB knowledge vault and autonomous workforce environment.' }}
+              </p>
+            </div>
+
+            <div class="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between">
+              <span class="text-[10px] font-mono text-slate-400">Free Seed Tier</span>
+              @if (ws.id === activeWorkspace().id) {
+                <span class="text-xs font-bold text-indigo-600">✓ Selected</span>
+              } @else {
+                <button
+                  type="button"
+                  (click)="switchWorkspace(ws)"
+                  class="btn-primary px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  Switch Workspace
+                </button>
+              }
+            </div>
+          </div>
+        }
+      </div>
+    </section>
+  }
+
+  <!-- ==================== TAB 3: AI GOVERNANCE & MODEL ==================== -->
+  @if (activeTab() === 'governance') {
+    <section class="animate-fade-in grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="card-hover bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
+        <div class="pb-3 border-b border-slate-100">
+          <h2 class="text-base font-bold text-slate-900">Execution Runtime Model</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Control foundation reasoning model and determinism across agents.</p>
+        </div>
+
+        <div class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-800 mb-1.5">Primary Reasoning Kernel</label>
+            <select
+              [(ngModel)]="modelName"
+              name="modelName"
+              class="w-full bg-slate-50/70 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-800 focus:outline-none focus:border-indigo-500 cursor-pointer"
+            >
+              @for (model of modelOptions; track model) {
+                <option [value]="model">{{ model }}</option>
+              }
+            </select>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-xs font-bold text-slate-800">Reasoning Temperature</label>
+              <span class="text-xs font-mono font-bold text-indigo-600">{{ temperature }}</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.1"
+              [(ngModel)]="temperature"
+              name="temperature"
+              class="w-full accent-indigo-600 cursor-pointer"
+            />
+            <div class="flex justify-between text-[10px] font-mono text-slate-400 mt-1">
+              <span>0.0 Strict Deterministic</span>
+              <span>1.0 Creative Exploration</span>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-800 mb-1.5">Default Output Tone</label>
+            <select
+              [(ngModel)]="brandTone"
+              name="brandTone"
+              class="w-full bg-slate-50/70 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:border-indigo-500 cursor-pointer"
+            >
+              @for (tone of toneOptions; track tone) {
+                <option [value]="tone">{{ tone }}</option>
+              }
+            </select>
+          </div>
+
+          <div class="pt-2 flex justify-end">
+            <button
+              type="button"
+              (click)="saveGovernanceSettings()"
+              class="btn-primary px-5 py-2.5 rounded-xl text-xs font-bold cursor-pointer"
+            >
+              Apply Kernel Settings
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Safety & HITL Toggles -->
+      <div class="card-hover bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
+        <div class="pb-3 border-b border-slate-100">
+          <h2 class="text-base font-bold text-slate-900">Human-in-the-Loop Guardrails</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Mandatory governance policies enforced before external dispatch.</p>
+        </div>
+
+        <div class="space-y-4">
+          <label class="flex items-start justify-between gap-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
+            <div>
+              <div class="text-xs font-bold text-slate-900">Require Founder Approval Gate</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">Pause external emails, Notion pushes, and CRM syncs until signed off.</div>
+            </div>
+            <input type="checkbox" [(ngModel)]="requireFounderApproval" name="requireFounderApproval" class="w-4 h-4 mt-1 accent-indigo-600 cursor-pointer" />
+          </label>
+
+          <label class="flex items-start justify-between gap-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
+            <div>
+              <div class="text-xs font-bold text-slate-900">Strict ChromaDB Grounding</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">Reject unverified claims not present in your Knowledge Base chunks.</div>
+            </div>
+            <input type="checkbox" [(ngModel)]="strictChromaGrounding" name="strictChromaGrounding" class="w-4 h-4 mt-1 accent-indigo-600 cursor-pointer" />
+          </label>
+
+          <label class="flex items-start justify-between gap-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
+            <div>
+              <div class="text-xs font-bold text-slate-900">PII & Financial Ledger Redaction</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">Automatically scrub sensitive banking & tax tokens from audit logs.</div>
+            </div>
+            <input type="checkbox" [(ngModel)]="piiRedaction" name="piiRedaction" class="w-4 h-4 mt-1 accent-indigo-600 cursor-pointer" />
+          </label>
+        </div>
+      </div>
+    </section>
+  }
+
+  <!-- ==================== TAB 4: BILLING & SEAT QUOTAS ==================== -->
+  @if (activeTab() === 'billing') {
+    <section class="animate-fade-in space-y-6">
+      <!-- Live Usage Summary Cards -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div class="text-[10px] font-mono uppercase text-slate-400 font-bold">ACTIVE SUBSCRIPTION PLAN</div>
+          <div class="text-xl font-bold text-slate-900 mt-1">{{ subscription().plan.replaceAll('_', ' ') }}</div>
+          <div class="text-xs text-emerald-600 font-semibold mt-1">Active & Verified</div>
+        </div>
+
+        <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div class="text-[10px] font-mono uppercase text-slate-400 font-bold">HIRED DIGITAL WORKFORCE</div>
+          <div class="text-xl font-bold text-slate-900 mt-1">{{ hiredAgentsCount() }} Active Seats</div>
+          <div class="text-xs text-slate-500 mt-1">Includes Alex (Supervisor) free</div>
+        </div>
+
+        <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div class="text-[10px] font-mono uppercase text-slate-400 font-bold">ESTIMATED MONTHLY BURN</div>
+          <div class="text-xl font-bold text-indigo-600 mt-1">${{ calculatedBurn().toFixed(2) }} / mo</div>
+          <div class="text-xs text-slate-500 mt-1">Flat $5/mo per additional specialist</div>
+        </div>
+      </div>
+
+      <!-- Plan Switcher -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Switch Operational Tier</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Instant tier adjustment with zero downtime.</p>
+          </div>
+          <a routerLink="/pricing" class="text-xs font-bold text-indigo-600 hover:underline">Compare Matrix →</a>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          @for (tier of planTiers; track tier.id) {
+            <button
+              type="button"
+              (click)="selectPlan(tier.id)"
+              class="card-hover p-4 rounded-xl border text-left transition-all cursor-pointer"
+              [ngClass]="subscription().plan === tier.id ? 'border-indigo-600 bg-indigo-50/40' : 'border-slate-200 bg-white'"
+            >
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-sm font-bold text-slate-900">{{ tier.title }}</span>
+                <span class="text-xs font-bold text-indigo-600">{{ tier.price }}</span>
+              </div>
+              <div class="text-xs text-slate-500">{{ tier.summary }}</div>
+              <div class="mt-3 text-[10px] font-mono font-bold uppercase" [ngClass]="subscription().plan === tier.id ? 'text-indigo-600' : 'text-slate-400'">
+                {{ subscription().plan === tier.id ? '✓ Current Active Tier' : 'Select Plan →' }}
+              </div>
+            </button>
+          }
+        </div>
+      </div>
+    </section>
+  }
+
+  <!-- ==================== TAB 5: SECURITY & API ==================== -->
+  @if (activeTab() === 'security') {
+    <section class="animate-fade-in space-y-6">
+      <div class="card-hover bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Tenant REST API & Webhook Credentials</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Authenticate external webhook pipelines and automated RAG syncs.</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-mono font-bold text-emerald-700 self-start sm:self-auto">
+            TLS 1.3 ENFORCED
+          </span>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 font-mono text-xs text-slate-800 flex items-center justify-between gap-2">
+            <span class="truncate">{{ isApiKeyVisible() ? apiKey() : maskedApiKey }}</span>
+            <button
+              type="button"
+              (click)="toggleApiKeyVisibility()"
+              class="text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer flex-shrink-0"
+              title="Toggle API Key visibility"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+              </svg>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            (click)="copyApiKey()"
+            class="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer transition-colors"
+          >
+            {{ isApiKeyCopied() ? '✓ Copied' : 'Copy Key' }}
+          </button>
+
+          <button
+            type="button"
+            (click)="rotateApiKey()"
+            class="btn-primary px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer"
+          >
+            Rotate Key
+          </button>
+        </div>
+      </div>
+
+      <!-- Compliance & Data Isolation Card -->
+      <div class="card-hover bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-start gap-3">
+          <div class="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center flex-shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+            </svg>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">SOC-2 Type II & Cryptographic Tenant Vault</h3>
+            <p class="text-xs text-slate-500 mt-0.5">
+              All uploaded documents and conversation histories are partitioned in an air-gapped ChromaDB namespace encrypted with AES-256.
+            </p>
+          </div>
+        </div>
+        <span class="px-3 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-mono font-bold text-slate-600 flex-shrink-0 self-start sm:self-auto">
+          ZERO TRAINING LOCKED
+        </span>
+      </div>
+    </section>
+  }
+
+</div>

@@ -1,0 +1,333 @@
+<div class="deliverables-page bg-[#F8FAFC] min-h-screen px-4 sm:px-6 lg:px-8 py-6">
+  <div class="max-w-7xl mx-auto space-y-6">
+    <!-- Top Header -->
+    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div class="space-y-1.5">
+        <div class="inline-flex items-center gap-2 text-[11px] font-mono font-semibold text-indigo-700">
+          <span class="h-1.5 w-1.5 rounded-full bg-indigo-600"></span>
+          EXECUTION LEDGER &bull; IMMUTABLE AUDIT LOG
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Deliverables Hub</h1>
+        <p class="text-sm text-slate-600 max-w-2xl">
+          Centralized archive of all strategic playbooks, financial models, research dossiers, and growth assets created by your autonomous AI team.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="relative w-full sm:w-64">
+          <svg class="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <input
+            type="text"
+            [ngModel]="searchQuery()"
+            (ngModelChange)="searchQuery.set($event)"
+            placeholder="Search playbooks, models..."
+            class="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-[#4F46E5] focus:outline-none" />
+        </div>
+
+        <button
+          type="button"
+          (click)="bulkSyncApproved()"
+          [disabled]="isBulkSyncing()"
+          class="inline-flex items-center gap-2 rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          {{ isBulkSyncing() ? 'Syncing...' : 'Export / Bulk Sync' }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Action Feedback Toast -->
+    <div *ngIf="toastMessage()" class="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-medium text-indigo-800 flex items-center justify-between">
+      <span>{{ toastMessage() }}</span>
+      <button type="button" (click)="toastMessage.set('')" class="font-bold text-indigo-500 hover:text-indigo-900">✕</button>
+    </div>
+
+    <!-- 4 KPI Cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] font-mono font-semibold uppercase text-slate-500">
+          <span>TOTAL STORED</span>
+          <svg class="h-4 w-4 text-[#4F46E5]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+          </svg>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span class="text-3xl font-bold text-slate-900">{{ deliverables().length }}</span>
+          <span class="text-xs font-semibold text-emerald-600">+{{ deliverables().length }} active</span>
+        </div>
+        <p class="text-xs text-slate-500">Signed production deliverables</p>
+      </div>
+
+      <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] font-mono font-semibold uppercase text-slate-500">
+          <span>EXTERNAL SYNCS</span>
+          <svg class="h-4 w-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+          </svg>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span class="text-3xl font-bold text-slate-900">{{ syncedCount() }}</span>
+          <span class="text-xs font-mono text-slate-500">Notion &amp; Drive</span>
+        </div>
+        <p class="text-xs text-slate-500">Synced live to external endpoints</p>
+      </div>
+
+      <div class="card-hover rounded-2xl border border-amber-200/80 bg-white p-5 space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] font-mono font-semibold uppercase text-slate-500">
+          <span>REVIEW PIPELINE</span>
+          <svg class="h-4 w-4 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span class="text-3xl font-bold text-amber-600">{{ reviewPendingCount() }}</span>
+          <span class="text-xs font-semibold text-amber-700">{{ reviewPendingCount() > 0 ? 'Awaiting Sign-off' : 'All Clear' }}</span>
+        </div>
+        <p class="text-xs text-slate-500">Human-in-the-Loop governance queue</p>
+      </div>
+
+      <div class="card-hover rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/40 p-5 space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] font-mono font-semibold uppercase text-slate-500">
+          <span>AUDIT SIGNATURE</span>
+          <svg class="h-4 w-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+          </svg>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span class="text-3xl font-bold text-emerald-700">100%</span>
+          <span class="text-xs font-semibold text-emerald-700">Deterministic</span>
+        </div>
+        <p class="text-xs text-slate-600">ChromaDB RAG Grounded outputs</p>
+      </div>
+    </div>
+
+    <!-- Category Tabs & Status Filter -->
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          *ngFor="let tab of categoryTabs"
+          type="button"
+          (click)="activeCategory.set(tab.id)"
+          class="inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold border transition-colors"
+          [ngClass]="activeCategory() === tab.id
+            ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+            : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'">
+          <span>{{ tab.label }}</span>
+          <span class="rounded-md px-1.5 py-0.5 text-[10px] font-mono"
+            [ngClass]="activeCategory() === tab.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'">
+            {{ categoryCounts()[tab.id] }}
+          </span>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <select
+          [ngModel]="statusFilter()"
+          (ngModelChange)="statusFilter.set($event)"
+          class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#4F46E5]">
+          <option value="ALL">Filter: All Statuses</option>
+          <option value="DRAFT">Draft / Needs Review</option>
+          <option value="APPROVED">Approved</option>
+          <option value="NEEDS_WORK">Needs Revision</option>
+          <option value="SYNCED_TO_INTEGRATION">Synced to Notion</option>
+        </select>
+
+        <a routerLink="/chat" class="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-3 py-2 text-xs font-semibold text-[#4F46E5] transition-colors">
+          Open Chat Studio →
+        </a>
+      </div>
+    </div>
+
+    <!-- Deliverables Table -->
+    <div class="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 border-b border-slate-200 text-[10px] font-mono uppercase tracking-wider text-slate-500">
+            <tr>
+              <th class="px-5 py-3.5">Deliverable Title</th>
+              <th class="px-4 py-3.5">Authoring Employee</th>
+              <th class="px-4 py-3.5">Category</th>
+              <th class="px-4 py-3.5">Approval Status</th>
+              <th class="px-4 py-3.5">Last Modified</th>
+              <th class="px-4 py-3.5">External Sync</th>
+              <th class="px-5 py-3.5 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <tr *ngFor="let deliv of filteredDeliverables()" class="hover:bg-slate-50/70 transition-colors">
+              <td class="px-5 py-4">
+                <button type="button" (click)="openInspector(deliv)" class="text-left group">
+                  <div class="flex items-center gap-2">
+                    <span class="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#4F46E5]">
+                      {{ deliv.tracking_code }}
+                    </span>
+                    <span class="font-bold text-slate-900 group-hover:text-[#4F46E5] transition-colors">
+                      {{ deliv.title }}
+                    </span>
+                  </div>
+                  <p class="text-[11px] text-slate-500 line-clamp-1 mt-1 max-w-md">{{ deliv.summary || deliv.content_markdown }}</p>
+                </button>
+              </td>
+              <td class="px-4 py-4">
+                <div class="flex items-center gap-2.5">
+                  <img [src]="getAuthorInfo(deliv.hired_agent_id).avatar" [alt]="getAuthorInfo(deliv.hired_agent_id).name" class="h-7 w-7 rounded-lg object-cover border border-slate-200" />
+                  <div>
+                    <p class="font-semibold text-slate-900">{{ getAuthorInfo(deliv.hired_agent_id).name }}</p>
+                    <p class="text-[10px] text-slate-500">{{ getAuthorInfo(deliv.hired_agent_id).role }}</p>
+                  </div>
+                </div>
+              </td>
+              <td class="px-4 py-4">
+                <span class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700">
+                  {{ getCategoryLabel(deliv) }}
+                </span>
+              </td>
+              <td class="px-4 py-4">
+                <span class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                  [ngClass]="getStatusBadgeClass(deliv.status)">
+                  {{ getStatusLabel(deliv.status) }}
+                </span>
+              </td>
+              <td class="px-4 py-4 font-mono text-slate-500">
+                {{ formatDate(deliv.created_at) }}
+              </td>
+              <td class="px-4 py-4">
+                <button
+                  type="button"
+                  (click)="syncToNotion(deliv)"
+                  class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-mono transition-colors"
+                  [ngClass]="deliv.status === 'SYNCED_TO_INTEGRATION'
+                    ? 'border-indigo-200 bg-indigo-50 text-indigo-700 font-semibold'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-[#4F46E5]'">
+                  {{ deliv.status === 'SYNCED_TO_INTEGRATION' ? 'Notion Synced' : 'Push to Notion' }}
+                </button>
+              </td>
+              <td class="px-5 py-4 text-right">
+                <div class="inline-flex items-center gap-1.5">
+                  <button
+                    *ngIf="deliv.status === 'DRAFT' || deliv.status === 'NEEDS_WORK'"
+                    type="button"
+                    (click)="approveDeliverable(deliv.id)"
+                    class="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors">
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    (click)="openInspector(deliv)"
+                    class="rounded-lg border border-slate-200 hover:border-indigo-300 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:text-[#4F46E5] transition-colors">
+                    Inspect
+                  </button>
+                  <button
+                    type="button"
+                    (click)="openInChatStudio(deliv)"
+                    title="Continue in 1-on-1 Chat Studio"
+                    class="rounded-lg border border-slate-200 hover:border-indigo-300 px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-[#4F46E5]">
+                    Chat
+                  </button>
+                </div>
+              </td>
+            </tr>
+            <tr *ngIf="filteredDeliverables().length === 0">
+              <td colspan="7" class="px-5 py-10 text-center text-sm text-slate-500">
+                No deliverables match this category or filter. Ask an agent in <a routerLink="/chat" class="text-[#4F46E5] font-semibold underline">Chat Studio</a> to generate one.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="border-t border-slate-200 bg-slate-50 px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-500">
+        <span>Showing {{ filteredDeliverables().length }} of {{ deliverables().length }} grounded execution deliverables</span>
+        <span>All assets verified against ChromaDB Layer-0 truth</span>
+      </div>
+    </div>
+
+    <!-- Bottom 3 Governance & Benchmark Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
+        <div class="flex items-center gap-2 text-xs font-bold text-slate-900">
+          <span class="h-7 w-7 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </span>
+          Audit Rigor
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          All outputs contain verified data anchors linking claims directly back to internal workspace uploads and ChromaDB vector chunks.
+        </p>
+      </div>
+
+      <div class="rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
+        <div class="flex items-center gap-2 text-xs font-bold text-slate-900">
+          <span class="h-7 w-7 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-[#4F46E5]">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+            </svg>
+          </span>
+          Ecosystem Sync
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Approved deliverables sync live via OAuth to Notion, Google Drive, or REST webhook sinks without risking unverified dispatches.
+        </p>
+      </div>
+
+      <div class="rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
+        <div class="flex items-center gap-2 text-xs font-bold text-slate-900">
+          <span class="h-7 w-7 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-[#4F46E5]">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+            </svg>
+          </span>
+          Velocity Benchmark
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Your autonomous team averages sub-minute turnarounds from raw prompt briefing to HITL-ready deliverable inspection.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Deliverable Inspector Drawer / Modal -->
+  <div *ngIf="selectedDeliverable() as item" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div class="sticky top-0 bg-white px-5 py-3.5 border-b border-slate-200 flex items-center justify-between z-10">
+        <div class="flex items-center gap-2">
+          <span class="rounded bg-indigo-50 px-2 py-0.5 text-xs font-mono font-bold text-[#4F46E5]">{{ item.tracking_code }}</span>
+          <span class="text-sm font-bold text-slate-900">Deliverable Governance Review</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" (click)="copyDeliverable(item)" class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-[#4F46E5]">
+            Copy Markdown
+          </button>
+          <button type="button" (click)="closeInspector()" class="rounded-lg p-1 text-slate-400 hover:text-slate-700 font-bold">✕</button>
+        </div>
+      </div>
+
+      <div class="p-5">
+        <app-deliverable-card
+          [deliverable]="item"
+          (approve)="approveDeliverable($event)"
+          (requestRevision)="reviseDeliverable($event)">
+        </app-deliverable-card>
+      </div>
+
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <button type="button" (click)="openInChatStudio(item)" class="text-xs font-semibold text-[#4F46E5] hover:underline">
+          Refine in 1-on-1 Chat Studio →
+        </button>
+        <div class="flex items-center gap-2">
+          <button type="button" (click)="syncToNotion(item)" class="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+            Sync to Notion
+          </button>
+          <button type="button" (click)="closeInspector()" class="rounded-xl bg-[#4F46E5] px-4 py-2 text-xs font-semibold text-white">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

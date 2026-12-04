@@ -1,0 +1,382 @@
+<div class="kb-page bg-[#F8FAFC] min-h-screen px-4 sm:px-6 lg:px-8 py-6">
+  <div class="max-w-7xl mx-auto space-y-6">
+    <!-- Top Header -->
+    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div class="space-y-1.5">
+        <div class="inline-flex items-center gap-2 text-[11px] font-mono">
+          <span class="rounded bg-indigo-50 border border-indigo-200 px-2 py-0.5 font-semibold text-indigo-700">
+            CHROMA-VAULT // LAYER-0
+          </span>
+          <span class="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+            Ground Truth Sync: Nominal
+          </span>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+          Company Knowledge Base &amp; Memory Vault
+        </h1>
+        <p class="text-sm text-slate-600 max-w-2xl">
+          Upload and monitor company documents indexed in ChromaDB so your AI workforce stays grounded in deterministic ground truth.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          (click)="forceVectorSync()"
+          [disabled]="isSyncing()"
+          class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-xs transition-colors">
+          <svg class="h-4 w-4 text-slate-500" [class.animate-spin]="isSyncing()" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          {{ isSyncing() ? 'Synchronizing...' : 'Force Vector Sync' }}
+        </button>
+
+        <label class="cursor-pointer inline-flex items-center gap-2 rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+          Upload Artifact
+          <input type="file" accept=".pdf,.docx,.txt,.csv" (change)="onFileSelected($event)" class="hidden" />
+        </label>
+      </div>
+    </div>
+
+    <!-- Action Status Banner -->
+    <div *ngIf="statusBanner()" class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 flex items-center justify-between">
+      <span>{{ statusBanner() }}</span>
+      <button type="button" (click)="statusBanner.set('')" class="text-emerald-600 hover:text-emerald-900 font-bold">✕</button>
+    </div>
+
+    <!-- 4 KPI Cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
+        <div class="flex items-center justify-between text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-500">
+          <span>DOCUMENTS INDEXED</span>
+          <svg class="h-4 w-4 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span class="text-3xl font-bold text-slate-900">{{ documents().length }}</span>
+          <span class="text-xs font-semibold text-emerald-600">100% Parsed</span>
+        </div>
+        <p class="text-xs text-slate-500">All {{ documents().length }} operational vaults actively mounted</p>
+      </div>
+
+      <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
+        <div class="flex items-center justify-between text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-500">
+          <span>CHUNKS CREATED</span>
+          <svg class="h-4 w-4 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+          </svg>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span class="text-3xl font-bold text-slate-900">{{ totalChunks() | number }}</span>
+          <span class="text-xs font-mono text-slate-500">Tokens avg 512</span>
+        </div>
+        <p class="text-xs text-slate-500">Multi-head contextual embeddings partitioned</p>
+      </div>
+
+      <div class="card-hover rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-white to-emerald-50/40 p-5 space-y-2">
+        <div class="flex items-center justify-between text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-500">
+          <span>HALLUCINATION DELTA</span>
+          <svg class="h-4 w-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+          </svg>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span class="text-3xl font-bold text-emerald-700">0</span>
+          <span class="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">Incidents</span>
+        </div>
+        <p class="text-xs text-slate-600">Zero divergence across verified agent queries</p>
+      </div>
+
+      <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
+        <div class="flex items-center justify-between text-[11px] font-mono font-semibold uppercase tracking-wider text-slate-500">
+          <span>STORAGE ALLOCATED</span>
+          <span class="rounded bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">Tier 1</span>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span class="text-3xl font-bold text-slate-900">{{ totalStorageMb() }}</span>
+          <span class="text-xs font-mono text-slate-500">MB / 500 MB</span>
+        </div>
+        <div class="space-y-1">
+          <div class="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+            <div class="h-full rounded-full bg-[#4F46E5]" [style.width.%]="storagePct()"></div>
+          </div>
+          <p class="text-[11px] font-mono text-slate-400">{{ storagePct() }}% capacity utilized</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Upload Zone & ChromaDB Engine Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Left 8 Cols: Interactive Dropzone -->
+      <div class="lg:col-span-8 rounded-2xl border border-slate-200 bg-white p-5 flex">
+        <label
+          (dragover)="onDragOver($event)"
+          (dragleave)="onDragLeave($event)"
+          (drop)="onDrop($event)"
+          class="w-full cursor-pointer rounded-xl border-2 border-dashed p-8 flex flex-col items-center justify-center text-center transition-all"
+          [ngClass]="isDragging()
+            ? 'border-[#4F46E5] bg-indigo-50/70'
+            : 'border-slate-200 bg-slate-50/40 hover:border-indigo-300 hover:bg-indigo-50/20'">
+          <div class="h-12 w-12 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-[#4F46E5] mb-3">
+            <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+            </svg>
+          </div>
+          <h2 class="text-base font-bold text-slate-900">
+            {{ isUploading() ? 'Chunking & Vectorizing Document...' : 'Drag & drop company files here or browse files' }}
+          </h2>
+          <p class="text-xs text-slate-500 mt-1">
+            Accepts PDF, DOCX, TXT, CSV up to 25MB per document
+          </p>
+          <div class="mt-4 inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs text-indigo-800 max-w-md">
+            <svg class="h-4 w-4 shrink-0 text-[#4F46E5]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span class="text-left">Files uploaded here are indexed into vector embeddings for accurate, hallucination-free employee reasoning.</span>
+          </div>
+          <input type="file" accept=".pdf,.docx,.txt,.csv" (change)="onFileSelected($event)" class="hidden" />
+        </label>
+      </div>
+
+      <!-- Right 4 Cols: ChromaDB Engine Telemetry -->
+      <div class="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-slate-700">
+            <span class="h-2.5 w-2.5 rounded-full bg-indigo-600"></span>
+            CHROMADB ENGINE
+          </div>
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+            Operational
+          </span>
+        </div>
+
+        <div class="space-y-2.5 text-xs">
+          <div class="rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 flex items-center justify-between">
+            <div>
+              <p class="font-semibold text-slate-800">Query Latency</p>
+              <p class="text-[11px] font-mono text-slate-400">P95 Nearest Neighbor</p>
+            </div>
+            <div class="text-right font-mono">
+              <p class="font-bold text-slate-900">12ms</p>
+              <p class="text-[11px] text-emerald-600 font-semibold">Optimal</p>
+            </div>
+          </div>
+
+          <div class="rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div>
+              <p class="font-semibold text-slate-800">Embedding Model</p>
+              <p class="text-[11px] font-mono text-slate-400">OpenAI Dimension 1536</p>
+            </div>
+            <span class="rounded bg-white border border-slate-200 px-2 py-1 text-[11px] font-mono text-indigo-700">
+              text-embedding-3
+            </span>
+          </div>
+
+          <div class="rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div>
+              <p class="font-semibold text-slate-800">Index Architecture</p>
+              <p class="text-[11px] font-mono text-slate-400">Distance: Cosine Sim</p>
+            </div>
+            <span class="font-mono text-[11px] font-semibold text-slate-700">HNSW (M=16)</span>
+          </div>
+        </div>
+
+        <div class="pt-1 space-y-2">
+          <div class="flex items-center justify-between text-[11px] font-mono">
+            <span class="text-slate-500">Retrieval Query Rate</span>
+            <span class="font-bold text-slate-800">14.2 req/min</span>
+          </div>
+          <div class="h-8 flex items-end gap-1">
+            <div
+              *ngFor="let h of telemetryBars"
+              class="flex-1 rounded-t bg-[#4F46E5]/85 transition-all"
+              [style.height.%]="h">
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Filter Toolbar & Semantic Search Results -->
+    <div class="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+      <div class="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div class="flex flex-1 items-center gap-2 max-w-xl">
+          <div class="relative flex-1">
+            <svg class="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input
+              type="text"
+              [ngModel]="searchQuery()"
+              (ngModelChange)="searchQuery.set($event)"
+              placeholder="Filter documents by name or run live semantic search..."
+              class="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+          </div>
+          <button
+            type="button"
+            (click)="runSemanticSearch()"
+            [disabled]="!searchQuery().trim() || isSearchingRag()"
+            class="shrink-0 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-45 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors">
+            {{ isSearchingRag() ? 'Querying...' : 'Query Vectors' }}
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-medium">
+            <button
+              *ngFor="let t of ['ALL', 'PDF', 'DOCX', 'TXT']"
+              type="button"
+              (click)="selectedType.set($any(t))"
+              class="px-3 py-1 rounded-lg transition-colors"
+              [ngClass]="selectedType() === t ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'">
+              {{ t === 'ALL' ? 'All Types' : t }}
+            </button>
+          </div>
+
+          <select
+            [ngModel]="sortBy()"
+            (ngModelChange)="sortBy.set($event)"
+            class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#4F46E5]">
+            <option value="newest">Sort by Date: Newest</option>
+            <option value="chunks">Sort by Chunks</option>
+            <option value="name">Sort by Filename</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Optional Live Vector Query Results -->
+      <div *ngIf="ragResults().length > 0" class="border-b border-indigo-200 bg-indigo-50/50 px-5 py-3.5 space-y-2">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-mono font-bold text-indigo-800 uppercase">Live ChromaDB Retrieval Snippets</span>
+          <button type="button" (click)="ragResults.set([])" class="text-indigo-600 hover:text-indigo-900 font-semibold">Clear ✕</button>
+        </div>
+        <div *ngFor="let res of ragResults()" class="rounded-lg border border-indigo-200 bg-white p-3 text-xs text-slate-700">
+          <p class="font-mono text-[10px] text-indigo-600 mb-1">
+            Source: {{ res.metadata['filename'] || 'Vault Chunk' }}
+          </p>
+          <p>{{ res.content }}</p>
+        </div>
+      </div>
+
+      <!-- Documents Table -->
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 border-b border-slate-200 text-[10px] font-mono uppercase tracking-wider text-slate-500">
+            <tr>
+              <th class="px-5 py-3">Document Name</th>
+              <th class="px-4 py-3">Upload Date</th>
+              <th class="px-4 py-3">Size</th>
+              <th class="px-4 py-3">Vector Status</th>
+              <th class="px-4 py-3">Chunks</th>
+              <th class="px-4 py-3">Linked Employees</th>
+              <th class="px-5 py-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <tr *ngFor="let doc of filteredDocuments()" class="hover:bg-slate-50/70 transition-colors">
+              <td class="px-5 py-3.5">
+                <div class="flex items-center gap-3">
+                  <div class="h-9 w-9 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center font-mono text-[10px] font-bold text-[#4F46E5] shrink-0">
+                    {{ getExtension(doc.filename) }}
+                  </div>
+                  <div>
+                    <p class="font-semibold text-slate-900">{{ doc.filename }}</p>
+                    <p class="text-[11px] font-mono text-slate-400">{{ getShaPreview(doc.id) }}</p>
+                  </div>
+                </div>
+              </td>
+              <td class="px-4 py-3.5 font-mono text-slate-600">{{ formatDate(doc.created_at) }}</td>
+              <td class="px-4 py-3.5 font-mono text-slate-600">{{ formatFileSize(doc.file_size_bytes) }}</td>
+              <td class="px-4 py-3.5">
+                <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                  Indexed &amp; Ready
+                </span>
+              </td>
+              <td class="px-4 py-3.5">
+                <span class="rounded-md bg-indigo-50 px-2 py-0.5 font-mono font-semibold text-[#4F46E5]">
+                  {{ doc.chunks_count }}
+                </span>
+              </td>
+              <td class="px-4 py-3.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span *ngFor="let emp of getLinkedAgents(doc)" class="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                    {{ emp }}
+                  </span>
+                </div>
+              </td>
+              <td class="px-5 py-3.5 text-right">
+                <div class="inline-flex items-center gap-2">
+                  <button
+                    type="button"
+                    (click)="reindexDocument(doc)"
+                    title="Re-verify Vector Embeddings"
+                    class="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-[#4F46E5] hover:border-indigo-300 transition-colors">
+                    <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    (click)="openPreview(doc)"
+                    class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-[#4F46E5] transition-colors">
+                    Inspect
+                  </button>
+                </div>
+              </td>
+            </tr>
+            <tr *ngIf="filteredDocuments().length === 0">
+              <td colspan="7" class="px-5 py-10 text-center text-sm text-slate-500">
+                No documents match the current filter. Try clearing the search or upload a new file above.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="border-t border-slate-200 bg-slate-50 px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-500">
+        <span class="inline-flex items-center gap-1.5 text-emerald-700">
+          <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+          </svg>
+          All {{ documents().length }} documents verified under deterministic RAG baseline (cosine &gt; 0.82)
+        </span>
+        <span>Showing {{ filteredDocuments().length }} of {{ documents().length }} artifacts</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Document Inspect Modal -->
+  <div *ngIf="previewDoc() as doc" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <span class="text-[10px] font-mono uppercase text-[#4F46E5] font-bold">ChromaDB Vector Manifest</span>
+          <h3 class="text-base font-bold text-slate-900">{{ doc.filename }}</h3>
+        </div>
+        <button type="button" (click)="closePreview()" class="text-slate-400 hover:text-slate-700 text-sm font-bold">✕</button>
+      </div>
+      <div class="p-5 space-y-3 text-xs text-slate-700">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-slate-50 border border-slate-200 p-3 font-mono">
+          <div>Collection: <strong class="text-slate-900">{{ doc.chroma_collection_name }}</strong></div>
+          <div>Chunks: <strong class="text-[#4F46E5]">{{ doc.chunks_count }}</strong></div>
+          <div>MIME: <strong class="text-slate-900">{{ doc.mime_type }}</strong></div>
+          <div>Size: <strong class="text-slate-900">{{ formatFileSize(doc.file_size_bytes) }}</strong></div>
+        </div>
+        <div class="space-y-1">
+          <p class="font-semibold text-slate-900">Indexed Ground-Truth Summary</p>
+          <p class="leading-relaxed text-slate-600">{{ doc.summary || 'Partitioned into semantic chunks with zero-retention tenant encryption.' }}</p>
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+        <button type="button" (click)="closePreview()" class="rounded-xl bg-[#4F46E5] px-4 py-2 text-xs font-semibold text-white">Done</button>
+      </div>
+    </div>
+  </div>
+</div>

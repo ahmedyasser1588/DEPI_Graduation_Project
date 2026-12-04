@@ -1,0 +1,106 @@
+<aside class="w-[240px] flex-shrink-0 bg-white border-r border-slate-200 flex flex-col justify-between h-screen sticky top-0 z-40 select-none">
+  <!-- Top Section: Brand, Workspace & Menu -->
+  <div class="p-4 space-y-4 flex-1 overflow-y-auto">
+    <!-- Brand Logo -->
+    <div class="flex items-center px-1 pt-1">
+      <app-brand-logo size="lg"></app-brand-logo>
+    </div>
+
+    <!-- Workspace Selector Dropdown Box -->
+    <div class="relative">
+      <button
+        type="button"
+        (click)="toggleWorkspaceDropdown()"
+        class="w-full flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 hover:border-slate-300 transition-colors text-left group"
+      >
+        <div class="min-w-0 pr-2">
+          <span class="block text-xs font-bold text-slate-900 truncate group-hover:text-indigo-600 transition-colors">
+            {{ activeWorkspace().name || 'Acme Corp' }}
+          </span>
+          <span class="block text-[10px] text-slate-400 font-mono tracking-tight">[Free Seed Tier]</span>
+        </div>
+        <svg class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l4-4 4 4m0 6l-4 4-4-4" />
+        </svg>
+      </button>
+
+      <!-- Workspaces Dropdown Menu -->
+      @if (isWorkspaceDropdownOpen()) {
+        <div class="absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl p-1.5 z-50 space-y-1">
+          <div class="px-2 py-1 text-[10px] uppercase font-bold text-slate-400 font-mono">Your Workspaces</div>
+          @for (ws of allWorkspaces(); track ws.id) {
+            <button
+              type="button"
+              (click)="selectWorkspace(ws)"
+              class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between hover:bg-slate-50 transition-colors"
+              [class.bg-indigo-50]="ws.id === activeWorkspace().id"
+              [class.text-indigo-700]="ws.id === activeWorkspace().id"
+            >
+              <span class="truncate" [class.font-semibold]="ws.id === activeWorkspace().id">{{ ws.name }}</span>
+              @if (ws.id === activeWorkspace().id) {
+                <span class="text-indigo-600 text-xs font-bold">✓</span>
+              }
+            </button>
+          }
+          <div class="border-t border-slate-100 pt-1 mt-1">
+            <a
+              routerLink="/workspaces"
+              (click)="isWorkspaceDropdownOpen.set(false)"
+              class="block w-full text-center px-2 py-1 text-xs text-indigo-600 hover:text-indigo-700 hover:bg-slate-50 rounded-lg font-bold"
+            >
+              + Manage Workspaces
+            </a>
+          </div>
+        </div>
+      }
+    </div>
+
+    <!-- Navigation Menu Section -->
+    <nav class="space-y-1 pt-1">
+      <div class="px-2 pb-1.5 text-[10px] font-mono font-bold tracking-wider text-slate-400 uppercase">
+        Autonomous Ops
+      </div>
+
+      @for (item of navItems; track item.route) {
+        <a
+          [routerLink]="item.route"
+          routerLinkActive="active-nav-item"
+          [routerLinkActiveOptions]="{ exact: false }"
+          class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-slate-50 transition-colors group"
+        >
+          <svg class="w-4 h-4 flex-shrink-0 text-slate-500 group-hover:text-slate-900 nav-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" [attr.d]="item.iconPath" />
+            @if (item.secondaryIconPath) {
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" [attr.d]="item.secondaryIconPath" />
+            }
+          </svg>
+          <span>{{ item.label }}</span>
+        </a>
+      }
+    </nav>
+  </div>
+
+  <!-- Bottom Section: CPU Quota & Agent Kernel -->
+  <div class="p-4 space-y-3 pb-6">
+    <!-- CPU Quota Widget -->
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between text-[10px] font-mono">
+        <span class="text-slate-500 font-medium">CPU Quota</span>
+        <span class="text-slate-800 font-bold">42%</span>
+      </div>
+      <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+        <div class="bg-indigo-600 h-full rounded-full" style="width: 42%"></div>
+      </div>
+    </div>
+
+    <!-- Agent Kernel Badge -->
+    <div class="flex items-center justify-between text-[10px] text-slate-400 font-mono pt-1">
+      <span class="tracking-wider">AGENT KERNEL v4.18</span>
+      <span class="flex items-center text-emerald-600" title="Secure & Verified Kernel">
+        <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
+          <path fill-rule="evenodd" d="M10 1.944A11.954 11.954 0 012.166 5C2.056 5.649 2 6.319 2 7c0 5.225 3.34 9.67 8 11.317C14.66 16.67 18 12.225 18 7c0-.682-.057-1.35-.166-2.001A11.954 11.954 0 0110 1.944zM11 14a1 1 0 11-2 0 1 1 0 012 0zm0-7a1 1 0 10-2 0v3a1 1 0 102 0V7z" clip-rule="evenodd" />
+        </svg>
+      </span>
+    </div>
+  </div>
+</aside>

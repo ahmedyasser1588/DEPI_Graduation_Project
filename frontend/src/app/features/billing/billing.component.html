@@ -1,0 +1,121 @@
+<div class="billing-page bg-[#F8FAFC] min-h-screen px-4 sm:px-6 lg:px-8 py-6">
+  <div class="max-w-6xl mx-auto space-y-6">
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div class="space-y-1">
+        <span class="text-[11px] font-mono font-semibold uppercase tracking-wider text-[#4F46E5]">
+          COMMERCIAL LEDGER &bull; SEAT LICENSING
+        </span>
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+          Billing &amp; Compute Allocation
+        </h1>
+        <p class="text-sm text-slate-600">
+          Transparent flat $5/seat pricing for {{ workspaceService.activeWorkspace().name || 'your workspace' }} ({{ authService.currentUser()?.email }}).
+        </p>
+      </div>
+      <a routerLink="/marketplace" class="inline-flex items-center gap-2 rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors">
+        Hire Specialist ($5/mo) →
+      </a>
+    </div>
+
+    <!-- Status Notice -->
+    <div *ngIf="statusNotice()" class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 flex items-center justify-between">
+      <span>{{ statusNotice() }}</span>
+      <button type="button" (click)="statusNotice.set('')" class="font-bold text-emerald-600">✕</button>
+    </div>
+
+    <!-- Summary Strip -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-1">
+        <span class="text-[11px] font-mono uppercase text-slate-500 font-semibold">CURRENT MONTHLY RUN-RATE</span>
+        <p class="text-3xl font-bold text-slate-900">${{ calculatedBurn().toFixed(2) }}<span class="text-sm font-normal text-slate-500"> / mo</span></p>
+        <p class="text-xs text-slate-500">{{ paidAgentsCount() }} paid specialists + Alex Supervisor ($0)</p>
+      </div>
+
+      <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-1">
+        <span class="text-[11px] font-mono uppercase text-slate-500 font-semibold">ACTIVE PLAN TIER</span>
+        <p class="text-xl font-bold text-[#4F46E5]">{{ subscription().plan.replace('_', ' ') }}</p>
+        <p class="text-xs text-slate-500">Status: <strong class="text-emerald-700">{{ subscription().is_active ? 'ACTIVE' : 'INACTIVE' }}</strong></p>
+      </div>
+
+      <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-1">
+        <span class="text-[11px] font-mono uppercase text-slate-500 font-semibold">BILLING OWNER</span>
+        <p class="text-base font-bold text-slate-900 truncate">{{ authService.currentUser()?.full_name || 'Workspace Owner' }}</p>
+        <p class="text-xs font-mono text-slate-500 truncate">{{ authService.currentUser()?.email || 'No email bound' }}</p>
+      </div>
+    </div>
+
+    <!-- Plan Selector Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div
+        *ngFor="let plan of plans"
+        class="card-hover rounded-2xl border bg-white p-6 flex flex-col justify-between space-y-5"
+        [ngClass]="subscription().plan === plan.tier ? 'border-[#4F46E5] ring-2 ring-indigo-100' : 'border-slate-200'">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold text-slate-900">{{ plan.name }}</h2>
+            <span *ngIf="subscription().plan === plan.tier" class="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[10px] font-mono font-bold text-[#4F46E5]">
+              CURRENT
+            </span>
+          </div>
+          <div class="flex items-baseline gap-1.5">
+            <span class="text-3xl font-bold text-slate-900">{{ plan.priceLabel }}</span>
+            <span class="text-xs text-slate-500">{{ plan.cadence }}</span>
+          </div>
+          <p class="text-xs text-slate-600 leading-relaxed">{{ plan.summary }}</p>
+          <ul class="space-y-2 pt-2 border-t border-slate-100 text-xs text-slate-700">
+            <li *ngFor="let feat of plan.features" class="flex items-center gap-2">
+              <span class="text-emerald-600 font-bold">✓</span>
+              <span>{{ feat }}</span>
+            </li>
+          </ul>
+        </div>
+
+        <button
+          type="button"
+          (click)="selectPlan(plan.tier)"
+          [disabled]="subscription().plan === plan.tier"
+          class="w-full rounded-xl py-2.5 text-xs font-semibold transition-colors"
+          [ngClass]="subscription().plan === plan.tier
+            ? 'bg-slate-100 text-slate-500 cursor-default'
+            : 'bg-[#4F46E5] hover:bg-[#4338CA] text-white'">
+          {{ subscription().plan === plan.tier ? 'Active Plan' : 'Switch to ' + plan.name }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Invoice History -->
+    <div class="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900">Workspace Statement &amp; Invoices</h3>
+        <span class="text-[11px] font-mono text-slate-500">Monthly UTC Cycle</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 border-b border-slate-200 text-[10px] font-mono uppercase text-slate-500">
+            <tr>
+              <th class="px-5 py-3">Invoice ID</th>
+              <th class="px-4 py-3">Date</th>
+              <th class="px-4 py-3">Allocation Details</th>
+              <th class="px-4 py-3">Amount</th>
+              <th class="px-5 py-3 text-right">Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            <tr *ngFor="let inv of invoices()">
+              <td class="px-5 py-3.5 font-mono font-semibold text-slate-900">{{ inv.id }}</td>
+              <td class="px-4 py-3.5 font-mono text-slate-500">{{ inv.date }}</td>
+              <td class="px-4 py-3.5 text-slate-700">{{ inv.description }}</td>
+              <td class="px-4 py-3.5 font-mono font-bold text-slate-900">{{ inv.amount }}</td>
+              <td class="px-5 py-3.5 text-right">
+                <span class="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-mono font-semibold text-emerald-700">
+                  {{ inv.status }}
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>

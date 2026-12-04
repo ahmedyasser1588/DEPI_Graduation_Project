@@ -1,0 +1,449 @@
+<div class="p-6 lg:p-8 max-w-[1440px] mx-auto space-y-6 font-sans">
+
+  <!-- ==================== HEADER ==================== -->
+  <section class="animate-fade-up flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <div>
+      <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold mb-1">
+        AUTONOMOUS WORKFORCE ROSTER • KERNEL 4.18 CLUSTER
+      </div>
+      <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+        My Workforce Directory
+      </h1>
+      <p class="text-xs sm:text-sm text-slate-500 mt-1">
+        Manage, reassign, and monitor the autonomous productivity of your provisioned AI staff.
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3 flex-shrink-0">
+      <button
+        type="button"
+        (click)="toggleFilter()"
+        class="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 transition-colors shadow-xs inline-flex items-center gap-2 cursor-pointer"
+      >
+        <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+        </svg>
+        <span>Filter Roster</span>
+      </button>
+
+      <a
+        routerLink="/marketplace"
+        class="btn-primary px-4 py-2 rounded-xl text-xs font-bold shadow-xs inline-flex items-center gap-2 cursor-pointer"
+      >
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+        </svg>
+        <span>+ Hire New Employee from Marketplace</span>
+      </a>
+    </div>
+  </section>
+
+  <!-- Toast Banner -->
+  @if (actionToast()) {
+    <div class="animate-fade-in rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between text-xs text-emerald-800 shadow-xs">
+      <div class="flex items-center gap-2 font-semibold">
+        <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span>{{ actionToast() }}</span>
+      </div>
+      <button type="button" (click)="actionToast.set(null)" class="font-bold cursor-pointer">✕</button>
+    </div>
+  }
+
+  <!-- Optional Filter Bar -->
+  @if (showFilterInput()) {
+    <div class="animate-fade-in">
+      <input
+        type="text"
+        [ngModel]="searchFilter()"
+        (ngModelChange)="searchFilter.set($event)"
+        placeholder="Filter active employees by name, role, or specialty..."
+        class="w-full max-w-md bg-white border border-slate-200 rounded-xl px-4 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-indigo-500 shadow-xs"
+      />
+    </div>
+  }
+
+  <!-- ==================== 4 KPI CARDS ==================== -->
+  <section class="animate-fade-up animate-delay-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <!-- Active Employees -->
+    <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-2">
+      <div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+        <span>ACTIVE EMPLOYEES</span>
+        <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+      </div>
+      <div class="flex items-baseline gap-1.5">
+        <span class="text-2xl font-bold text-slate-900">{{ paidSpecialistsCount() }}</span>
+        <span class="text-xs text-slate-500 font-medium">+ 1 Supervisor</span>
+      </div>
+      <div class="text-[11px] text-emerald-600 font-medium flex items-center gap-1.5">
+        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+        <span>100% Deterministic Uptime</span>
+      </div>
+    </div>
+
+    <!-- Monthly Spend -->
+    <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-2">
+      <div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+        <span>MONTHLY SPEND</span>
+        <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+        </svg>
+      </div>
+      <div class="flex items-baseline gap-1">
+        <span class="text-2xl font-bold text-slate-900">${{ monthlySpend().toFixed(2) }}</span>
+        <span class="text-xs text-slate-400">/mo</span>
+      </div>
+      <div class="text-[11px] text-slate-500">Free tier seed offset: Alex ($0/mo)</div>
+    </div>
+
+    <!-- Total Deliverables -->
+    <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-2">
+      <div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+        <span>TOTAL DELIVERABLES</span>
+        <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+      </div>
+      <div class="flex items-baseline gap-1.5">
+        <span class="text-2xl font-bold text-slate-900">{{ deliverables().length }}</span>
+        <span class="text-xs text-emerald-600 font-semibold">Live Artifacts</span>
+      </div>
+      <div class="text-[11px] text-slate-500">Playbooks, Funnels & Models</div>
+    </div>
+
+    <!-- Approval Rate -->
+    <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-2">
+      <div class="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+        <span>APPROVAL RATE</span>
+        <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+      </div>
+      <div class="flex items-baseline gap-1.5">
+        <span class="text-2xl font-bold text-emerald-600">94.2%</span>
+        <span class="text-xs text-slate-400">HITL Avg</span>
+      </div>
+      <div class="text-[11px] text-slate-500">{{ approvedDeliverablesCount() }}/{{ deliverables().length }} approved in vault</div>
+    </div>
+  </section>
+
+  <!-- ==================== DEPLOYED DIGITAL ROSTER ==================== -->
+  <section class="space-y-4">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <h2 class="text-base font-bold text-slate-900">Deployed Digital Roster</h2>
+        <span class="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-mono font-semibold text-slate-600">
+          {{ workforce().length }} Provisioned
+        </span>
+      </div>
+
+      <div class="inline-flex items-center gap-1 bg-white border border-slate-200 rounded-xl p-1 shadow-xs self-start sm:self-auto">
+        <button
+          type="button"
+          (click)="activeTab.set('active')"
+          class="px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+          [ngClass]="activeTab() === 'active' ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:text-slate-800'"
+        >
+          Active ({{ workforce().length }})
+        </button>
+        <button
+          type="button"
+          (click)="activeTab.set('on_hold')"
+          class="px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+          [ngClass]="activeTab() === 'on_hold' ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:text-slate-800'"
+        >
+          On Hold (0)
+        </button>
+        <button
+          type="button"
+          (click)="activeTab.set('marketplace')"
+          class="px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+          [ngClass]="activeTab() === 'marketplace' ? 'bg-slate-100 text-slate-900' : 'text-slate-500 hover:text-slate-800'"
+        >
+          Available ({{ availableToHire().length }})
+        </button>
+      </div>
+    </div>
+
+    <!-- Roster Cards Grid -->
+    @if (activeTab() !== 'marketplace') {
+      @if (filteredWorkforce().length > 0) {
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          @for (agent of filteredWorkforce(); track agent.id) {
+            @let meta = getMeta(agent.name);
+            <div
+              class="card-hover bg-white rounded-2xl border p-5 flex flex-col justify-between shadow-sm space-y-4"
+              [ngClass]="agent.category === 'orchestrator' ? 'border-indigo-300' : 'border-slate-200'"
+            >
+              <!-- Agent Top Header -->
+              <div class="flex items-start justify-between gap-3">
+                <div class="flex items-center gap-3.5">
+                  <div class="relative flex-shrink-0">
+                    <img
+                      [src]="agent.avatar_url"
+                      [alt]="agent.name"
+                      class="w-12 h-12 rounded-xl object-cover border border-slate-200"
+                    />
+                    <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white"></span>
+                  </div>
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <span class="text-sm font-bold text-slate-900">{{ agent.name }}</span>
+                      <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 font-bold">
+                        {{ meta.code }}
+                      </span>
+                    </div>
+                    <div class="text-xs font-medium text-slate-600 mt-0.5">{{ agent.title }}</div>
+                    <div class="text-[10px] font-mono text-slate-400 mt-0.5">
+                      {{ agent.monthly_price === 0 ? 'Provisioned Default • $0/month (Included)' : ('Active Seat • $' + agent.monthly_price.toFixed(2) + '/month') }}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="text-right flex-shrink-0">
+                  <span
+                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase border"
+                    [ngClass]="agent.category === 'orchestrator' ? 'bg-indigo-50 border-indigo-200 text-indigo-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'"
+                  >
+                    <span class="w-1.5 h-1.5 rounded-full" [ngClass]="agent.category === 'orchestrator' ? 'bg-indigo-600' : 'bg-emerald-500'"></span>
+                    <span>{{ agent.category === 'orchestrator' ? 'ORCHESTRATOR' : 'ACTIVE' }}</span>
+                  </span>
+                  <div class="text-[10px] font-mono text-slate-400 mt-1">{{ meta.model }}</div>
+                </div>
+              </div>
+
+              <!-- 3 Mini Metrics Row -->
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-slate-50/90 border border-slate-200/80 rounded-xl p-3">
+                <div>
+                  <div class="text-[9px] font-mono uppercase text-slate-400 font-bold">{{ meta.m1Label }}</div>
+                  <div class="text-xs font-bold text-slate-900 mt-0.5">{{ meta.m1Value }}</div>
+                </div>
+                <div>
+                  <div class="text-[9px] font-mono uppercase text-slate-400 font-bold">{{ meta.m2Label }}</div>
+                  <div class="text-xs font-bold text-slate-900 mt-0.5">{{ meta.m2Value }}</div>
+                </div>
+                <div>
+                  <div class="text-[9px] font-mono uppercase text-slate-400 font-bold">{{ meta.m3Label }}</div>
+                  <div class="text-xs font-bold text-emerald-600 mt-0.5">{{ meta.m3Value }}</div>
+                </div>
+              </div>
+
+              <!-- Live Status Note -->
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-[10px] font-mono">
+                  <span class="font-bold text-slate-700">{{ meta.statusTag }}</span>
+                  <span class="text-slate-400">{{ meta.statusTime }}</span>
+                </div>
+                <p class="text-[11px] text-slate-500 leading-relaxed">
+                  "{{ agent.custom_instructions || meta.statusNote }}"
+                </p>
+              </div>
+
+              <!-- Action Footer Buttons -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <button
+                  type="button"
+                  (click)="openChat(agent)"
+                  class="btn-primary py-2 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                  </svg>
+                  <span>{{ agent.category === 'orchestrator' ? 'Open Supervisor Studio' : 'Open Chat Studio' }}</span>
+                </button>
+
+                @if (agent.category === 'orchestrator') {
+                  <a
+                    routerLink="/workspaces"
+                    class="py-2 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                    <span>Workspace Settings</span>
+                  </a>
+                } @else {
+                  <button
+                    type="button"
+                    (click)="openConfigureModal(agent)"
+                    class="py-2 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                    </svg>
+                    <span>Configure Model</span>
+                  </button>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      } @else {
+        <div class="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+          No employees currently paused or matching your filter.
+        </div>
+      }
+    } @else {
+      <!-- Quick Marketplace Tab Inside Roster -->
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        @for (item of availableToHire(); track item.id) {
+          <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between shadow-xs space-y-4">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <img [src]="item.avatar_url" [alt]="item.name" class="w-11 h-11 rounded-xl object-cover border border-slate-200" />
+                <div>
+                  <div class="text-sm font-bold text-slate-900">{{ item.name }}</div>
+                  <div class="text-[11px] text-slate-500">{{ item.title }}</div>
+                </div>
+              </div>
+              <span class="text-xs font-bold text-indigo-600">${{ item.monthly_price }}/mo</span>
+            </div>
+            <p class="text-[11px] text-slate-600 leading-relaxed">{{ item.short_bio }}</p>
+            <button
+              type="button"
+              (click)="hireFromExpansion(item)"
+              class="btn-primary w-full py-2 rounded-xl text-xs font-bold cursor-pointer"
+            >
+              Hire {{ item.name }} (${{ item.monthly_price }}/mo) →
+            </button>
+          </div>
+        }
+      </div>
+    }
+  </section>
+
+  <!-- ==================== HITL SUPERVISION BANNER ==================== -->
+  <section class="rounded-2xl bg-amber-50/70 border border-amber-200 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div class="flex items-start sm:items-center gap-3.5">
+      <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+        </svg>
+      </div>
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+            HITL SUPERVISION
+          </span>
+          <span class="text-xs font-bold text-slate-900">1 Deliverable Ready for Executive Sign-off</span>
+        </div>
+        <p class="text-[11px] text-slate-600 mt-0.5">
+          Requires {{ currentUser()?.full_name || 'Founder' }}'s approval before syncing to Deliverables Hub.
+        </p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2.5 flex-shrink-0">
+      <a
+        routerLink="/deliverables"
+        class="px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+      >
+        Review Output
+      </a>
+      <button
+        type="button"
+        (click)="approveHitlRun()"
+        class="px-4 py-2 rounded-lg text-xs font-bold text-white cursor-pointer transition-colors"
+        [ngClass]="isHitlApproved() ? 'bg-emerald-600' : 'btn-primary'"
+      >
+        {{ isHitlApproved() ? '✓ Run Approved' : 'Approve Run' }}
+      </button>
+    </div>
+  </section>
+
+  <!-- ==================== MARKETPLACE EXPANSION CARD ==================== -->
+  @if (availableToHire().length > 0) {
+    <section class="card-hover bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      <div class="space-y-2.5">
+        <div class="text-[10px] font-mono uppercase tracking-wider text-indigo-600 font-bold">
+          WORKFORCE MARKETPLACE EXPANSION
+        </div>
+        <h3 class="text-lg font-bold text-slate-900">
+          Scale your autonomous team in seconds
+        </h3>
+        <p class="text-xs text-slate-500 max-w-2xl leading-relaxed">
+          Explore ready-to-deploy specialists vetted for enterprise rigor and primed for immediate deployment to {{ activeWorkspace().name }}.
+        </p>
+
+        <div class="flex flex-wrap items-center gap-2.5 pt-1">
+          @for (item of availableToHire().slice(0, 3); track item.id) {
+            <button
+              type="button"
+              (click)="hireFromExpansion(item)"
+              class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 transition-colors cursor-pointer"
+            >
+              <img [src]="item.avatar_url" [alt]="item.name" class="w-6 h-6 rounded-lg object-cover" />
+              <div class="text-left">
+                <div class="text-[11px] font-bold text-slate-900">{{ item.name }}</div>
+                <div class="text-[9px] text-slate-500">${{ item.monthly_price }}/mo • Click to Hire</div>
+              </div>
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3 flex-shrink-0">
+        <a
+          routerLink="/pricing"
+          class="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+        >
+          View Pricing Specs
+        </a>
+        <a
+          routerLink="/marketplace"
+          class="btn-primary px-5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          <span>Browse Full Catalog</span>
+          <span>→</span>
+        </a>
+      </div>
+    </section>
+  }
+
+  <!-- ==================== CONFIGURE MODEL MODAL ==================== -->
+  @if (editingAgent(); as target) {
+    <div class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+      <div class="animate-fade-in bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Configure {{ target.name }}</h3>
+            <p class="text-xs text-slate-500">{{ target.title }}</p>
+          </div>
+          <button type="button" (click)="closeConfigureModal()" class="text-slate-400 hover:text-slate-700 font-bold cursor-pointer">✕</button>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-800 mb-1.5">Custom Operating Instructions</label>
+          <textarea
+            [(ngModel)]="customInstructionsDraft"
+            rows="4"
+            placeholder="Specify tone, ICP rules, or domain constraints for this AI employee..."
+            class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white"
+          ></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2.5 pt-2">
+          <button
+            type="button"
+            (click)="closeConfigureModal()"
+            class="px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            (click)="saveModelConfig()"
+            class="btn-primary px-5 py-2 rounded-xl text-xs font-bold cursor-pointer"
+          >
+            Save Instructions
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+</div>

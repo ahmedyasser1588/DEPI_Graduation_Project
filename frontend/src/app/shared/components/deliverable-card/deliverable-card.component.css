@@ -1,0 +1,8 @@
+/* Deliverable Card Component Styles - Tokens imported from src/styles/theme.css */
+:host {
+  display: block;
+}
+
+.deliverable-card {
+  font-family: var(--font-sans);
+}

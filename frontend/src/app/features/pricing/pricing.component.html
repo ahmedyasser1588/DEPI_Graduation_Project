@@ -1,0 +1,450 @@
+<div class="min-h-screen bg-slate-50/70 text-slate-900 font-sans flex flex-col relative overflow-x-clip">
+
+  <!-- Subtle Floating Background Auras -->
+  <div class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 w-[560px] h-[320px] rounded-full bg-indigo-200/25 blur-3xl animate-float-slow z-0"></div>
+  <div class="pointer-events-none fixed bottom-20 right-10 w-80 h-80 rounded-full bg-emerald-200/15 blur-3xl animate-float-delayed z-0"></div>
+
+  <!-- ==================== PUBLIC HEADER ==================== -->
+  <app-public-navbar class="relative z-50"></app-public-navbar>
+
+  <main class="relative z-10 flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-16">
+
+    <!-- ==================== HERO & BILLING TOGGLE ==================== -->
+    <section class="text-center max-w-3xl mx-auto space-y-5">
+      <div class="animate-fade-up inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-indigo-50 border border-indigo-200/80 text-[10px] font-mono font-bold text-indigo-700 uppercase tracking-wider shadow-xs">
+        <svg class="w-3 h-3 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+        </svg>
+        <span>TRANSPARENT PRICING // ZERO HIDDEN FEES</span>
+      </div>
+
+      <h1 class="animate-fade-up animate-delay-1 text-3xl sm:text-5xl font-bold text-slate-900 tracking-tight leading-[1.12]">
+        Scale Your Startup Team Without Payroll Overhead.
+      </h1>
+
+      <p class="animate-fade-up animate-delay-2 text-xs sm:text-sm text-slate-500 max-w-xl mx-auto leading-relaxed">
+        Start free with your strategic AI Co-Founder, and hire specialized employees for only <strong class="text-slate-900">$5/month</strong> as your operational scope expands.
+      </p>
+
+      <!-- Monthly / Annual Billing Toggle -->
+      <div class="animate-fade-up animate-delay-3 pt-1 flex justify-center">
+        <div class="bg-white border border-slate-200 rounded-xl p-1 inline-flex items-center gap-1 shadow-xs">
+          <button
+            type="button"
+            (click)="setBillingCycle('monthly')"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer"
+            [ngClass]="billingCycle() === 'monthly' ? 'bg-slate-100 text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'"
+          >
+            Monthly Billing
+          </button>
+          <button
+            type="button"
+            (click)="setBillingCycle('annual')"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all inline-flex items-center gap-2 cursor-pointer"
+            [ngClass]="billingCycle() === 'annual' ? 'bg-slate-100 text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'"
+          >
+            <span>Annual Billing</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-mono font-bold uppercase">
+              SAVE 20% + 2 MONTHS FREE
+            </span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3 PRICING TIERS ==================== -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch pt-2">
+
+      <!-- Tier 01: Starter -->
+      <div appScrollReveal [revealDelay]="0" class="card-hover bg-white rounded-2xl border border-slate-200 p-7 flex flex-col justify-between shadow-sm">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider">TIER 01 // SOLO SEED</span>
+            <span class="text-[9px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 uppercase">
+              FREE TIER
+            </span>
+          </div>
+
+          <h2 class="text-xl font-bold text-slate-900">Starter</h2>
+          <p class="text-xs text-slate-500 mt-1">Founders exploring AI and task outsourcing</p>
+
+          <div class="my-6 pb-6 border-b border-slate-100">
+            <div class="flex items-baseline gap-1">
+              <span class="text-4xl font-bold text-slate-900">$0</span>
+              <span class="text-xs text-slate-500">/ month</span>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-1.5">Free forever • No credit card required</div>
+          </div>
+
+          <ul class="space-y-3 text-xs text-slate-600 mb-8">
+            <li class="flex items-start gap-2.5">
+              <span class="text-emerald-600 font-bold mt-0.5">✓</span>
+              <span><strong class="text-slate-900">Alex</strong> — AI Co-Founder & Supervisor included</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="text-emerald-600 font-bold mt-0.5">✓</span>
+              <span>1 isolated workspace profile</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="text-emerald-600 font-bold mt-0.5">✓</span>
+              <span>Up to 5 company documents in Knowledge Vault</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="text-emerald-600 font-bold mt-0.5">✓</span>
+              <span>Core deliverable & playbook generation</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="text-emerald-600 font-bold mt-0.5">✓</span>
+              <span>Community Discord support</span>
+            </li>
+          </ul>
+        </div>
+
+        <a
+          routerLink="/auth/register"
+          class="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 text-xs font-bold text-center transition-colors shadow-xs cursor-pointer"
+        >
+          Get Started Free
+        </a>
+      </div>
+
+      <!-- Tier 02: Pay-as-you-Hire (Featured) -->
+      <div appScrollReveal [revealDelay]="100" class="card-hover bg-white rounded-2xl border-2 border-indigo-600 p-7 flex flex-col justify-between shadow-lg relative mt-2 lg:mt-0">
+        <!-- Top Popular Pill -->
+        <div class="btn-primary absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full text-[9px] font-mono font-bold uppercase tracking-wider whitespace-nowrap shadow-sm">
+          ★ MOST POPULAR // FLEXIBLE SCALING
+        </div>
+
+        <div class="pt-1">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-[10px] font-mono font-bold text-indigo-600 uppercase tracking-wider">TIER 02 // ACTIVE WORKFORCE</span>
+            <span class="text-[9px] font-mono font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase">
+              BEST VALUE
+            </span>
+          </div>
+
+          <h2 class="text-xl font-bold text-slate-900">Pay-as-you-Hire</h2>
+          <p class="text-xs text-slate-500 mt-1">For operations scaling with dedicated domain experts</p>
+
+          <div class="my-6 pb-6 border-b border-slate-100">
+            <div class="flex items-baseline gap-1">
+              <span class="text-4xl font-bold text-slate-900">{{ payAsYouHirePrice() }}</span>
+              <span class="text-xs text-slate-500">/ seat / month</span>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-1.5">
+              Billed per active agent (e.g., 3 bots = {{ billingCycle() === 'annual' ? '$12/mo' : '$15/mo' }})
+            </div>
+          </div>
+
+          <ul class="space-y-3 text-xs text-slate-600 mb-8">
+            <li class="flex items-start gap-2.5">
+              <span class="text-indigo-600 font-bold mt-0.5">✓</span>
+              <span><strong class="text-slate-900">Everything in Starter</strong> included</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="text-indigo-600 font-bold mt-0.5">✓</span>
+              <span><strong class="text-slate-900">Discretionary specialists:</strong> Karim (Sales), Nora (Marketing), Salma (Finance), Tarek (Research), Youssef (Pitch)</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="text-indigo-600 font-bold mt-0.5">✓</span>
+              <span>Unlimited 1-on-1 Studio chat sessions</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="text-indigo-600 font-bold mt-0.5">✓</span>
+              <span>Full ChromaDB vector indexing (AES-256 isolated)</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="text-indigo-600 font-bold mt-0.5">✓</span>
+              <span>1-Click Notion integration & linear outbound staging</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="text-indigo-600 font-bold mt-0.5">✓</span>
+              <span>Pause, cancel or swap agents anytime</span>
+            </li>
+          </ul>
+        </div>
+
+        <a
+          routerLink="/marketplace"
+          class="btn-primary w-full py-2.5 px-4 rounded-xl text-xs font-bold text-center transition-all shadow-md flex items-center justify-center gap-1.5 cursor-pointer"
+        >
+          <span>Hire Specialists at {{ payAsYouHirePrice() }}/mo</span>
+          <span>→</span>
+        </a>
+      </div>
+
+      <!-- Tier 03: Enterprise Scale -->
+      <div appScrollReveal [revealDelay]="200" class="card-hover bg-white rounded-2xl border border-slate-200 p-7 flex flex-col justify-between shadow-sm">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider">TIER 03 // FULL STACK</span>
+            <span class="text-[9px] font-mono font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase">
+              CUSTOM SLA
+            </span>
+          </div>
+
+          <h2 class="text-xl font-bold text-slate-900">Enterprise Scale</h2>
+          <p class="text-xs text-slate-500 mt-1">Centralized multi-team autonomous deployments</p>
+
+          <div class="my-6 pb-6 border-b border-slate-100">
+            <div class="flex items-baseline gap-1">
+              <span class="text-4xl font-bold text-slate-900">{{ enterprisePrice() }}</span>
+              <span class="text-xs text-slate-500">/ month</span>
+            </div>
+            <div class="text-[11px] text-slate-400 mt-1.5">Includes 10+ company-wide multi-workspace seats</div>
+          </div>
+
+          <ul class="space-y-3 text-xs text-slate-600 mb-8">
+            <li class="flex items-start gap-2.5">
+              <span class="text-indigo-600 font-bold mt-0.5">✓</span>
+              <span><strong class="text-slate-900">SSO & Okta login</strong> enterprise governance</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="text-indigo-600 font-bold mt-0.5">✓</span>
+              <span>Multi-tenant workspace management (up to 10 isolated vaults)</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="text-indigo-600 font-bold mt-0.5">✓</span>
+              <span>Unlimited Knowledge Vault document ingestion</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="text-indigo-600 font-bold mt-0.5">✓</span>
+              <span>Guaranteed priority token throughput & SLA</span>
+            </li>
+            <li class="flex items-start gap-2.5">
+              <span class="text-indigo-600 font-bold mt-0.5">✓</span>
+              <span>Custom agent personas, prompt tuning & webhooks</span>
+            </li>
+          </ul>
+        </div>
+
+        <a
+          routerLink="/auth/register"
+          class="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold text-center transition-colors shadow-sm cursor-pointer"
+        >
+          Upgrade to Scale
+        </a>
+      </div>
+    </section>
+
+    <!-- ==================== HUMAN-IN-THE-LOOP GUARANTEE BAR ==================== -->
+    <section class="rounded-xl bg-amber-50/70 border border-amber-200 px-5 py-4 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+      <div class="flex items-start sm:items-center gap-3.5">
+        <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+              HUMAN-IN-THE-LOOP GUARANTEE
+            </span>
+            <span class="text-xs font-bold text-slate-900">Zero-Action Safety Protocol</span>
+          </div>
+          <p class="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+            Every seat operates inside a low-trust sovereignty. Agents can't execute real emails, edit CRM records, or sync databases without explicit founder click-to-approve staging.
+          </p>
+        </div>
+      </div>
+
+      <a
+        routerLink="/how-it-works"
+        class="text-xs font-bold text-indigo-600 hover:text-indigo-800 flex-shrink-0 inline-flex items-center gap-1 transition-colors"
+      >
+        <span>Explore Safety Architecture</span>
+        <span>→</span>
+      </a>
+    </section>
+
+    <!-- ==================== COMPREHENSIVE PLAN MATRIX ==================== -->
+    <section class="space-y-8" appScrollReveal>
+      <div class="text-center max-w-2xl mx-auto space-y-2">
+        <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+          3-TIER SPECIFICATIONS
+        </span>
+        <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+          Comprehensive Plan Matrix
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-500">
+          Compare functional boundaries, throughput caps, and governance guarantees across all workforce operational tiers.
+        </p>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-200 bg-slate-50/70 text-[10px] font-mono uppercase tracking-wider">
+                <th class="py-4 px-6 text-slate-500 font-bold w-2/5">CAPABILITIES & SPECIFICATIONS</th>
+                <th class="py-4 px-6 text-slate-700 font-bold text-center w-1/5">STARTER ($0)</th>
+                <th class="py-4 px-6 text-indigo-600 font-bold text-center w-1/5 bg-indigo-50/50">PAY-AS-YOU-HIRE ({{ payAsYouHirePrice() }})</th>
+                <th class="py-4 px-6 text-slate-700 font-bold text-center w-1/5">ENTERPRISE SCALE ({{ enterprisePrice() }})</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 text-xs">
+              @for (section of matrixSections; track section.title) {
+                <tr class="bg-slate-50/60">
+                  <td colspan="4" class="py-2.5 px-6 text-[10px] font-mono font-bold text-slate-500 tracking-wider uppercase">
+                    {{ section.title }}
+                  </td>
+                </tr>
+                @for (row of section.rows; track row.capability) {
+                  <tr class="hover:bg-slate-50/40 transition-colors">
+                    <td class="py-3.5 px-6 font-medium text-slate-800">{{ row.capability }}</td>
+                    <td class="py-3.5 px-6 text-center text-slate-500">{{ row.starter }}</td>
+                    <td
+                      class="py-3.5 px-6 text-center bg-indigo-50/20"
+                      [ngClass]="row.highlightPay ? 'text-indigo-600 font-bold' : 'text-slate-700'"
+                    >
+                      {{ row.payAsYouHire }}
+                    </td>
+                    <td
+                      class="py-3.5 px-6 text-center"
+                      [ngClass]="row.highlightEnterprise ? 'text-emerald-700 font-bold' : 'text-slate-700'"
+                    >
+                      {{ row.enterprise }}
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TRADITIONAL PAYROLL COMPARISON ==================== -->
+    <section appScrollReveal class="card-hover bg-white rounded-2xl border border-slate-200 p-7 sm:p-10 shadow-sm grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+      <div class="lg:col-span-7 space-y-4">
+        <div class="text-[10px] font-mono uppercase tracking-wider text-indigo-600 font-bold">
+          FINANCIAL EFFICIENCY CALCULATOR
+        </div>
+        <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+          Compare Traditional Payroll vs Mowuzzuf Autonomous Labor
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-2xl">
+          A standard 3-person growth team in MENA / Western markets costs between $8,000–$18,000 monthly. Mowuzzuf.ai isolates registered overhead to a fraction of a gym membership.
+        </p>
+
+        <div class="space-y-2 pt-1 text-xs text-slate-700">
+          <div class="flex items-center gap-2">
+            <span class="text-emerald-600 font-bold">✓</span>
+            <span>Zero recruitment fees, payroll taxes, or equity dilution</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-emerald-600 font-bold">✓</span>
+            <span>Instant onboarding without 90-day HR ramp-up cycles</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="lg:col-span-5">
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-6 space-y-3 shadow-xs">
+          <div class="text-[9px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+            ESTIMATED ANNUAL PAYROLL SAVINGS
+          </div>
+          <div class="flex items-center gap-2.5">
+            <span class="text-3xl sm:text-4xl font-bold text-slate-900">$114,000+</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-mono font-bold uppercase">
+              SAVED / YR
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-500 leading-relaxed">
+            Based on hiring 3 human roles ($120k/yr) vs 3 Mowuzzuf autonomous seats ($180/yr).
+          </p>
+
+          <div class="pt-2 space-y-1.5">
+            <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden flex">
+              <div class="bg-emerald-500 h-full" style="width: 96%"></div>
+              <div class="bg-indigo-600 h-full" style="width: 4%"></div>
+            </div>
+            <div class="flex items-center justify-between text-[10px] font-mono text-slate-500">
+              <span>Traditional: $120,000/yr</span>
+              <span class="text-indigo-600 font-bold">Mowuzzuf: $180/yr</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== FREQUENTLY ASKED QUESTIONS ==================== -->
+    <section class="max-w-3xl mx-auto space-y-6">
+      <div class="text-center space-y-1.5">
+        <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+          QUESTIONS & ANSWERS
+        </div>
+        <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+          Frequently Asked Questions
+        </h2>
+        <p class="text-xs sm:text-sm text-slate-500">
+          Everything you need to know about our billing, licensing, and data isolation.
+        </p>
+      </div>
+
+      <div class="space-y-3">
+        @for (faq of faqs; track faq.id) {
+          <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden transition-colors hover:border-indigo-300">
+            <button
+              type="button"
+              (click)="toggleFaq(faq.id)"
+              class="w-full px-5 py-4 flex items-center justify-between text-left cursor-pointer"
+            >
+              <span class="text-xs sm:text-sm font-bold text-slate-900 pr-4">{{ faq.question }}</span>
+              <svg
+                class="w-4 h-4 text-slate-400 flex-shrink-0 transition-transform duration-200"
+                [class.rotate-180]="openFaqId() === faq.id"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+            @if (openFaqId() === faq.id) {
+              <div class="animate-fade-in px-5 pb-4 pt-1 text-xs text-slate-600 leading-relaxed border-t border-slate-100">
+                {{ faq.answer }}
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </section>
+
+    <!-- ==================== DARK FINAL CTA BANNER ==================== -->
+    <section appScrollReveal class="bg-slate-950 rounded-2xl p-8 sm:p-10 text-white shadow-xl flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+      <div class="space-y-2 max-w-xl">
+        <div class="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-emerald-400 font-bold">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span>READY IN UNDER 60 SECONDS</span>
+        </div>
+        <h2 class="text-xl sm:text-2xl font-bold tracking-tight text-white">
+          Deploy Your Digital Workforce in Under 60 Seconds
+        </h2>
+        <p class="text-xs text-slate-400 leading-relaxed">
+          Backed by our SOC-2 Type II operations architecture, deterministic 99.98% execution runtime uptime, and an unconditional 14-day money-back guarantee.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3 flex-shrink-0">
+        <a
+          routerLink="/auth/register"
+          class="btn-primary px-5 py-2.5 rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer"
+        >
+          Create Your Free Workspace
+        </a>
+        <a
+          routerLink="/how-it-works"
+          class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors cursor-pointer"
+        >
+          Speak with Architecture
+        </a>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== PUBLIC FOOTER ==================== -->
+  <app-public-footer></app-public-footer>
+
+</div>

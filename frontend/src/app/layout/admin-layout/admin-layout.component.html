@@ -1,0 +1,201 @@
+<div class="min-h-screen flex bg-slate-50 text-slate-900 font-sans">
+  <!-- Dedicated Admin Sidebar (Matches User Sidebar Clean Design System) -->
+  <aside class="w-[240px] flex-shrink-0 bg-white border-r border-slate-200 hidden md:flex flex-col justify-between h-screen sticky top-0 z-40 select-none">
+    <!-- Top Section: Brand, Control Plane Card & Navigation -->
+    <div class="p-4 space-y-4 flex-1 overflow-y-auto">
+      <!-- Brand Logo -->
+      <div class="flex items-center justify-between px-1 pt-1">
+        <app-brand-logo size="lg"></app-brand-logo>
+      </div>
+
+      <!-- Admin Control Plane Box (Matches User Workspace Selector Box) -->
+      <div class="w-full p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 text-left">
+        <div class="flex items-center justify-between gap-2">
+          <span class="block text-xs font-bold text-slate-900 truncate">
+            Admin Control Plane
+          </span>
+          <span class="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-emerald-600">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            LIVE
+          </span>
+        </div>
+        <span class="block text-[10px] text-slate-400 font-mono tracking-tight truncate">
+          [{{ currentUser()?.email || 'admin' }}]
+        </span>
+      </div>
+
+      <!-- Admin Navigation Section -->
+      <nav class="space-y-1 pt-1">
+        <div class="px-2 pb-1.5 text-[10px] font-mono font-bold tracking-wider text-slate-400 uppercase">
+          Administration
+        </div>
+
+        @for (item of navItems; track item.route) {
+          <a
+            [routerLink]="item.route"
+            routerLinkActive="active-nav-item"
+            [routerLinkActiveOptions]="{ exact: !!item.exact }"
+            class="nav-item flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-slate-50 transition-colors group"
+          >
+            <div class="flex items-center gap-3 min-w-0">
+              <svg class="w-4 h-4 flex-shrink-0 text-slate-500 group-hover:text-slate-900 nav-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" [attr.d]="item.iconPath" />
+              </svg>
+              <span class="truncate">{{ item.label }}</span>
+            </div>
+            @if (item.route === '/admin/logs' && blockedBadge()) {
+              <span class="rounded-full bg-rose-100 text-rose-700 px-1.5 py-0.5 text-[10px] font-mono font-bold">
+                {{ blockedBadge() }}
+              </span>
+            }
+          </a>
+        }
+
+        <div class="px-2 pt-4 pb-1.5 text-[10px] font-mono font-bold tracking-wider text-slate-400 uppercase">
+          Public Storefront
+        </div>
+
+        <a
+          routerLink="/"
+          class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-slate-50 transition-colors group"
+        >
+          <svg class="w-4 h-4 flex-shrink-0 text-slate-500 group-hover:text-slate-900 nav-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+          </svg>
+          <span>View Public Home</span>
+        </a>
+
+        <a
+          routerLink="/marketplace"
+          class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-slate-50 transition-colors group"
+        >
+          <svg class="w-4 h-4 flex-shrink-0 text-slate-500 group-hover:text-slate-900 nav-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+          </svg>
+          <span>View Marketplace</span>
+        </a>
+      </nav>
+    </div>
+
+    <!-- Bottom Section: Telemetry Quota & Admin Kernel Footer (Matches User Sidebar) -->
+    <div class="p-4 space-y-3 pb-6 border-t border-slate-100">
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-[10px] font-mono">
+          <span class="text-slate-500 font-medium">Active Visitors</span>
+          <span class="text-slate-800 font-bold">{{ activeOnlineNow() }} live</span>
+        </div>
+        <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+          <div class="bg-indigo-600 h-full rounded-full transition-all" [style.width.%]="activeOnlineNow() > 0 ? 18 : 0"></div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between text-[10px] text-slate-400 font-mono pt-1">
+        <span class="tracking-wider">ADMIN KERNEL v4.18</span>
+        <span class="flex items-center text-emerald-600" title="Admin Role Enforced">
+          <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M10 1.944A11.954 11.954 0 012.166 5C2.056 5.649 2 6.319 2 7c0 5.225 3.34 9.67 8 11.317C14.66 16.67 18 12.225 18 7c0-.682-.057-1.35-.166-2.001A11.954 11.954 0 0110 1.944zM11 14a1 1 0 11-2 0 1 1 0 012 0zm0-7a1 1 0 10-2 0v3a1 1 0 102 0V7z" clip-rule="evenodd" />
+          </svg>
+        </span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Right Admin Content Shell -->
+  <div class="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+    <!-- Dedicated Admin Topbar -->
+    <header class="bg-white border-b border-slate-200 h-[72px] px-3 sm:px-6 lg:px-8 flex items-center justify-between md:justify-end sticky top-0 z-30 flex-shrink-0 select-none relative">
+      <button
+        type="button"
+        (click)="toggleMobileMenu()"
+        aria-label="Toggle admin navigation"
+        class="md:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+      >
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          @if (isMobileMenuOpen()) {
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          } @else {
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+          }
+        </svg>
+      </button>
+
+      <div class="flex items-center gap-2 sm:gap-4">
+        <a
+          routerLink="/"
+          title="Back to Home"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 text-slate-600 hover:text-[#4F46E5] hover:border-indigo-200 hover:bg-indigo-50/60 text-xs font-semibold transition-colors cursor-pointer"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+          </svg>
+          <span class="hidden sm:inline">Home</span>
+        </a>
+
+        <div class="h-6 w-px bg-slate-200"></div>
+
+        <div class="relative">
+          <button
+            type="button"
+            (click)="toggleProfile()"
+            class="flex items-center gap-3 p-1.5 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            <div class="text-right leading-tight hidden sm:block">
+              <div class="text-sm font-bold text-slate-900">{{ currentUser()?.full_name || 'Platform Administrator' }}</div>
+              <div class="text-xs text-slate-500 font-medium">Root Administrator</div>
+            </div>
+            <img
+              [src]="userAvatarUrl()"
+              alt="Admin"
+              class="w-10 h-10 rounded-xl border border-slate-200 object-cover shadow-sm"
+            />
+          </button>
+
+          @if (isProfileOpen()) {
+            <div class="absolute right-0 mt-2 w-56 bg-white border border-slate-200 rounded-xl shadow-xl p-2 z-50 space-y-1">
+              <div class="px-3 py-2 border-b border-slate-100 text-xs">
+                <div class="font-bold text-slate-900">{{ currentUser()?.full_name }}</div>
+                <div class="text-[11px] font-mono text-slate-500 truncate">{{ currentUser()?.email }}</div>
+              </div>
+              <button
+                type="button"
+                (click)="logout()"
+                class="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                </svg>
+                <span>Sign Out</span>
+              </button>
+            </div>
+          }
+        </div>
+      </div>
+
+      <!-- Mobile Admin Navigation Drawer (< 768px) -->
+      @if (isMobileMenuOpen()) {
+        <div class="md:hidden absolute top-[72px] left-0 right-0 bg-white border-b border-slate-200 shadow-xl p-3 z-50 space-y-1">
+          @for (item of navItems; track item.route) {
+            <a
+              [routerLink]="item.route"
+              (click)="isMobileMenuOpen.set(false)"
+              routerLinkActive="bg-indigo-50 text-indigo-700 font-semibold"
+              [routerLinkActiveOptions]="{ exact: !!item.exact }"
+              class="block px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              {{ item.label }}
+            </a>
+          }
+          <div class="border-t border-slate-100 pt-2 mt-2 space-y-1">
+            <a routerLink="/" (click)="isMobileMenuOpen.set(false)" class="block px-3 py-2 rounded-xl text-xs text-slate-600 hover:bg-slate-50">View Public Home</a>
+            <a routerLink="/marketplace" (click)="isMobileMenuOpen.set(false)" class="block px-3 py-2 rounded-xl text-xs text-slate-600 hover:bg-slate-50">View Marketplace</a>
+          </div>
+        </div>
+      }
+    </header>
+
+    <!-- Admin Page Content -->
+    <main class="flex-1 overflow-y-auto bg-slate-50">
+      <router-outlet></router-outlet>
+    </main>
+  </div>
+</div>

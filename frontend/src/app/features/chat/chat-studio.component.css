@@ -1,0 +1,27 @@
+:host {
+  display: block;
+}
+
+.chat-studio-shell {
+  min-height: calc(100vh - 4rem);
+}
+
+.chat-scroll-area {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+@media (min-width: 1024px) {
+  .chat-scroll-area {
+    max-height: calc(100vh - 15.5rem);
+  }
+}
+
+.chat-scroll-area::-webkit-scrollbar {
+  width: 6px;
+}
+
+.chat-scroll-area::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 9999px;
+}

@@ -31,7 +31,6 @@ venv/
 ENV/
 env.bak/
 venv.bak/
-client_secret*.json
 
 # Database & Chroma local data storage
 data/
@@ -50,3 +49,12 @@ mongo_data/
 # OS
 .DS_Store
 Thumbs.db
+
+# Node & Angular
+node_modules/
+frontend/node_modules/
+.angular/
+frontend/.angular/
+frontend/dist/
+.vercel/
+*.log

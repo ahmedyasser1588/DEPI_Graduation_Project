@@ -1,0 +1,4 @@
+/* Back Button Component Styles */
+:host {
+  display: inline-block;
+}

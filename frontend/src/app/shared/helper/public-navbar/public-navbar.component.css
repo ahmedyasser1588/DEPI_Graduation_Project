@@ -1,0 +1,25 @@
+/* Public Navbar Component Styles - Smooth animated link underline */
+:host {
+  display: block;
+}
+
+.nav-link {
+  position: relative;
+  padding-bottom: 2px;
+}
+
+.nav-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  width: 0;
+  height: 2px;
+  background-color: var(--color-primary);
+  border-radius: 9999px;
+  transition: width 0.25s var(--ease-spring);
+}
+
+.nav-link:hover::after {
+  width: 100%;
+}

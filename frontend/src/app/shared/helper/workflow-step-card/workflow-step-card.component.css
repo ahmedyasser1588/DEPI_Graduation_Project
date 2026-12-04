@@ -1,0 +1,14 @@
+/* Workflow Step Card Component Styles - Tokens from src/styles/theme.css */
+:host {
+  display: block;
+  height: 100%;
+}
+
+.step-label {
+  color: var(--color-primary);
+}
+
+.step-icon-box {
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary);
+}

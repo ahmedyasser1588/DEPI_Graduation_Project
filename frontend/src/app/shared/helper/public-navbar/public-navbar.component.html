@@ -1,0 +1,134 @@
+<header class="fixed top-0 left-0 right-0 z-50 bg-white/90 backdrop-blur-md border-b border-slate-200/70 shadow-xs transition-all">
+  <div class="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+    <!-- Left Group: Mobile Hamburger + Logo + Navigation Links -->
+    <div class="flex items-center gap-2.5 sm:gap-8 lg:gap-10">
+      <button
+        type="button"
+        (click)="toggleMobileMenu()"
+        aria-label="Toggle navigation menu"
+        class="md:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+      >
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          @if (isMobileMenuOpen()) {
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          } @else {
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+          }
+        </svg>
+      </button>
+
+      <app-brand-logo size="lg"></app-brand-logo>
+
+      <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-slate-500">
+        <a
+          routerLink="/"
+          routerLinkActive="text-indigo-600 font-semibold"
+          [routerLinkActiveOptions]="{ exact: true }"
+          class="nav-link hover:text-slate-900 transition-colors"
+        >
+          Home
+        </a>
+        <a
+          routerLink="/marketplace"
+          routerLinkActive="text-indigo-600 font-semibold"
+          class="nav-link hover:text-slate-900 transition-colors"
+        >
+          Marketplace
+        </a>
+        <a
+          routerLink="/how-it-works"
+          routerLinkActive="text-indigo-600 font-semibold"
+          class="nav-link hover:text-slate-900 transition-colors"
+        >
+          How It Works
+        </a>
+        <a
+          routerLink="/pricing"
+          routerLinkActive="text-indigo-600 font-semibold"
+          class="nav-link hover:text-slate-900 transition-colors"
+        >
+          Pricing
+        </a>
+      </nav>
+    </div>
+
+    <!-- Right CTAs (Adapts dynamically when signed in) -->
+    <div class="flex items-center gap-2.5 sm:gap-5">
+      @if (isAuthenticated()) {
+        <div class="hidden sm:flex items-center gap-2.5 pr-1">
+          <img
+            [src]="userAvatarUrl()"
+            [alt]="currentUser()?.full_name || 'Account'"
+            class="w-7 h-7 rounded-lg object-cover border border-slate-200"
+          />
+          <span class="text-xs font-semibold text-slate-700 max-w-[130px] truncate">
+            {{ currentUser()?.full_name }}
+          </span>
+        </div>
+        @if (isAdmin()) {
+          <a
+            routerLink="/admin"
+            class="btn-primary px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
+          >
+            Admin Dashboard →
+          </a>
+        } @else {
+          <a
+            routerLink="/employees"
+            class="btn-primary px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
+          >
+            Open Workspace →
+          </a>
+        }
+        <button
+          type="button"
+          (click)="logout()"
+          class="hidden sm:inline-block text-xs font-medium text-slate-500 hover:text-rose-600 transition-colors cursor-pointer whitespace-nowrap"
+        >
+          Sign Out
+        </button>
+      } @else {
+        <a routerLink="/auth/login" class="text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors whitespace-nowrap">
+          Sign In
+        </a>
+        <a
+          routerLink="/auth/register"
+          class="btn-primary px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium cursor-pointer whitespace-nowrap"
+        >
+          Get Started
+        </a>
+      }
+    </div>
+  </div>
+
+  <!-- Mobile Navigation Drawer -->
+  @if (isMobileMenuOpen()) {
+    <div class="md:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1.5 shadow-lg">
+      <a routerLink="/" (click)="closeMobileMenu()" routerLinkActive="bg-indigo-50 text-indigo-700 font-semibold" [routerLinkActiveOptions]="{ exact: true }"
+        class="block px-3 py-2.5 rounded-xl text-sm text-slate-700 hover:bg-slate-50">
+        Home
+      </a>
+      <a routerLink="/marketplace" (click)="closeMobileMenu()" routerLinkActive="bg-indigo-50 text-indigo-700 font-semibold"
+        class="block px-3 py-2.5 rounded-xl text-sm text-slate-700 hover:bg-slate-50">
+        Marketplace
+      </a>
+      <a routerLink="/how-it-works" (click)="closeMobileMenu()" routerLinkActive="bg-indigo-50 text-indigo-700 font-semibold"
+        class="block px-3 py-2.5 rounded-xl text-sm text-slate-700 hover:bg-slate-50">
+        How It Works
+      </a>
+      <a routerLink="/pricing" (click)="closeMobileMenu()" routerLinkActive="bg-indigo-50 text-indigo-700 font-semibold"
+        class="block px-3 py-2.5 rounded-xl text-sm text-slate-700 hover:bg-slate-50">
+        Pricing
+      </a>
+      @if (isAuthenticated()) {
+        <div class="pt-2 mt-2 border-t border-slate-100">
+          <button type="button" (click)="logout()" class="w-full text-left px-3 py-2 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50">
+            Sign Out
+          </button>
+        </div>
+      }
+    </div>
+  }
+</header>
+<!-- Spacer to offset fixed header height -->
+<div class="h-16" aria-hidden="true"></div>

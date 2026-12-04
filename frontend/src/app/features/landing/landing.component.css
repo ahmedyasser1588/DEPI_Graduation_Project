@@ -1,0 +1,9 @@
+/* Landing Page Custom Styles - Tokens imported from src/styles/theme.css */
+:host {
+  display: block;
+}
+
+::selection {
+  background-color: var(--color-primary);
+  color: var(--color-text-on-primary);
+}

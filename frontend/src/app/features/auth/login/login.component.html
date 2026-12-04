@@ -1,0 +1,167 @@
+<div class="min-h-screen bg-slate-50/70 bg-grid-pattern flex flex-col items-center justify-center p-4 sm:p-6 font-sans select-none relative overflow-hidden">
+  <!-- Floating Ambient Auras -->
+  <div class="pointer-events-none absolute -top-20 -left-20 w-80 h-80 rounded-full bg-indigo-200/35 blur-3xl animate-float-slow"></div>
+  <div class="pointer-events-none absolute -bottom-20 -right-20 w-80 h-80 rounded-full bg-emerald-200/25 blur-3xl animate-float-delayed"></div>
+
+  <!-- Sign In Card -->
+  <div class="animate-fade-up w-full max-w-[440px] bg-white/95 backdrop-blur-xs border border-slate-200/90 rounded-2xl shadow-xl p-8 relative z-10">
+    
+    <!-- Header: Logo & Title -->
+    <div class="text-center mb-6">
+      <!-- Brand Logo -->
+      <div class="flex items-center justify-center mb-4">
+        <app-brand-logo size="xl"></app-brand-logo>
+      </div>
+
+      <h1 class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight mb-1">
+        Welcome back to your workspace
+      </h1>
+      <p class="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
+        Sign in to access your autonomous AI specialists and operational deliverables.
+      </p>
+    </div>
+
+    <!-- Social Login Options -->
+    <div class="mb-5">
+      <app-google-auth-button label="Continue with Google" (clicked)="continueWithGoogle()"></app-google-auth-button>
+    </div>
+
+    <!-- Divider -->
+    <div class="relative flex items-center justify-center my-5">
+      <div class="border-t border-slate-200/80 w-full"></div>
+      <span class="bg-white px-3 text-[10px] font-mono uppercase tracking-wider text-slate-400 absolute">
+        OR CONTINUE WITH EMAIL
+      </span>
+    </div>
+
+    <!-- Redirect Notice (e.g., when attempting to hire while logged out) -->
+    @if (redirectNotice()) {
+      <div class="mb-4 p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs flex items-start gap-2">
+        <svg class="w-4 h-4 flex-shrink-0 text-indigo-600 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span>{{ redirectNotice() }}</span>
+      </div>
+    }
+
+    <!-- Error Alert if any -->
+    @if (errorMessage()) {
+      <div class="mb-4 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+        <svg class="w-4 h-4 flex-shrink-0 text-rose-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+        </svg>
+        <span>{{ errorMessage() }}</span>
+      </div>
+    }
+
+    <!-- Email & Password Form -->
+    <form (ngSubmit)="onSubmit()" class="space-y-4" autocomplete="off">
+      <!-- Hidden dummy inputs to capture aggressive browser autofill -->
+      <input type="text" name="prevent_autofill_user" class="hidden" tabindex="-1" autocomplete="off" />
+      <input type="password" name="prevent_autofill_pwd" class="hidden" tabindex="-1" autocomplete="off" />
+
+      <!-- Work Email Address -->
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="text-xs font-bold text-slate-800">Work Email Address</label>
+          <span class="text-[9px] font-mono uppercase text-slate-400 font-semibold tracking-wider">CORPORATE DOMAIN</span>
+        </div>
+        <div class="relative">
+          <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+            </svg>
+          </div>
+          <input
+            type="text"
+            [(ngModel)]="email"
+            name="email"
+            id="work_email"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            required
+            class="w-full bg-slate-50 border border-slate-200/90 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-xs"
+          />
+        </div>
+      </div>
+
+      <!-- Password -->
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label class="text-xs font-bold text-slate-800">Password</label>
+          <a href="javascript:void(0)" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors">
+            Forgot password?
+          </a>
+        </div>
+        <div class="relative">
+          <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+          </div>
+          <input
+            [type]="showPassword() ? 'text' : 'password'"
+            [(ngModel)]="password"
+            name="password"
+            id="account_password"
+            autocomplete="new-password"
+            required
+            class="w-full bg-slate-50 border border-slate-200/90 rounded-xl pl-9 pr-9 py-2 text-xs text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white transition-all shadow-xs"
+          />
+          <button
+            type="button"
+            (click)="togglePasswordVisibility()"
+            class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 transition-colors"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              @if (showPassword()) {
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
+              } @else {
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+              }
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Remember device checkbox -->
+      <div class="flex items-center gap-2 pt-0.5">
+        <input
+          type="checkbox"
+          id="rememberMe"
+          [(ngModel)]="rememberMe"
+          name="rememberMe"
+          class="w-4 h-4 rounded text-indigo-600 border-slate-300 focus:ring-indigo-500"
+        />
+        <label for="rememberMe" class="text-xs text-slate-600 cursor-pointer">
+          Remember this device for 30 days
+        </label>
+      </div>
+
+      <!-- Submit Button -->
+      <button
+        type="submit"
+        [disabled]="isLoading()"
+        class="btn-primary w-full py-2.5 px-4 rounded-xl disabled:opacity-50 text-xs font-bold shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+      >
+        <span>{{ isLoading() ? 'Verifying Credentials...' : 'Sign In to Workspace' }}</span>
+        <span>→</span>
+      </button>
+
+      <!-- Don't have a workspace? Create one -->
+      <div class="text-center pt-2">
+        <span class="text-xs text-slate-500">
+          Don't have a workspace? 
+          <a routerLink="/auth/register" [queryParams]="queryParams()" class="text-indigo-600 font-semibold hover:text-indigo-800 hover:underline transition-colors ml-1">
+            Create one
+          </a>
+        </span>
+      </div>
+    </form>
+
+  </div>
+
+</div>
