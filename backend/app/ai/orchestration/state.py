@@ -1,11 +1,22 @@
 """
-Agent State
------------
-Defines the shared state passed between all nodes in the LangGraph workflow:
-- messages: Conversational history
-- workspace_id: Multi-tenant brand context
-- active_agent: Currently executing specialist
-- deliverables: Artifacts produced during the execution
-- requires_approval: Human-in-the-loop flag for sensitive actions
+Orchestration Shared State
+--------------------------
+TypedDict state schema shared across Alex (Supervisor Orchestrator) and
+sub-specialist delegation nodes.
 """
-# TODO: Define AgentState using typing.TypedDict or Pydantic
+
+from typing import Annotated, Any, Dict, List, Optional, Sequence, TypedDict
+from langchain_core.messages import BaseMessage
+from langgraph.graph.message import add_messages
+
+
+class OrchestratorState(TypedDict):
+    messages: Annotated[Sequence[BaseMessage], add_messages]
+    workspace_id: Optional[str]
+    brand_context: str
+    memories_context: str
+    active_hired_roles: List[str]
+    deliverable: Optional[Dict[str, Any]]
+    pending_approval: Optional[Dict[str, Any]]
+    marketplace_upsell: Optional[Dict[str, Any]]
+    delegated_agents: List[str]

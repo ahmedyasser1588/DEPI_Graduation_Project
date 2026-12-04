@@ -772,9 +772,9 @@ def test_real_time_sse_token_streaming():
     mock_hired = MagicMock()
     mock_hired.id = hired_id
     mock_hired.catalog_id = cat_id
-    mock_hired.name = "Alex"
-    mock_hired.title = "AI Cofounder"
-    mock_hired.category = AgentCategory.COFOUNDER_ORCHESTRATOR
+    mock_hired.name = "Nora"
+    mock_hired.title = "Marketing Specialist"
+    mock_hired.category = AgentCategory.MARKETING_SPECIALIST
     mock_hired.status = AgentStatus.ACTIVE
     mock_hired.custom_instructions = None
 
@@ -829,7 +829,7 @@ def test_real_time_sse_token_streaming():
             "app.controllers.chat_controller.query_workspace_knowledge",
             return_value="[Source 1 (Global Agent Playbook): CoFounder.md]\nThink ROI.",
         ), patch(
-            "app.ai.llm_factory.get_llm",
+            "app.ai.orchestration.graph.get_llm",
             return_value=_MockLLM(),
         ):
             async for raw in ChatController.stream_message(
@@ -846,6 +846,93 @@ def test_real_time_sse_token_streaming():
     assert 'event: token\ndata: {"text": "!"}' in joined
     assert "event: done" in joined
     assert captured_turns == ["Hello Founder!"]
+
+
+def test_alex_supervisor_orchestrator_delegation_and_upsell():
+    import json
+    from langchain_core.messages import ToolMessage
+    from app.ai.orchestration.routing import active_hired_roles_ctx, evaluate_specialist_availability
+    from app.ai.orchestration.supervisor import (
+        active_orchestrator_ctx,
+        delegate_to_specialist,
+        extract_tool_artifacts,
+    )
+
+    # 1. Shared specialist guard works uniformly across Arabic/English aliases & all 6 agents
+    t_roles = active_hired_roles_ctx.set({"cofounder_orchestrator", "sales_specialist"})
+    try:
+        upsell_res = evaluate_specialist_availability("تسويق")
+        assert upsell_res["is_hired"] is False
+        assert upsell_res["action"] == "marketplace_upsell"
+        assert upsell_res["marketplace_card"]["agent_name"] == "Nora"
+
+        hired_res = evaluate_specialist_availability("كريم")
+        assert hired_res["is_hired"] is True
+        assert hired_res["can_delegate"] is True
+        assert hired_res["specialist"]["name"] == "Karim"
+
+        # 2. Delegating to unhired Nora returns Upsell card without executing specialist
+        async def _try_unhired():
+            return await delegate_to_specialist.ainvoke(
+                {"specialist_role": "marketing", "task_description": "Write launch ads"}
+            )
+
+        unhired_out = asyncio.run(_try_unhired())
+        assert unhired_out["action"] == "marketplace_upsell"
+        assert unhired_out["marketplace_card"]["agent_name"] == "Nora"
+
+        # 3. Delegating to hired Karim propagates deliverables & pending approvals cleanly
+        fake_sales = MagicMock()
+        fake_sales.reply = "Prepared outreach plan and draft email."
+        fake_sales.deliverable = MagicMock()
+        fake_sales.deliverable.model_dump.return_value = {
+            "title": "B2B Sales Playbook",
+            "deliverable_type": "sales_playbook",
+            "content": "# Playbook",
+        }
+        fake_sales.pending_approval = MagicMock()
+        fake_sales.pending_approval.model_dump.return_value = {
+            "action_type": "email_outreach",
+            "destination_platform": "Gmail",
+            "payload": {"recipient_email": "lead@daz.com"},
+        }
+        fake_sales.sentiment_analysis = None
+
+        ctx_token = active_orchestrator_ctx.set(
+            {"workspace_id": "ws_123", "brand_summary": "Brand: DAZ", "memories_summary": ""}
+        )
+        try:
+            async def _try_hired_sales():
+                with patch(
+                    "app.ai.agents.sales.agent.run_sales_agent",
+                    AsyncMock(return_value=fake_sales),
+                ):
+                    return await delegate_to_specialist.ainvoke(
+                        {"specialist_role": "sales", "task_description": "Draft outreach to lead@daz.com"}
+                    )
+
+            delegated = asyncio.run(_try_hired_sales())
+        finally:
+            active_orchestrator_ctx.reset(ctx_token)
+
+        assert delegated["status"] == "delegated_success"
+        assert delegated["specialist_name"] == "Karim"
+        assert delegated["deliverable"]["title"] == "B2B Sales Playbook"
+        assert delegated["pending_approval"]["destination_platform"] == "Gmail"
+
+        # 4. ToolMessage artifact extractor pulls deliverable, approval, and upsell cleanly
+        artifacts = extract_tool_artifacts(
+            [
+                ToolMessage(content=json.dumps(delegated), tool_call_id="tc_1"),
+                ToolMessage(content=json.dumps(unhired_out), tool_call_id="tc_2"),
+            ]
+        )
+        assert artifacts["delegated_agents"] == ["Karim"]
+        assert artifacts["deliverable"]["title"] == "B2B Sales Playbook"
+        assert artifacts["pending_approval"]["destination_platform"] == "Gmail"
+        assert artifacts["marketplace_upsell"]["agent_name"] == "Nora"
+    finally:
+        active_hired_roles_ctx.reset(t_roles)
 
 
 

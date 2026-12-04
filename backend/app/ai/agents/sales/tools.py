@@ -11,11 +11,13 @@ Dedicated sales tools for Karim (Deal Closer):
 
 import re
 import logging
-from contextvars import ContextVar
-from typing import Optional, Dict, Any, List, Set
+from typing import Optional, Dict, Any, List
 from langchain_core.tools import tool
 
-active_hired_roles_ctx: ContextVar[Optional[Set[str]]] = ContextVar("active_hired_roles_ctx", default=None)
+from app.ai.orchestration.routing import (
+    active_hired_roles_ctx,
+    check_specialist_availability,
+)
 
 # Schemas import (Clean architecture: input schemas defined in schemas.py)
 from app.ai.agents.sales.schemas import (
@@ -321,141 +323,8 @@ def search_sales_knowledge_base(
         }
 
 
-# ==============================================================================
-# Tool 7: Check Specialist Availability in Workspace (Marketplace Upsell Guard)
-# ==============================================================================
-
-@tool
-def check_specialist_availability(
-    requested_specialist_role: str,
-) -> Dict[str, Any]:
-    """
-    Checks if another specialist from the official 6 Mowuzzuf.ai team members:
-    - Nora: Marketing Specialist ($5/mo)
-    - Tarek: Market & Customer Researcher ($5/mo)
-    - Salma: Financial Analyst ($5/mo)
-    - Youssef: Pitch Advisor ($5/mo)
-    - Alex: AI Cofounder & Orchestrator (Core Platform)
-    is already hired in the current company workspace before attempting a cross-agent handoff.
-    If unhired, returns a commercial upsell pitch for the founder.
-    """
-    role_lower = requested_specialist_role.strip().lower()
-    
-    # The official 6 team members from seed_catalog.py
-    OFFICIAL_MARKETPLACE_AGENTS = {
-        "marketing": {
-            "name": "Nora",
-            "role": "Marketing Specialist",
-            "rate": "$5/month",
-            "avatar_seed": "NoraMarketing",
-            "capabilities": ["GTM Strategy", "Content Calendars", "Social Media Campaigns", "Lead Magnet Copy"]
-        },
-        "research": {
-            "name": "Tarek",
-            "role": "Market & Customer Researcher",
-            "rate": "$5/month",
-            "avatar_seed": "TarekResearch",
-            "capabilities": ["Market Sizing (TAM/SAM/SOM)", "Competitor Benchmarking", "Granular ICPs & Personas", "Customer Interviews"]
-        },
-        "finance": {
-            "name": "Salma",
-            "role": "Financial Analyst",
-            "rate": "$5/month",
-            "avatar_seed": "SalmaFinance",
-            "capabilities": ["Unit Economics (CAC/LTV)", "Cash Flow & Runway Modeling", "Pricing Sensitivity Analysis", "Burn Rate Projections"]
-        },
-        "pitch": {
-            "name": "Youssef",
-            "role": "Pitch Advisor",
-            "rate": "$5/month",
-            "avatar_seed": "YoussefPitch",
-            "capabilities": ["Pitch Deck Generation", "Deck Audits", "Investor Q&A Simulation", "Storyline & Narrative"]
-        },
-        "orchestrator": {
-            "name": "Alex",
-            "role": "AI Cofounder & Orchestrator",
-            "rate": "Core Platform ($0/month)",
-            "avatar_seed": "AlexCofounder",
-            "capabilities": ["Company-wide Coordination", "Cross-functional Memory", "Strategic Alignment", "Task Delegation"]
-        }
-    }
-
-    # Match role
-    matched_key = None
-    for k in OFFICIAL_MARKETPLACE_AGENTS:
-        if k in role_lower:
-            matched_key = k
-            break
-    
-    # Aliases
-    if not matched_key:
-        if any(term in role_lower for term in ["تسويق", "إعلان", "حملة", "marketing", "content"]):
-            matched_key = "marketing"
-        elif any(term in role_lower for term in ["سوق", "بحث", "منافسين", "research", "competitor"]):
-            matched_key = "research"
-        elif any(term in role_lower for term in ["مالي", "أرقام", "محاسب", "ارباح", "تكاليف", "finance", "financial"]):
-            matched_key = "finance"
-        elif any(term in role_lower for term in ["عرض", "مستثمر", "pitch", "deck", "investor"]):
-            matched_key = "pitch"
-        elif any(term in role_lower for term in ["مدير", "شريك", "alex", "cofounder", "orchestrator"]):
-            matched_key = "orchestrator"
-
-    if not matched_key:
-        return {
-            "is_hired": False,
-            "can_delegate": False,
-            "message": f"No autonomous specialist found for '{requested_specialist_role}' in the Marketplace."
-        }
-
-    spec = OFFICIAL_MARKETPLACE_AGENTS[matched_key]
-    
-    # Alex is Core Platform (always accessible)
-    if matched_key == "orchestrator":
-        return {
-            "is_hired": True,
-            "can_delegate": True,
-            "specialist": spec,
-            "action": "delegate_to_orchestrator",
-            "message": "Alex is available to coordinate across the team."
-        }
-
-    # Check live workspace hired roles if running inside ChatController context
-    active_roles = active_hired_roles_ctx.get()
-    role_map = {
-        "marketing": "marketing_specialist",
-        "research": "market_customer_researcher",
-        "finance": "financial_analyst",
-        "pitch": "pitch_advisor",
-    }
-    if active_roles is not None and role_map.get(matched_key) in active_roles:
-        return {
-            "is_hired": True,
-            "can_delegate": True,
-            "specialist": spec,
-            "action": "handoff_allowed",
-            "message": (
-                f"{spec['name']} ({spec['role']}) is currently active in this workspace. "
-                "You can collaborate or recommend handing off this task to their chat thread."
-            ),
-        }
-
-    # Gated by subscription for unhired specialists (Nora, Tarek, Salma, Youssef)
-    return {
-        "is_hired": False,
-        "can_delegate": False,
-        "specialist": spec,
-        "action": "marketplace_upsell",
-        "upsell_pitch": (
-            f"زميلي {spec['name']} ({spec['role']}) هو المسؤول عن النقطة دي في فريقنا. "
-            f"تقدر تعينه في شركتك من الـ Marketplace بـ {spec['rate']} عشان يجهزلك المطلوب بأعلى جودة فوراً."
-        ),
-        "marketplace_card": {
-            "agent_name": spec["name"],
-            "role": spec["role"],
-            "price": spec["rate"],
-            "cta": f"Hire {spec['name']} from Marketplace"
-        }
-    }
+# check_specialist_availability is imported from app.ai.orchestration.routing
+# and re-exported below to keep a single source of truth for all 6 AI specialists.
 
 
 # Central export of Karim's active tools

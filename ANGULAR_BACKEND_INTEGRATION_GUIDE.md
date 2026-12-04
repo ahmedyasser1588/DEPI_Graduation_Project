@@ -729,6 +729,28 @@ flowchart LR
      - *في الشاشة:* ثبت الرسالة بالـ ID الرسمي من الداتابيز، واظهر أزرار الاقتراحات السريعة `follow_up_suggestions` تحت صندوق الكتابة، وشارة `sentiment_analysis` (إن وجدت).
   7. **`event: error`** -> `{"status_code": 500, "detail": "..."}` -> أوقف البث واعرض التنبيه.
 
+### 6.7 كارد ترشيح توظيف موظف جديد (`Marketplace Upsell Card`) داخل الشات
+- **متى يظهر؟** عندما يسأل المستخدم أي موظف (سواء **Alex** المنسق أو **Karim/Nora/Tarek/Salma**) عن مهمة خارج تخصصه أو تتطلب موظفاً غير معيّن في هذا الـ Workspace. عندها يرجع الباك إند الحقل `marketplace_upsell` في:
+  - `event: upsell` أثناء البث المباشر (`/stream`)
+  - `done.marketplace_upsell` في نهاية الرد أو في `/send`
+  - `message.metadata.marketplace_upsell` عند إعادة فتح المحادثة لاحقاً (`/messages`).
+- **شكل البيانات القادمة من الباك إند:**
+```json
+{
+  "agent_name": "Nora",
+  "role": "Marketing Specialist",
+  "category": "marketing_specialist",
+  "price": "$5/month",
+  "cta": "Hire Nora from Marketplace"
+}
+```
+- **شكله وتفاعله في Angular (`chat-studio.component`):**
+  - ارسم كارد مميز أسفل رسالة الوكيل (مثلاً بإطار بنفسجي/أزرق خفيف وشارة `$5/month`).
+  - يعرض: صورة واسم الموظف (`Nora`) + التخصص (`Marketing Specialist`) + السعر (`$5/month`) + زر رئيسي بنص **`{{ upsell.cta }}`**.
+  - **ماذا يحدث عند ضغط الزر؟**
+    1. لو الموظف أصبح معيّناً بالفعل في `agentService.myWorkforce()` (حسب `category` أو `name`): اعرض زر **`Open Chat with Nora`** بدلاً من التوظيف.
+    2. لو غير معيّن: ابحث عن الـ `catalog_id` الخاص به من `agentService.catalog()` (عبر `category` أو `name`)، ونادِ `POST /api/v1/agents/hire?workspace_id={activeWorkspaceId}` مباشرة (أو افتح Modal تأكيد التوظيف)، ثم اعرض Toast نجاح وحوّل زر الكارد إلى **`Hired! Start Chat with Nora`**.
+
 ---
 
 ## 7. مركز الموافقات البشرية (`Approval Center — HITL`) — قسم جديد مطلوب إضافته!
@@ -1163,6 +1185,17 @@ flowchart LR
   }
   ```
   - **مهم في الـ UI (`/admin/settings`):** عند الضغط على زر **Rotate Master API Key** اعرض `master_api_key` الكامل داخل Dialog مع زر **Copy Key** وتنبيه بأنه يظهر **مرة واحدة فقط**!
+
+### 10.11 صفحات الموقع العامة (`Landing`, `How It Works`, `Pricing`, `Marketplace`) — ما هي الـ APIs الخاصة بها؟
+هذه الصفحات لا تتطلب تسجيل دخول (Public Routes):
+- **صفحات `Landing (/ , /landing)` و `How It Works (/how-it-works)` و `Pricing (/pricing)`:**
+  - المحتوى التسويقي والـ Copy فيها ثابت (Static)، **لكن يجب أن تستدعي 3 APIs عامة فقط:**
+    1. **`GET /api/v1/admin/controls/public`**: لعرض بانر الإعلانات العلوي (`announcement_enabled`) أو إظهار شاشة الصيانة (`maintenance_mode`) عند تفعيلها من الأدمن.
+    2. **`POST /api/v1/admin/telemetry/visit`**: لتسجيل زيارات هذه الصفحات في لوحة الأدمن (`route: "/"`, `"/pricing"`, `"/how-it-works"`).
+    3. **`GET /api/v1/agents/catalog`** *(موصى به في قسم فريق العمل بصفحة Landing وفي `/marketplace`)*: بدلاً من ترك المصفوفة ثابتة (`hardcoded`) في `LandingComponent`، اجلب الكتالوج من السيرفر لكي تظهر التعديلات وأي حالة إيقاف `is_enabled: false` بشكل حي ومباشر.
+- **صفحة `Marketplace (/marketplace)`:**
+  - قبل تسجيل الدخول: تستدعي `GET /api/v1/agents/catalog` + `controls/public` + `telemetry/visit`. عند ضغط **Hire** توجه المستخدم لـ `/auth/login?intent=hire&agent=...`.
+  - بعد تسجيل الدخول: تستدعي `POST /api/v1/agents/hire?workspace_id=...` لتوظيف الموظف فوراً داخل الـ Workspace النشط.
 
 ---
 

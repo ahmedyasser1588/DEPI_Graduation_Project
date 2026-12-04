@@ -16,6 +16,7 @@ from beanie import PydanticObjectId
 from fastapi import HTTPException, status
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
+from app.ai.orchestration.routing import active_hired_roles_ctx
 from app.ai.tools.rag_tool import active_agent_catalog_id_ctx, query_workspace_knowledge
 
 from app.core.security import parse_object_id, verify_workspace_access
@@ -160,7 +161,7 @@ async def _build_specialist_runtime_inputs(
     user_id: Optional[str] = None,
     conversation_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Shared context, Langfuse callback, and RAG prompt builder for sync & streamed agent runs."""
+    """Shared context, Langfuse callback, active hired roles, and history builder."""
     from app.services.observability import ObservabilityService
 
     callbacks = ObservabilityService.get_langfuse_callbacks(
@@ -171,6 +172,18 @@ async def _build_specialist_runtime_inputs(
         tags=[hired_agent.category.value, hired_agent.name.lower()],
     )
     brand_summary, memories_summary = await _load_brand_summary(ws)
+
+    hired_role_values = {hired_agent.category.value}
+    try:
+        active_hired = await HiredAgent.find(
+            HiredAgent.workspace_id == ws.id,
+            HiredAgent.status == AgentStatus.ACTIVE,
+            HiredAgent.is_deleted == False,
+        ).to_list()
+        if active_hired:
+            hired_role_values = {a.category.value for a in active_hired}
+    except Exception as exc:
+        logger.debug("Skipping HiredAgent role scan (mock/uninitialized DB): %s", exc)
 
     lc_history: List[BaseMessage] = []
     for msg in history_messages[-12:]:
@@ -183,21 +196,20 @@ async def _build_specialist_runtime_inputs(
         "callbacks": callbacks,
         "brand_summary": brand_summary,
         "memories_summary": memories_summary,
+        "hired_role_values": hired_role_values,
         "lc_history": lc_history,
     }
 
 
-async def _prepare_general_agent_llm_call(
+async def _prepare_specialist_messages(
     ws: Workspace,
     hired_agent: HiredAgent,
     user_text: str,
     brand_summary: str,
     memories_summary: str,
     lc_history: List[BaseMessage],
-) -> tuple[Any, List[BaseMessage]]:
-    """Builds grounded RAG + Brand Memory messages and LLM for Alex, Nora, Tarek, and Salma."""
-    from app.ai.llm_factory import get_llm
-
+) -> List[BaseMessage]:
+    """Builds grounded RAG + Brand Memory + Upsell-guard messages for Nora, Tarek, and Salma."""
     catalog_entry = await AgentCatalog.get(hired_agent.catalog_id)
     base_persona = (
         catalog_entry.system_prompt_template
@@ -217,15 +229,33 @@ async def _prepare_general_agent_llm_call(
         f"Brand Memory:\n{memories_summary or 'None yet.'}\n\n"
         f"Custom Founder Instructions:\n{hired_agent.custom_instructions or 'None'}\n\n"
         f"Knowledge Base Context:\n{rag_context}\n\n"
-        "Respond directly in the same language as the user (Arabic or English), "
-        "be structured, practical, and grounded in the company context."
+        "IMPORTANT TEAM POLICY: If the founder asks you to perform deep execution outside your specialty "
+        "(e.g., B2B sales outreach, financial modeling, market research, marketing campaign, or pitch deck), "
+        "call `check_specialist_availability` first so we can check if that teammate is hired or surface a Marketplace Upsell card. "
+        "Respond directly in the same language as the user (Arabic or English)."
     )
 
-    llm = get_llm(temperature=ws.settings.temperature if ws.settings else 0.5, with_fallback=True)
     messages: List[BaseMessage] = [SystemMessage(content=system_prompt)]
     messages.extend(lc_history)
     messages.append(HumanMessage(content=user_text))
-    return llm, messages
+    return messages
+
+
+def _enrich_sales_history(
+    lc_history: List[BaseMessage],
+    brand_summary: str,
+    memories_summary: str,
+) -> List[BaseMessage]:
+    enriched = list(lc_history)
+    if brand_summary or memories_summary:
+        enriched.insert(
+            0,
+            SystemMessage(
+                content=f"Company Profile:\n{brand_summary}\n"
+                + (f"\nBrand Memory:\n{memories_summary}" if memories_summary else "")
+            ),
+        )
+    return enriched
 
 
 async def _run_specialist_agent(
@@ -237,59 +267,55 @@ async def _run_specialist_agent(
     conversation_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Dispatches synchronous execution to the appropriate specialized AI agent engine,
-    scoping all RAG lookups to both the user's workspace and the agent's Admin Global RAG.
+    Dispatches synchronous execution to Alex (Supervisor), Karim (Sales), Youssef (Pitch),
+    or Nora/Tarek/Salma (RAG + Upsell tool specialists).
     """
-    cat_token = active_agent_catalog_id_ctx.set(str(hired_agent.catalog_id))
-    try:
-        runtime = await _build_specialist_runtime_inputs(
-            ws=ws,
-            hired_agent=hired_agent,
-            user_text=user_text,
-            history_messages=history_messages,
-            user_id=user_id,
-            conversation_id=conversation_id,
-        )
-        callbacks = runtime["callbacks"]
-        brand_summary = runtime["brand_summary"]
-        memories_summary = runtime["memories_summary"]
-        lc_history = runtime["lc_history"]
+    runtime = await _build_specialist_runtime_inputs(
+        ws=ws,
+        hired_agent=hired_agent,
+        user_text=user_text,
+        history_messages=history_messages,
+        user_id=user_id,
+        conversation_id=conversation_id,
+    )
+    callbacks = runtime["callbacks"]
+    brand_summary = runtime["brand_summary"]
+    memories_summary = runtime["memories_summary"]
+    hired_role_values = runtime["hired_role_values"]
+    lc_history = runtime["lc_history"]
 
-        # 1. Karim — Sales Specialist & Deal Closer
+    cat_token = active_agent_catalog_id_ctx.set(str(hired_agent.catalog_id))
+    role_token = active_hired_roles_ctx.set(hired_role_values)
+    try:
+        # 1. Alex — AI Cofounder & Multi-Agent Supervisor Orchestrator
+        if hired_agent.category == AgentCategory.COFOUNDER_ORCHESTRATOR:
+            from app.ai.orchestration import run_alex_orchestrator
+
+            return await run_alex_orchestrator(
+                user_text=user_text,
+                workspace_id=str(ws.id),
+                brand_summary=brand_summary,
+                memories_summary=memories_summary,
+                active_hired_roles=sorted(hired_role_values),
+                catalog_id=str(hired_agent.catalog_id),
+                custom_instructions=hired_agent.custom_instructions,
+                history=lc_history,
+                callbacks=callbacks,
+            )
+
+        # 2. Karim — Sales Specialist & Deal Closer
         if hired_agent.category == AgentCategory.SALES_SPECIALIST:
             from app.ai.agents.sales.agent import run_sales_agent
-            from app.ai.agents.sales.tools import active_hired_roles_ctx
 
-            active_hired = await HiredAgent.find(
-                HiredAgent.workspace_id == ws.id,
-                HiredAgent.status == AgentStatus.ACTIVE,
-                HiredAgent.is_deleted == False,
-            ).to_list()
-            hired_role_values = {a.category.value for a in active_hired}
-
-            enriched_history = list(lc_history)
-            if brand_summary or memories_summary:
-                enriched_history.insert(
-                    0,
-                    SystemMessage(
-                        content=f"Company Profile:\n{brand_summary}\n"
-                        + (f"\nBrand Memory:\n{memories_summary}" if memories_summary else "")
-                    ),
-                )
-
-            role_token = active_hired_roles_ctx.set(hired_role_values)
-            try:
-                sales_res = await run_sales_agent(
-                    user_message=user_text,
-                    workspace_id=str(ws.id),
-                    conversation_history=enriched_history,
-                    callbacks=callbacks,
-                )
-            finally:
-                active_hired_roles_ctx.reset(role_token)
+            sales_res = await run_sales_agent(
+                user_message=user_text,
+                workspace_id=str(ws.id),
+                conversation_history=_enrich_sales_history(lc_history, brand_summary, memories_summary),
+                callbacks=callbacks,
+            )
             return _sales_response_to_dict(sales_res)
 
-        # 2. Youssef — Pitch Advisor
+        # 3. Youssef — Pitch Advisor
         if hired_agent.category == AgentCategory.PITCH_ADVISOR:
             from app.ai.agents.pitch.agent import run_pitch_agent
 
@@ -302,8 +328,10 @@ async def _run_specialist_agent(
             )
             return _pitch_draft_to_dict(draft)
 
-        # 3. Alex (Cofounder) & Other Specialists (Nora, Tarek, Salma)
-        llm, messages = await _prepare_general_agent_llm_call(
+        # 4. Nora (Marketing), Tarek (Research), Salma (Finance) — RAG + Upsell Guard Graph
+        from app.ai.orchestration import run_specialist_with_tools
+
+        messages = await _prepare_specialist_messages(
             ws=ws,
             hired_agent=hired_agent,
             user_text=user_text,
@@ -311,21 +339,13 @@ async def _run_specialist_agent(
             memories_summary=memories_summary,
             lc_history=lc_history,
         )
-        response = (
-            await llm.ainvoke(messages, config={"callbacks": callbacks})
-            if callbacks
-            else await llm.ainvoke(messages)
+        return await run_specialist_with_tools(
+            messages=messages,
+            workspace_id=str(ws.id),
+            callbacks=callbacks,
         )
-        reply_text = str(response.content) if hasattr(response, "content") else str(response)
-        return {
-            "reply": reply_text,
-            "deliverable": None,
-            "pending_approval": None,
-            "sentiment_analysis": None,
-            "marketplace_upsell": None,
-            "follow_up_suggestions": [],
-        }
     finally:
+        active_hired_roles_ctx.reset(role_token)
         active_agent_catalog_id_ctx.reset(cat_token)
 
 
@@ -338,64 +358,62 @@ async def _stream_specialist_agent(
     conversation_id: Optional[str] = None,
 ) -> AsyncGenerator[Tuple[str, Any], None]:
     """
-    Real-time token & execution-stage streaming across all 6 specialists, scoping RAG
-    queries to both the user's workspace and Admin Global Agent Playbooks.
+    Real-time token & execution-stage streaming across all 6 specialists, including
+    Alex Supervisor delegation, Workspace + Global RAG, and Marketplace upsells.
     """
+    yield ("status", {"stage": "context", "message": "Loading workspace memory & global playbooks..."})
+    runtime = await _build_specialist_runtime_inputs(
+        ws=ws,
+        hired_agent=hired_agent,
+        user_text=user_text,
+        history_messages=history_messages,
+        user_id=user_id,
+        conversation_id=conversation_id,
+    )
+    callbacks = runtime["callbacks"]
+    brand_summary = runtime["brand_summary"]
+    memories_summary = runtime["memories_summary"]
+    hired_role_values = runtime["hired_role_values"]
+    lc_history = runtime["lc_history"]
+
     cat_token = active_agent_catalog_id_ctx.set(str(hired_agent.catalog_id))
+    role_token = active_hired_roles_ctx.set(hired_role_values)
     try:
-        yield ("status", {"stage": "context", "message": "Loading workspace memory & global playbooks..."})
-        runtime = await _build_specialist_runtime_inputs(
-            ws=ws,
-            hired_agent=hired_agent,
-            user_text=user_text,
-            history_messages=history_messages,
-            user_id=user_id,
-            conversation_id=conversation_id,
-        )
-        callbacks = runtime["callbacks"]
-        brand_summary = runtime["brand_summary"]
-        memories_summary = runtime["memories_summary"]
-        lc_history = runtime["lc_history"]
+        # 1. Alex — AI Cofounder Supervisor LangGraph Streaming
+        if hired_agent.category == AgentCategory.COFOUNDER_ORCHESTRATOR:
+            from app.ai.orchestration import stream_alex_orchestrator
 
-        # 1. Karim — Live LangGraph astream_events(v2) streaming
-        if hired_agent.category == AgentCategory.SALES_SPECIALIST:
-            from app.ai.agents.sales.agent import stream_sales_agent
-            from app.ai.agents.sales.tools import active_hired_roles_ctx
-
-            active_hired = await HiredAgent.find(
-                HiredAgent.workspace_id == ws.id,
-                HiredAgent.status == AgentStatus.ACTIVE,
-                HiredAgent.is_deleted == False,
-            ).to_list()
-            hired_role_values = {a.category.value for a in active_hired}
-
-            enriched_history = list(lc_history)
-            if brand_summary or memories_summary:
-                enriched_history.insert(
-                    0,
-                    SystemMessage(
-                        content=f"Company Profile:\n{brand_summary}\n"
-                        + (f"\nBrand Memory:\n{memories_summary}" if memories_summary else "")
-                    ),
-                )
-
-            role_token = active_hired_roles_ctx.set(hired_role_values)
-            try:
-                async for ev in stream_sales_agent(
-                    user_message=user_text,
-                    workspace_id=str(ws.id),
-                    conversation_history=enriched_history,
-                    callbacks=callbacks,
-                ):
-                    if ev["event"] == "result":
-                        yield ("result", _sales_response_to_dict(ev["data"]))
-                    else:
-                        yield (ev["event"], ev["data"])
-            finally:
-                active_hired_roles_ctx.reset(role_token)
+            async for ev in stream_alex_orchestrator(
+                user_text=user_text,
+                workspace_id=str(ws.id),
+                brand_summary=brand_summary,
+                memories_summary=memories_summary,
+                active_hired_roles=sorted(hired_role_values),
+                catalog_id=str(hired_agent.catalog_id),
+                custom_instructions=hired_agent.custom_instructions,
+                history=lc_history,
+                callbacks=callbacks,
+            ):
+                yield (ev["event"], ev["data"])
             return
 
-        # 2. Youssef — Stage-guided streaming
+        # 2. Karim — Sales Specialist LangGraph Streaming
+        if hired_agent.category == AgentCategory.SALES_SPECIALIST:
+            from app.ai.agents.sales.agent import stream_sales_agent
+
+            async for ev in stream_sales_agent(
+                user_message=user_text,
+                workspace_id=str(ws.id),
+                conversation_history=_enrich_sales_history(lc_history, brand_summary, memories_summary),
+                callbacks=callbacks,
+            ):
+                if ev["event"] == "result":
+                    yield ("result", _sales_response_to_dict(ev["data"]))
+                else:
+                    yield (ev["event"], ev["data"])
+            return
+
+        # 3. Youssef — Stage-guided Pitch Streaming
         if hired_agent.category == AgentCategory.PITCH_ADVISOR:
             from app.ai.agents.pitch.agent import run_pitch_agent
 
@@ -416,9 +434,11 @@ async def _stream_specialist_agent(
             yield ("result", result_dict)
             return
 
-        # 3. Alex, Nora, Tarek, Salma — Real native LLM token streaming (`llm.astream`)
+        # 4. Nora, Tarek, Salma — Real token streaming + RAG/Upsell tools
+        from app.ai.orchestration import stream_specialist_with_tools
+
         yield ("status", {"stage": "rag", "message": f"{hired_agent.name} is consulting knowledge vault..."})
-        llm, messages = await _prepare_general_agent_llm_call(
+        messages = await _prepare_specialist_messages(
             ws=ws,
             hired_agent=hired_agent,
             user_text=user_text,
@@ -426,29 +446,15 @@ async def _stream_specialist_agent(
             memories_summary=memories_summary,
             lc_history=lc_history,
         )
-
-        yield ("status", {"stage": "generating", "message": f"{hired_agent.name} is writing..."})
-        streamed_parts: List[str] = []
-        run_cfg = {"callbacks": callbacks} if callbacks else None
-        stream_iter = llm.astream(messages, config=run_cfg) if run_cfg else llm.astream(messages)
-        async for chunk in stream_iter:
-            text_piece = chunk.content if hasattr(chunk, "content") else str(chunk)
-            if isinstance(text_piece, str) and text_piece:
-                streamed_parts.append(text_piece)
-                yield ("token", {"text": text_piece})
-
-        yield (
-            "result",
-            {
-                "reply": "".join(streamed_parts),
-                "deliverable": None,
-                "pending_approval": None,
-                "sentiment_analysis": None,
-                "marketplace_upsell": None,
-                "follow_up_suggestions": [],
-            },
-        )
+        async for ev in stream_specialist_with_tools(
+            messages=messages,
+            workspace_id=str(ws.id),
+            agent_name=hired_agent.name,
+            callbacks=callbacks,
+        ):
+            yield (ev["event"], ev["data"])
     finally:
+        active_hired_roles_ctx.reset(role_token)
         active_agent_catalog_id_ctx.reset(cat_token)
 
 
