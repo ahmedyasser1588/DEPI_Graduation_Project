@@ -1,13 +1,34 @@
 # دليل رفع مشروع Mowuzzuf.ai على Azure VM (بالطريقة السهلة بـ Docker + HTTPS مجاني)
 
-> **الفكرة البسيطة (الطريقة السهلة):**
-> بدل ما تتعب في إعداد Python و MongoDB و Nginx و Certbot يدوياً على السيرفر، جهزنا لك ملفين في المشروع:
-> - `docker-compose.prod.yml` (يشغّل FastAPI + MongoDB + Caddy بـ `--workers 1` بدون كونتينر الفرونت اللي مرفوع أصلاً على Vercel، وبدون كونتينر Chroma المنفصل عشان يوفر ~400 MB RAM).
-> - `Caddyfile` (يطلعلك شهادة **HTTPS مجانية أوتوماتيك** حتى بدون شراء دومين، وبيدعم الـ AI SSE Streaming من غير تأخير!).
+> **أسرع طريقتين بدون أي تعقيد (اختر واحدة منهم):**
+> - **الطريقة الأسهل على الإطلاق (في Azure Cloud Shell):** شغّل السكريبت الذكي `scripts/deploy_azure.sh` — هو لوحده بيكتشف المنطقة المفتوحة ومقاس السيرفر المتاح على اشتراك **Student**، ويعمل الـ VM + الشبكة + البورتات `22/80/443` + 2GB Swap + Docker + Auto-shutdown في أمر واحد!
+> - **طريقة التيمبليت الجاهز (Deploy a custom template في Azure Portal):** ارفع ملف `azuredeploy.json` مباشرة داخل **Deploy a custom template** في Azure، واضغط Create — فينشئ لك كل حاجة أوتوماتيك (بما فيها Docker و 2GB Swap و Static IP و DNS مجاني و Auto-shutdown).
+>
+> *(وبعد ما السيرفر يقوم، تشغّل عليه `docker-compose.prod.yml` + `Caddyfile` بأمر واحد).*
 
 ---
 
-## الخطوة 1: إنشاء السيرفر (Azure Virtual Machine) من بوابة Azure
+## الخطوة 1 (الطريقة السريعة): إنشاء السيرفر أوتوماتيك بتيمبليت أو سكريبت واحد
+
+### الخيار أ — سكريبت ذكي لحسابات Azure for Students (موصى به جداً لو بيقولك مفيش سيرفر متاح!):
+1. افتح **Azure Cloud Shell (`>_`)** من الشريط العلوي في https://portal.azure.com (اختر **Bash**).
+2. ارفع ملف `scripts/deploy_azure.sh` (من زر Upload في Cloud Shell) أو انسخ محتواه، وشغّله:
+```bash
+chmod +x deploy_azure.sh
+./deploy_azure.sh
+```
+السكريبت بيجرب تلقائياً كل المناطق المسموحة في اشتراكك لحد ما يلاقي مقاس `4GB/8GB RAM` متاح، وينشئ السيرفر كامل جاهز بالـ Docker والـ Swap والبورتات!
+
+### الخيار ب — باستخدام Custom Template (`azuredeploy.json`):
+1. في مربع البحث فوق في https://portal.azure.com اكتب: **`Deploy a custom template`**.
+2. اضغط **`Build your own template in the editor`** -> **`Load file`** واختر ملف `azuredeploy.json` من جذر المشروع -> اضغط **Save**.
+3. اختر الـ **Resource group** وواحدة من المناطق المسموحة في حسابك (لو طلع لك إن الحجم غير متاح، غيّر `vmSize` من القائمة مثلاً من `Standard_B2ats_v2` إلى `Standard_B2s` أو `Standard_D2s_v3`).
+4. اكتب **Admin Password** (12 حرف فأكثر مع رمز ورقم وحرف كبير) -> اضغط **Review + create** -> **Create**.
+5. بعد دقيقتين افتح تبويب **Outputs** في صفحة الـ Deployment عشان تاخد `publicIpAddress` و `backendHttpsDomain` جاهزين! *(ولو استخدمت `azuredeploy.json` أو `deploy_azure.sh`، تقدر تدخل على الخطوة 3 فوراً لأن Docker و Swap 2GB بيتسطبوا لوحدهم!).*
+
+---
+
+## الخطوة 1 (الطريقة اليدوية لو حابب تعملها خطوة خطوة)
 
 ادخل على https://portal.azure.com وابحث عن **Virtual machines** -> اضغط **Create** -> **Azure virtual machine**، واضبط الخانات دي:
 
