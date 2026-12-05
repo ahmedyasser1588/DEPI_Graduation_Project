@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { RouterModule } from '@angular/router';
 import { AgentService } from '../../core/services/agent.service';
 import { AuthService } from '../../core/services/auth.service';
@@ -37,13 +37,27 @@ export class BillingComponent {
   readonly calculatedBurn = this.billingService.calculatedBurn;
   readonly workforce = this.agentService.myWorkforce;
 
+  constructor() {
+    effect(() => {
+      const wsId =
+        this.workspaceService.activeWorkspace()?.id ||
+        this.authService.currentUser()?.current_active_workspace_id;
+      if (wsId && this.authService.isAuthenticated()) {
+        this.billingService.getBilling(wsId).subscribe({ error: () => {} });
+      }
+    });
+  }
+
+  readonly activePlanTier = computed<PlanTier>(() => this.subscription()?.plan || 'free');
+  readonly isSubscriptionActive = computed<boolean>(() => this.subscription()?.is_active ?? true);
+
   readonly paidAgentsCount = computed(
-    () => this.workforce().filter((a) => a.category !== 'orchestrator' && a.monthly_price > 0).length
+    () => this.workforce().filter((a) => a.category !== 'cofounder_orchestrator' && a.monthly_price > 0).length
   );
 
   readonly plans: PlanOption[] = [
     {
-      tier: 'FREE',
+      tier: 'free',
       name: 'Free Seed Tier',
       priceLabel: '$0',
       cadence: 'forever + pay per hired agent',
@@ -55,7 +69,7 @@ export class BillingComponent {
       ]
     },
     {
-      tier: 'PAY_AS_YOU_HIRE',
+      tier: 'pay_as_you_hire',
       name: 'Pay-As-You-Hire',
       priceLabel: '$5',
       cadence: 'per active specialist / month',
@@ -67,7 +81,7 @@ export class BillingComponent {
       ]
     },
     {
-      tier: 'SCALE',
+      tier: 'scale',
       name: 'Enterprise Scale',
       priceLabel: '$49',
       cadence: 'workspace license / month',
@@ -80,38 +94,27 @@ export class BillingComponent {
     }
   ];
 
-  readonly invoices = computed(() => {
-    const wsName = this.workspaceService.activeWorkspace()?.name || 'Acme Corp';
-    const currentAmount = this.calculatedBurn();
-    return [
-      {
-        id: 'INV-2025-05',
-        date: 'May 01, 2025',
-        description: `${wsName} — Active Autonomous Workforce (${this.paidAgentsCount()} paid seats)`,
-        amount: `$${currentAmount.toFixed(2)}`,
-        status: 'ACTIVE CYCLE'
-      },
-      {
-        id: 'INV-2025-04',
-        date: 'Apr 01, 2025',
-        description: `${wsName} — Workspace Infrastructure & Alex Supervisor`,
-        amount: '$0.00',
-        status: 'PAID'
-      }
-    ];
-  });
+  readonly lineItems = computed(() => this.subscription()?.line_items || []);
 
   selectPlan(tier: PlanTier): void {
-    this.billingService.setPlan(tier).subscribe({
+    const wsId =
+      this.workspaceService.activeWorkspace()?.id ||
+      this.authService.currentUser()?.current_active_workspace_id;
+    if (!wsId) return;
+
+    this.billingService.setPlan(wsId, tier).subscribe({
       next: () => {
         const selected = this.plans.find((p) => p.tier === tier);
         const msg = `Workspace plan updated to ${selected?.name || tier}.`;
         this.statusNotice.set(msg);
-        this.notificationService.showSuccess('Plan Updated', msg, `TIER • ${tier}`);
+        this.notificationService.showSuccess('Plan Updated', msg, `TIER • ${tier.toUpperCase()}`);
         setTimeout(() => this.statusNotice.set(''), 3200);
       },
-      error: () => {
-        this.notificationService.showError('Plan Switch Failed', 'Unable to update subscription tier. Please retry.');
+      error: (err) => {
+        this.notificationService.showError(
+          'Plan Switch Failed',
+          err?.error?.detail || 'Unable to update subscription tier. Please retry.'
+        );
       }
     });
   }

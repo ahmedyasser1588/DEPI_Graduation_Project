@@ -45,6 +45,11 @@ export const routes: Routes = [
       import('./features/auth/register/register.component').then(m => m.RegisterComponent)
   },
   {
+    path: 'auth/google/callback',
+    loadComponent: () =>
+      import('./features/auth/google-callback/google-callback.component').then(m => m.GoogleCallbackComponent)
+  },
+  {
     path: 'onboarding',
     canActivate: [userGuard],
     loadComponent: () =>
@@ -123,6 +128,11 @@ export const routes: Routes = [
           import('./features/chat/chat-studio.component').then(m => m.ChatStudioComponent)
       },
       {
+        path: 'approvals',
+        loadComponent: () =>
+          import('./features/approvals/approval-center.component').then(m => m.ApprovalCenterComponent)
+      },
+      {
         path: 'deliverables',
         loadComponent: () =>
           import('./features/deliverables/deliverables-hub.component').then(m => m.DeliverablesHubComponent)
@@ -136,6 +146,16 @@ export const routes: Routes = [
         path: 'integrations',
         loadComponent: () =>
           import('./features/integrations/integrations-hub.component').then(m => m.IntegrationsHubComponent)
+      },
+      {
+        path: 'integrations/gmail/callback',
+        loadComponent: () =>
+          import('./features/integrations/callbacks/gmail-callback.component').then(m => m.GmailCallbackComponent)
+      },
+      {
+        path: 'integrations/notion/callback',
+        loadComponent: () =>
+          import('./features/integrations/callbacks/notion-callback.component').then(m => m.NotionCallbackComponent)
       },
       {
         path: 'billing',

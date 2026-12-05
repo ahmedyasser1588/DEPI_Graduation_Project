@@ -1,25 +1,28 @@
-import { Injectable, signal, computed } from '@angular/core';
+import { Injectable, signal, computed, effect } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, tap, of, catchError } from 'rxjs';
+import { Observable, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { Workspace, WorkspaceCreateRequest } from '../../models';
+import {
+  Workspace,
+  WorkspaceCreateRequest,
+  WorkspaceUpdateRequest,
+  WorkspaceMemory,
+  WorkspaceMemoryCreateRequest
+} from '../../models';
 import { AuthService } from './auth.service';
+
+const EMPTY_WORKSPACE: Workspace = {
+  id: '',
+  owner_id: '',
+  name: 'My Workspace',
+  slug: ''
+};
 
 @Injectable({
   providedIn: 'root'
 })
 export class WorkspaceService {
-  private activeWorkspaceSignal = signal<Workspace>({
-    id: '67493a1f9e2b1a001c234567',
-    owner_id: '67492f109e2b1a001c111222',
-    name: 'Acme Corp',
-    slug: 'acme-corp',
-    industry: 'Enterprise AI & SaaS',
-    brand_description: 'Next-gen enterprise software and autonomous operations infrastructure.',
-    target_audience: 'Mid-market and enterprise operations teams.',
-    website_url: 'https://acmecorp.ai'
-  });
-
+  private activeWorkspaceSignal = signal<Workspace>(EMPTY_WORKSPACE);
   private workspacesListSignal = signal<Workspace[]>([]);
 
   readonly activeWorkspace = computed(() => this.activeWorkspaceSignal());
@@ -31,47 +34,54 @@ export class WorkspaceService {
     private http: HttpClient,
     private authService: AuthService
   ) {
-    this.loadWorkspaces();
+    if (typeof window !== 'undefined') {
+      effect(
+        () => {
+          const authed = this.authService.isAuthenticated();
+          if (authed && typeof this.http?.get === 'function') {
+            this.loadWorkspaces().subscribe({ error: () => {} });
+          } else if (!authed) {
+            this.workspacesListSignal.set([]);
+            this.activeWorkspaceSignal.set(EMPTY_WORKSPACE);
+          }
+        },
+        { allowSignalWrites: true }
+      );
+    }
   }
 
-  loadWorkspaces(): void {
-    this.http.get<Workspace[]>(`${this.workspacesUrl}/`).pipe(
-      catchError(() => of([this.activeWorkspaceSignal()]))
-    ).subscribe(list => {
-      if (list && list.length > 0) {
-        this.workspacesListSignal.set(list);
-        if (!list.some(w => w.id === this.activeWorkspaceSignal().id)) {
-          this.switchWorkspace(list[0]);
-        }
-      } else {
-        this.workspacesListSignal.set([this.activeWorkspaceSignal()]);
-      }
-    });
-  }
-
-  getWorkspaces(): Observable<Workspace[]> {
+  loadWorkspaces(): Observable<Workspace[]> {
     return this.http.get<Workspace[]>(`${this.workspacesUrl}/`).pipe(
-      tap(workspaces => {
-        this.workspacesListSignal.set(workspaces);
+      tap(list => {
+        const safeList = Array.isArray(list) ? list : [];
+        this.workspacesListSignal.set(safeList);
+        if (safeList.length > 0) {
+          const preferredId = this.authService.currentUser()?.current_active_workspace_id;
+          const match =
+            safeList.find(w => w.id === preferredId) ||
+            safeList.find(w => w.id === this.activeWorkspaceSignal().id) ||
+            safeList[0];
+          this.activeWorkspaceSignal.set(match);
+          if (match.id && match.id !== preferredId) {
+            this.authService.updateActiveWorkspace(match.id);
+          }
+        } else {
+          this.activeWorkspaceSignal.set(EMPTY_WORKSPACE);
+        }
       })
     );
   }
 
+  getWorkspaces(): Observable<Workspace[]> {
+    return this.loadWorkspaces();
+  }
+
+  getWorkspace(id: string): Observable<Workspace> {
+    return this.http.get<Workspace>(`${this.workspacesUrl}/${id}`);
+  }
+
   createWorkspace(payload: WorkspaceCreateRequest): Observable<Workspace> {
     return this.http.post<Workspace>(`${this.workspacesUrl}/`, payload).pipe(
-      catchError(() => {
-        const mockWs: Workspace = {
-          id: `ws_${Date.now()}`,
-          owner_id: this.authService.currentUser()?.id || '67492f109e2b1a001c111222',
-          name: payload.name,
-          slug: payload.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
-          industry: payload.industry,
-          brand_description: payload.brand_description,
-          target_audience: payload.target_audience,
-          website_url: payload.website_url
-        };
-        return of(mockWs);
-      }),
       tap(newWs => {
         this.workspacesListSignal.update(list => [...list, newWs]);
         this.switchWorkspace(newWs);
@@ -79,24 +89,50 @@ export class WorkspaceService {
     );
   }
 
-  updateActiveWorkspaceDetails(updates: Partial<Workspace>): void {
-    const current = this.activeWorkspaceSignal();
-    const updated: Workspace = {
-      ...current,
-      ...updates,
-      settings: {
-        ...current.settings,
-        ...updates.settings
-      }
-    };
-    this.activeWorkspaceSignal.set(updated);
-    this.workspacesListSignal.update(list =>
-      list.map(w => (w.id === updated.id ? updated : w))
+  updateWorkspace(id: string, payload: WorkspaceUpdateRequest): Observable<Workspace> {
+    return this.http.patch<Workspace>(`${this.workspacesUrl}/${id}`, payload).pipe(
+      tap(updated => {
+        this.workspacesListSignal.update(list => list.map(w => (w.id === id ? updated : w)));
+        if (this.activeWorkspaceSignal().id === id) {
+          this.activeWorkspaceSignal.set(updated);
+        }
+      })
+    );
+  }
+
+  deleteWorkspace(id: string): Observable<{ message?: string }> {
+    return this.http.delete<{ message?: string }>(`${this.workspacesUrl}/${id}`).pipe(
+      tap(() => {
+        this.workspacesListSignal.update(list => list.filter(w => w.id !== id));
+        const remaining = this.workspacesListSignal();
+        if (this.activeWorkspaceSignal().id === id) {
+          if (remaining.length > 0) {
+            this.switchWorkspace(remaining[0]);
+          } else {
+            this.activeWorkspaceSignal.set(EMPTY_WORKSPACE);
+          }
+        }
+      })
     );
   }
 
   switchWorkspace(workspace: Workspace): void {
     this.activeWorkspaceSignal.set(workspace);
     this.authService.updateActiveWorkspace(workspace.id);
+    if (workspace.id && typeof this.http?.post === 'function') {
+      this.authService.switchWorkspace(workspace.id).subscribe({ error: () => {} });
+    }
+  }
+
+  getMemories(workspaceId: string): Observable<WorkspaceMemory[]> {
+    return this.http.get<WorkspaceMemory[]>(`${this.workspacesUrl}/${workspaceId}/memories`);
+  }
+
+  addMemory(workspaceId: string, payload: WorkspaceMemoryCreateRequest): Observable<WorkspaceMemory> {
+    return this.http.post<WorkspaceMemory>(`${this.workspacesUrl}/${workspaceId}/memories`, payload);
+  }
+
+  deleteMemory(workspaceId: string, memoryId: string): Observable<{ message?: string }> {
+    return this.http.delete<{ message?: string }>(`${this.workspacesUrl}/${workspaceId}/memories/${memoryId}`);
   }
 }

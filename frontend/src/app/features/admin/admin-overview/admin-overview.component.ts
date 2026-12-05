@@ -1,13 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject } from '@angular/core';
+import { Component, OnInit, computed, inject } from '@angular/core';
 import { RouterModule } from '@angular/router';
 import { AdminService } from '../../../core/services/admin.service';
-import { AuthService } from '../../../core/services/auth.service';
-import { AgentService } from '../../../core/services/agent.service';
-import { BillingService } from '../../../core/services/billing.service';
 import { NotificationService } from '../../../core/services/notification.service';
-import { WorkspaceService } from '../../../core/services/workspace.service';
-import { AgentCatalogItem } from '../../../models';
+import { AdminAgentCatalogItem } from '../../../models';
 
 @Component({
   selector: 'app-admin-overview',
@@ -16,91 +12,87 @@ import { AgentCatalogItem } from '../../../models';
   templateUrl: './admin-overview.component.html',
   styleUrl: './admin-overview.component.css'
 })
-export class AdminOverviewComponent {
+export class AdminOverviewComponent implements OnInit {
   readonly adminService = inject(AdminService);
-  readonly authService = inject(AuthService);
-  readonly agentService = inject(AgentService);
-  readonly billingService = inject(BillingService);
-  readonly workspaceService = inject(WorkspaceService);
   private readonly notificationService = inject(NotificationService);
 
-  readonly catalog = this.agentService.catalog;
-  readonly totalVisitors = this.adminService.totalVisitors;
-  readonly totalSignInsCount = this.adminService.totalSignInsCount;
-  readonly totalRegistrationsCount = this.adminService.totalRegistrationsCount;
-  readonly blockedLoginCount = this.adminService.blockedLoginCount;
-  readonly totalRagFilesCount = this.adminService.totalRagFilesCount;
-  readonly totalAgentUsersCount = this.adminService.totalAgentUsersCount;
+  readonly overview = this.adminService.overview;
+  readonly agents = this.adminService.adminAgents;
   readonly authLogs = this.adminService.authLogs;
-  readonly managedUsers = this.adminService.managedUsers;
   readonly siteConfig = this.adminService.siteConfig;
-  readonly auditTrail = this.adminService.auditTrail;
 
-  readonly recentAuthEvents = computed(() => this.authLogs().slice(0, 5));
-  readonly registeredNonAdminCount = computed(
-    () => this.managedUsers().filter(u => u.role !== 'ADMIN').length
-  );
+  readonly recentAuthEvents = computed(() => this.authLogs().slice(0, 6));
   readonly enabledAgentsCount = computed(
-    () => this.catalog().filter(a => this.adminService.isAgentEnabled(a.id)).length
+    () => this.agents().filter(a => a.is_enabled !== false).length
   );
 
-  toggleAgent(agent: AgentCatalogItem): void {
-    const actor = this.authService.currentUser()?.email || 'admin';
-    const nextEnabled = this.adminService.toggleAgentEnabled(agent.id, agent.name, actor);
-    if (nextEnabled) {
-      this.notificationService.showSuccess(`${agent.name} Enabled`, `${agent.name} is active for users.`);
-    } else {
-      this.notificationService.showWarning(`${agent.name} Paused`, `${agent.name} is temporarily paused.`);
-    }
+  ngOnInit(): void {
+    this.adminService.loadOverview().subscribe({ error: () => {} });
+    this.adminService.loadAgents().subscribe({ error: () => {} });
+    this.adminService.loadLogs().subscribe({ error: () => {} });
+    this.adminService.loadControls().subscribe({ error: () => {} });
+  }
+
+  toggleAgent(agent: AdminAgentCatalogItem): void {
+    const nextEnabled = !(agent.is_enabled !== false);
+    this.adminService.toggleAgentEnabled(agent.id, nextEnabled).subscribe({
+      next: () => {
+        if (nextEnabled) {
+          this.notificationService.showSuccess(`${agent.name} Enabled`, `${agent.name} is active for users.`);
+        } else {
+          this.notificationService.showWarning(`${agent.name} Paused`, `${agent.name} is temporarily paused.`);
+        }
+      },
+      error: (err) => {
+        this.notificationService.showError('Toggle Failed', err?.error?.detail || 'Could not update agent status.');
+      }
+    });
   }
 
   toggleMaintenance(): void {
-    const nextVal = !this.siteConfig().maintenanceMode;
-    const actor = this.authService.currentUser()?.email || 'admin';
-    this.adminService.updateSiteControls(
-      { maintenanceMode: nextVal },
-      actor,
-      `${nextVal ? 'Enabled' : 'Disabled'} Global Maintenance Mode`
-    );
-    if (nextVal) {
-      this.notificationService.showWarning('Maintenance Mode Enabled', 'A global maintenance banner is now active across the site.');
-    } else {
-      this.notificationService.showSuccess('Maintenance Mode Disabled', 'Site restored to normal operational status.');
-    }
+    const nextVal = !this.siteConfig().maintenance_mode;
+    this.adminService.updateControls({ maintenance_mode: nextVal }).subscribe({
+      next: () => {
+        if (nextVal) {
+          this.notificationService.showWarning('Maintenance Mode Enabled', 'Global maintenance banner active.');
+        } else {
+          this.notificationService.showSuccess('Maintenance Mode Disabled', 'Site restored to normal operational status.');
+        }
+      },
+      error: (err) => this.notificationService.showError('Update Failed', err?.error?.detail || 'Retry failed.')
+    });
   }
 
   togglePublicSignup(): void {
-    const nextVal = !this.siteConfig().allowPublicSignup;
-    const actor = this.authService.currentUser()?.email || 'admin';
-    this.adminService.updateSiteControls(
-      { allowPublicSignup: nextVal },
-      actor,
-      `${nextVal ? 'Opened' : 'Paused'} Public Registrations`
-    );
-    this.notificationService.showSuccess(
-      nextVal ? 'Registrations Opened' : 'Registrations Paused',
-      nextVal ? 'New visitors can create accounts on /auth/register.' : 'Public account creation is now paused.'
-    );
+    const nextVal = !this.siteConfig().allow_public_signup;
+    this.adminService.updateControls({ allow_public_signup: nextVal }).subscribe({
+      next: () => {
+        this.notificationService.showSuccess(
+          nextVal ? 'Registrations Opened' : 'Registrations Paused',
+          nextVal ? 'New visitors can create accounts on /auth/register.' : 'Public account creation is now paused.'
+        );
+      },
+      error: (err) => this.notificationService.showError('Update Failed', err?.error?.detail || 'Retry failed.')
+    });
   }
 
   toggleAgentHiring(): void {
-    const nextVal = !this.siteConfig().allowAgentHiring;
-    const actor = this.authService.currentUser()?.email || 'admin';
-    this.adminService.updateSiteControls(
-      { allowAgentHiring: nextVal },
-      actor,
-      `${nextVal ? 'Enabled' : 'Paused'} Marketplace Agent Hiring`
-    );
-    this.notificationService.showSuccess(
-      nextVal ? 'Agent Hiring Enabled' : 'Agent Hiring Paused',
-      nextVal ? 'Users can hire AI specialists from Marketplace.' : 'Marketplace hiring actions are paused.'
-    );
+    const nextVal = !this.siteConfig().allow_agent_hiring;
+    this.adminService.updateControls({ allow_agent_hiring: nextVal }).subscribe({
+      next: () => {
+        this.notificationService.showSuccess(
+          nextVal ? 'Agent Hiring Enabled' : 'Agent Hiring Paused',
+          nextVal ? 'Users can hire AI specialists from Marketplace.' : 'Marketplace hiring actions are paused.'
+        );
+      },
+      error: (err) => this.notificationService.showError('Update Failed', err?.error?.detail || 'Retry failed.')
+    });
   }
 
-  formatTime(iso: string): string {
+  formatTime(iso?: string): string {
+    if (!iso) return 'Just now';
     const dt = new Date(iso);
     if (isNaN(dt.getTime())) return 'Recent';
-    return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · ' +
-      dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+    return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
 }

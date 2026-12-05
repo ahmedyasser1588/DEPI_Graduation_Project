@@ -1,16 +1,17 @@
 export type DeliverableType =
-  | 'MARKETING_PLAN'
-  | 'SALES_SCRIPT'
-  | 'FINANCIAL_MODEL'
-  | 'PITCH_DECK'
-  | 'MARKET_RESEARCH'
-  | 'GENERAL_DOCUMENT';
+  | 'marketing_plan'
+  | 'social_posts'
+  | 'pitch_deck'
+  | 'competitor_research'
+  | 'financial_model'
+  | 'sales_playbook'
+  | 'document';
 
 export type DeliverableStatus =
-  | 'DRAFT'
-  | 'NEEDS_WORK'
-  | 'APPROVED'
-  | 'SYNCED_TO_INTEGRATION';
+  | 'draft'
+  | 'needs_work'
+  | 'approved'
+  | 'synced_to_integration';
 
 export interface Deliverable {
   id: string;
@@ -22,6 +23,7 @@ export interface Deliverable {
   deliverable_type: DeliverableType;
   summary: string;
   content_markdown: string;
+  content?: string;
   structured_data?: Record<string, any>;
   status: DeliverableStatus;
   user_feedback?: string;
@@ -29,4 +31,21 @@ export interface Deliverable {
   synced_external_url?: string;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface DeliverableUpdateRequest {
+  status?: DeliverableStatus;
+  user_feedback?: string;
+  title?: string;
+  content_markdown?: string;
+}
+
+export interface DeliverableSyncNotionResponse {
+  synced: boolean;
+  mode?: string;
+  credential_source?: string;
+  page_id?: string;
+  url?: string;
+  requires_integration_setup?: boolean;
+  note?: string;
 }

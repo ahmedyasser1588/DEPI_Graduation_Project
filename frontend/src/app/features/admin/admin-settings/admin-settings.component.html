@@ -1,25 +1,18 @@
 <div class="admin-settings-page bg-[#F8FAFC] min-h-screen px-4 sm:px-6 lg:px-8 py-6">
   <div class="max-w-6xl mx-auto space-y-6">
-    <!-- Top Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <!-- Header -->
+    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
       <div class="space-y-1">
+        <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-[#4F46E5]">
+          PLATFORM CONFIGURATION &amp; SYSTEM ADMIN
+        </span>
         <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-          Admin Settings &amp; System Preferences
+          Admin Settings &amp; Infrastructure Security
         </h1>
         <p class="text-sm text-slate-600">
-          Manage administrator credentials, global AI &amp; RAG engine defaults, and security policies.
+          Manage administrator profile, default LLM/RAG settings, and Master System API key rotation.
         </p>
       </div>
-
-      <button
-        type="button"
-        (click)="exportPlatformSnapshot()"
-        class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 cursor-pointer">
-        <svg class="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-        </svg>
-        Export Config Snapshot
-      </button>
     </div>
 
     <!-- Mobile Admin Sub-Navigation -->
@@ -27,7 +20,7 @@
       <a routerLink="/admin" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
         class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Overview</a>
       <a routerLink="/admin/agents" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
-        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">6 Agents &amp; RAG</a>
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Agents &amp; RAG</a>
       <a routerLink="/admin/logs" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
         class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Logs</a>
       <a routerLink="/admin/users" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
@@ -38,94 +31,78 @@
         class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Settings</a>
     </nav>
 
-    <!-- Settings Section Tabs -->
-    <div class="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
-      <button
-        type="button"
-        (click)="activeTab.set('account')"
-        class="rounded-xl px-4 py-2 text-xs font-semibold border transition-colors cursor-pointer"
-        [ngClass]="activeTab() === 'account' ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'">
+    <!-- Tabs -->
+    <div class="inline-flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs">
+      <button type="button" (click)="activeTab.set('account')"
+        class="rounded-xl px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
+        [ngClass]="activeTab() === 'account' ? 'bg-[#4F46E5] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'">
         Admin Account &amp; Password
       </button>
-      <button
-        type="button"
-        (click)="activeTab.set('runtime')"
-        class="rounded-xl px-4 py-2 text-xs font-semibold border transition-colors cursor-pointer"
-        [ngClass]="activeTab() === 'runtime' ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'">
+      <button type="button" (click)="activeTab.set('runtime')"
+        class="rounded-xl px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
+        [ngClass]="activeTab() === 'runtime' ? 'bg-[#4F46E5] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'">
         AI Runtime &amp; RAG Engine
       </button>
-      <button
-        type="button"
-        (click)="activeTab.set('security')"
-        class="rounded-xl px-4 py-2 text-xs font-semibold border transition-colors cursor-pointer"
-        [ngClass]="activeTab() === 'security' ? 'bg-[#4F46E5] text-white border-[#4F46E5]' : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'">
-        Security &amp; Master Keys
+      <button type="button" (click)="activeTab.set('security')"
+        class="rounded-xl px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
+        [ngClass]="activeTab() === 'security' ? 'bg-[#4F46E5] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'">
+        Master System API Key
       </button>
     </div>
 
-    <!-- Tab 1: Admin Account & Password -->
+    <!-- Tab 1: Admin Account -->
     <div *ngIf="activeTab() === 'account'" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <div class="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
         <div class="flex items-center gap-3.5">
-          <img [src]="userAvatarUrl()" alt="Admin Avatar" class="h-14 w-14 rounded-2xl border border-slate-200 object-cover" />
+          <img [src]="userAvatarUrl()" [alt]="adminFullName" class="h-14 w-14 rounded-2xl border border-indigo-200 object-cover" />
           <div class="min-w-0">
-            <h2 class="text-base font-bold text-slate-900 truncate">{{ currentUser()?.full_name || 'Platform Administrator' }}</h2>
-            <p class="text-xs font-mono text-slate-500 truncate">{{ currentUser()?.email || 'admin' }}</p>
-            <span class="mt-1 inline-block rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-mono font-bold text-[#4F46E5]">
-              ROOT ADMIN
+            <span class="inline-block rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-mono font-bold text-[#4F46E5]">
+              SYSTEM ADMIN
             </span>
+            <p class="text-base font-bold text-slate-900 truncate mt-1">{{ currentUser()?.full_name }}</p>
+            <p class="text-xs font-mono text-slate-500 truncate">{{ currentUser()?.email }}</p>
           </div>
-        </div>
-        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 space-y-1">
-          <p class="font-semibold text-slate-800">Credential Sync</p>
-          <p>Updating your Admin Login ID or Password here immediately updates your active sign-in credentials.</p>
         </div>
       </div>
 
-      <div class="lg:col-span-8 rounded-2xl border border-slate-200 bg-white p-6 space-y-5">
-        <div>
-          <h2 class="text-base font-bold text-slate-900">Administrator Profile &amp; Credentials</h2>
-          <p class="text-xs text-slate-500">Edit display identity or rotate the administrator password</p>
-        </div>
-
+      <div class="lg:col-span-8 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+        <h2 class="text-base font-bold text-slate-900">Administrator Credentials</h2>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
           <div>
-            <label class="block font-semibold text-slate-700 mb-1">Display Name</label>
+            <label class="block font-semibold text-slate-700 mb-1">Admin Display Name</label>
             <input type="text" [(ngModel)]="adminFullName"
               class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#4F46E5] focus:outline-none" />
           </div>
           <div>
-            <label class="block font-semibold text-slate-700 mb-1">Admin Login ID / Email</label>
-            <input type="text" [(ngModel)]="adminEmail"
-              class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:border-[#4F46E5] focus:outline-none" />
+            <label class="block font-semibold text-slate-700 mb-1">Admin Email</label>
+            <input type="text" [value]="currentUser()?.email || ''" disabled
+              class="w-full rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-xs font-mono text-slate-500" />
           </div>
         </div>
 
         <div class="pt-3 border-t border-slate-100 space-y-3">
-          <h3 class="text-xs font-bold text-slate-900 uppercase font-mono">Change Password (Optional)</h3>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <h3 class="text-xs font-mono font-bold uppercase text-slate-500">CHANGE PASSWORD (OPTIONAL)</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div>
               <label class="block font-semibold text-slate-700 mb-1">Current Password</label>
-              <input type="password" [(ngModel)]="currentPassword" placeholder="Enter current password" autocomplete="new-password"
-                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#4F46E5] focus:outline-none" />
+              <input type="password" [(ngModel)]="currentPassword"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900" />
             </div>
             <div>
               <label class="block font-semibold text-slate-700 mb-1">New Password</label>
-              <input type="password" [(ngModel)]="newPassword" placeholder="Min 6 characters" autocomplete="new-password"
-                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#4F46E5] focus:outline-none" />
+              <input type="password" [(ngModel)]="newPassword"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900" />
             </div>
             <div>
               <label class="block font-semibold text-slate-700 mb-1">Confirm New Password</label>
-              <input type="password" [(ngModel)]="confirmPassword" placeholder="Re-enter new password" autocomplete="new-password"
-                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#4F46E5] focus:outline-none" />
+              <input type="password" [(ngModel)]="confirmPassword"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-900" />
             </div>
           </div>
         </div>
 
         <div class="flex justify-end pt-2">
-          <button
-            type="button"
-            (click)="saveAccountSettings()"
+          <button type="button" (click)="saveAccountSettings()"
             class="rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] px-5 py-2.5 text-xs font-semibold text-white cursor-pointer">
             Save Admin Credentials
           </button>
@@ -133,134 +110,93 @@
       </div>
     </div>
 
-    <!-- Tab 2: AI Runtime & RAG Engine -->
+    <!-- Tab 2: AI Runtime -->
     <div *ngIf="activeTab() === 'runtime'" class="rounded-2xl border border-slate-200 bg-white p-6 space-y-5">
       <div>
-        <h2 class="text-base font-bold text-slate-900">Global AI Runtime &amp; ChromaDB RAG Settings</h2>
-        <p class="text-xs text-slate-500">Configure foundation models, vector chunk retrieval depth, and similarity thresholds for all 6 agents</p>
+        <h2 class="text-base font-bold text-slate-900">AI Runtime &amp; Embedding Parameters</h2>
+        <p class="text-xs text-slate-500">Default LLM provider, model routing, and temperature saved on server.</p>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
         <div>
-          <label class="block font-semibold text-slate-700 mb-1">Default Reasoning LLM</label>
-          <select [(ngModel)]="defaultLlmModel"
-            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:border-[#4F46E5] focus:outline-none">
-            <option *ngFor="let m of llmOptions" [value]="m">{{ m }}</option>
+          <label class="block font-semibold text-slate-700 mb-1">LLM Provider</label>
+          <input type="text" [(ngModel)]="llmProvider"
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-mono text-slate-900" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Default Reasoning Model</label>
+          <select [(ngModel)]="defaultModelName" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-mono text-slate-900">
+            <option *ngFor="let model of llmOptions" [value]="model">{{ model }}</option>
           </select>
         </div>
-
         <div>
           <label class="block font-semibold text-slate-700 mb-1">Vector Embedding Model</label>
-          <select [(ngModel)]="embeddingModel"
-            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:border-[#4F46E5] focus:outline-none">
+          <select [(ngModel)]="embeddingModel" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-mono text-slate-900">
             <option *ngFor="let emb of embeddingOptions" [value]="emb">{{ emb }}</option>
           </select>
         </div>
-
         <div>
-          <label class="block font-semibold text-slate-700 mb-1">Audit &amp; Auth Log Retention</label>
-          <select [(ngModel)]="logRetentionDays"
-            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#4F46E5] focus:outline-none">
-            <option *ngFor="let r of retentionOptions" [value]="r">{{ r }}</option>
-          </select>
-        </div>
-
-        <div>
-          <label class="block font-semibold text-slate-700 mb-1">RAG Top-K Retrieved Chunks (1-20)</label>
-          <input type="number" [(ngModel)]="ragTopK" min="1" max="20"
-            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:border-[#4F46E5] focus:outline-none" />
-        </div>
-
-        <div>
-          <label class="block font-semibold text-slate-700 mb-1">Minimum Cosine Similarity (0.50 - 0.99)</label>
-          <input type="number" step="0.01" [(ngModel)]="cosineThreshold" min="0.5" max="0.99"
-            class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:border-[#4F46E5] focus:outline-none" />
+          <label class="block font-semibold text-slate-700 mb-1">Default Temperature ({{ temperature }})</label>
+          <input type="range" min="0" max="1" step="0.1" [(ngModel)]="temperature" class="w-full accent-[#4F46E5]" />
         </div>
       </div>
 
       <div class="flex justify-end pt-2 border-t border-slate-100">
-        <button
-          type="button"
-          (click)="saveRuntimeSettings()"
+        <button type="button" (click)="saveRuntimeSettings()"
           class="rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] px-5 py-2.5 text-xs font-semibold text-white cursor-pointer">
-          Save AI &amp; RAG Settings
+          Save AI Runtime Settings
         </button>
       </div>
     </div>
 
-    <!-- Tab 3: Security & Master Keys -->
-    <div *ngIf="activeTab() === 'security'" class="space-y-6">
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div class="lg:col-span-6 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-          <h2 class="text-base font-bold text-slate-900">Authentication Guardrails</h2>
+    <!-- Tab 3: Master API Key -->
+    <div *ngIf="activeTab() === 'security'" class="rounded-2xl border border-slate-200 bg-white p-6 space-y-5">
+      <div>
+        <h2 class="text-base font-bold text-slate-900">Master System API Key</h2>
+        <p class="text-xs text-slate-500">Full key is displayed once upon rotation; masked preview is stored afterwards.</p>
+      </div>
 
-          <label class="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 cursor-pointer">
-            <div>
-              <p class="text-xs font-bold text-slate-900">Enforce Strong Passwords</p>
-              <p class="text-[11px] text-slate-500">Require mixed characters on new user registration</p>
-            </div>
-            <input type="checkbox" [(ngModel)]="enforceStrongPasswords" class="h-4 w-4 accent-[#4F46E5]" />
-          </label>
+      <div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex items-center justify-between gap-2 font-mono text-xs">
+        <span class="truncate text-slate-800">{{ systemSettings().master_api_key_masked || 'mwz_live_••••••••••••' }}</span>
+        <span class="text-[10px] text-slate-400">
+          {{ systemSettings().rotated_at ? ('Rotated: ' + (systemSettings().rotated_at | date:'short')) : 'Masked Key' }}
+        </span>
+      </div>
 
-          <label class="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 cursor-pointer">
-            <div>
-              <p class="text-xs font-bold text-slate-900">Log &amp; Flag Repeated Failed Logins</p>
-              <p class="text-[11px] text-slate-500">Automatically highlight blocked attempts in Auth Ledger</p>
-            </div>
-            <input type="checkbox" [(ngModel)]="autoBlockRepeatedFailures" class="h-4 w-4 accent-[#4F46E5]" />
-          </label>
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+        <button type="button" (click)="resetSiteDefaults()"
+          class="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 cursor-pointer">
+          Reset Site Controls to Defaults
+        </button>
 
-          <div class="text-xs">
-            <label class="block font-semibold text-slate-700 mb-1">Max Failed Attempts Before Alert</label>
-            <input type="number" [(ngModel)]="maxFailedLoginAttempts" min="1" max="20"
-              class="w-40 rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-mono text-slate-900 focus:border-[#4F46E5] focus:outline-none" />
-          </div>
+        <button type="button" (click)="rotateMasterKey()"
+          class="rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-4 py-2 text-xs font-semibold text-rose-700 cursor-pointer">
+          Rotate Master Key
+        </button>
+      </div>
+    </div>
+  </div>
 
-          <div class="flex justify-end">
-            <button
-              type="button"
-              (click)="saveSecuritySettings()"
-              class="rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] px-4 py-2 text-xs font-semibold text-white cursor-pointer">
-              Save Security Policies
-            </button>
-          </div>
-        </div>
-
-        <div class="lg:col-span-6 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-          <div>
-            <h2 class="text-base font-bold text-slate-900">Master System API Key</h2>
-            <p class="text-xs text-slate-500">Used for administrative webhooks, telemetry exports, and backend sync</p>
-          </div>
-
-          <div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex items-center justify-between gap-2 font-mono text-xs">
-            <span class="truncate text-slate-800">{{ showMasterKey() ? systemSettings().masterApiKey : maskedMasterKey }}</span>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button type="button" (click)="showMasterKey.set(!showMasterKey())" class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-sans font-semibold text-slate-700 cursor-pointer">
-                {{ showMasterKey() ? 'Hide' : 'Show' }}
-              </button>
-              <button type="button" (click)="copyMasterKey()" class="rounded-lg bg-[#4F46E5] px-2.5 py-1 text-[11px] font-sans font-semibold text-white cursor-pointer">
-                Copy
-              </button>
-            </div>
-          </div>
-
-          <div class="flex items-center justify-between pt-2 border-t border-slate-100">
-            <span class="text-xs text-slate-500">Immediately invalidates the old system key</span>
-            <button type="button" (click)="rotateMasterKey()" class="rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3.5 py-2 text-xs font-semibold text-rose-700 cursor-pointer">
-              Rotate Master Key
-            </button>
-          </div>
-
-          <div class="pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
-            <div>
-              <p class="text-xs font-bold text-slate-900">Reset Global Site Controls</p>
-              <p class="text-[11px] text-slate-500">Restore Maintenance Mode, Signup, and Hiring switches to defaults</p>
-            </div>
-            <button type="button" (click)="resetSiteDefaults()" class="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 cursor-pointer">
-              Reset Defaults
-            </button>
-          </div>
-        </div>
+  <!-- One-time Master Key Reveal Modal -->
+  <div *ngIf="rotatedFullKey() as fullKey" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl p-6 space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <h3 class="text-base font-bold text-slate-900">New Master System API Key Generated</h3>
+        <button type="button" (click)="rotatedFullKey.set(null)" class="text-slate-400 hover:text-slate-700 font-bold">✕</button>
+      </div>
+      <p class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
+        Copy and store this secret key securely now. For security, only the masked preview will be shown after you close this dialog.
+      </p>
+      <div class="rounded-xl bg-slate-900 text-emerald-300 font-mono text-xs p-3.5 break-all">
+        {{ fullKey }}
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" (click)="copyKey(fullKey)" class="btn-primary px-4 py-2 rounded-xl text-xs font-bold cursor-pointer">
+          Copy Full Key
+        </button>
+        <button type="button" (click)="rotatedFullKey.set(null)" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer">
+          Done
+        </button>
       </div>
     </div>
   </div>

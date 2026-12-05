@@ -1,5 +1,5 @@
 export const environment = {
-  production: false,
-  apiBaseUrl: 'http://localhost:8001/api/v1',
-  wsBaseUrl: 'ws://localhost:8001/ws'
+  production: true,
+  apiBaseUrl: 'https://mowuzzuf-kucvidlznlej2.swedencentral.cloudapp.azure.com/api/v1',
+  wsBaseUrl: 'wss://mowuzzuf-kucvidlznlej2.swedencentral.cloudapp.azure.com/ws'
 };

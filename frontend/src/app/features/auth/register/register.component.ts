@@ -5,7 +5,6 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
 import { AdminService } from '../../../core/services/admin.service';
 import { NotificationService } from '../../../core/services/notification.service';
-import { WorkspaceService } from '../../../core/services/workspace.service';
 import {
   HELPER_COMPONENTS,
   PasswordStrength,
@@ -32,7 +31,6 @@ export class RegisterComponent implements OnInit {
   private authService = inject(AuthService);
   private adminService = inject(AdminService);
   private notificationService = inject(NotificationService);
-  private workspaceService = inject(WorkspaceService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
 
@@ -87,14 +85,14 @@ export class RegisterComponent implements OnInit {
   }
 
   onSubmit(): void {
-    if (!this.adminService.siteConfig().allowPublicSignup) {
+    if (!this.adminService.siteConfig().allow_public_signup) {
       const msg = 'Public registration is currently paused by the site administrator.';
       this.errorMessage.set(msg);
       this.notificationService.showWarning('Registration Paused', msg, 'ADMIN POLICY');
       return;
     }
 
-    if (!this.fullName || !this.workEmail || !this.password || !this.companyName) {
+    if (!this.fullName.trim() || !this.workEmail.trim() || !this.password || !this.companyName.trim()) {
       const msg = 'Please fill out all required fields marked with *.';
       this.errorMessage.set(msg);
       this.notificationService.showError('Registration Failed', msg);
@@ -104,81 +102,73 @@ export class RegisterComponent implements OnInit {
     this.isLoading.set(true);
     this.errorMessage.set(null);
 
-    this.authService.register({
-      email: this.workEmail,
-      password: this.password,
-      full_name: this.fullName,
-      workspace_name: this.companyName
-    }).subscribe({
-      next: () => {
-        this.provisionWorkspaceAndNavigate();
-      },
-      error: (err) => {
-        const status = err?.status;
-        if (status && status >= 400 && status < 500) {
+    const teamMeta = this.teamSizeOptions.find(t => t.id === this.selectedTeamSize());
+    const wsName = this.companyName.trim();
+
+    this.authService
+      .register({
+        email: this.workEmail.trim(),
+        password: this.password,
+        full_name: this.fullName.trim(),
+        workspace_name: wsName,
+        industry: this.industrySector || 'B2B SaaS / Enterprise Software',
+        brand_description: teamMeta
+          ? `${wsName} (${teamMeta.label} — ${teamMeta.subtitle})`
+          : `${wsName} autonomous workspace`
+      })
+      .subscribe({
+        next: (res) => {
           this.isLoading.set(false);
-          const msg = err?.error?.detail || 'Unable to register with this email. It may already exist.';
+          this.notificationService.showSuccess(
+            'Account & Workspace Created',
+            `Welcome ${res.user.full_name}! "${wsName}" and your AI Co-Founder Alex are ready.`,
+            `EMAIL • ${res.user.email}`
+          );
+          this.navigateAfterRegister();
+        },
+        error: (err) => {
+          this.isLoading.set(false);
+          const msg =
+            err?.error?.detail ||
+            (err?.status === 0
+              ? 'Unable to connect to server. Please check your internet connection.'
+              : 'Unable to complete registration. This email may already be in use.');
           this.errorMessage.set(msg);
           this.notificationService.showError('Registration Rejected', msg);
-          return;
         }
-        if (this.authService.isEmailRegistered(this.workEmail)) {
-          this.isLoading.set(false);
-          const msg = `An account for ${this.workEmail} is already registered. Please sign in instead.`;
-          this.errorMessage.set(msg);
-          this.notificationService.showWarning('Account Already Exists', msg);
-          return;
-        }
-        this.authService.setDevFallbackSession(this.workEmail, this.fullName, this.password, 'REGISTER', this.companyName);
-        this.provisionWorkspaceAndNavigate();
-      }
-    });
-  }
-
-  private provisionWorkspaceAndNavigate(): void {
-    const wsName = this.companyName.trim() || 'My Workspace';
-    this.workspaceService.createWorkspace({
-      name: wsName,
-      industry: this.industrySector || 'B2B SaaS / Enterprise Software',
-      brand_description: `${wsName} autonomous workspace`,
-      target_audience: 'Enterprise & Mid-Market customers'
-    }).subscribe({
-      next: () => {
-        this.isLoading.set(false);
-        this.notificationService.showSuccess(
-          'Account & Workspace Created',
-          `Welcome ${this.fullName}! "${wsName}" is provisioned and ready.`,
-          `EMAIL • ${this.workEmail}`
-        );
-        this.navigateAfterRegister();
-      },
-      error: () => {
-        this.isLoading.set(false);
-        this.notificationService.showSuccess(
-          'Account & Workspace Created',
-          `Welcome ${this.fullName}! "${wsName}" is provisioned and ready.`,
-          `EMAIL • ${this.workEmail}`
-        );
-        this.navigateAfterRegister();
-      }
-    });
+      });
   }
 
   continueWithGoogle(): void {
-    if (!this.adminService.siteConfig().allowPublicSignup) {
+    if (!this.adminService.siteConfig().allow_public_signup) {
       const msg = 'Public registration is currently paused by the site administrator.';
       this.errorMessage.set(msg);
       this.notificationService.showWarning('Registration Paused', msg, 'ADMIN POLICY');
       return;
     }
-    this.authService.setDevFallbackSession('sarah.mansour@workspace.io', 'Sarah Mansour', undefined, 'GOOGLE_AUTH', 'Acme Corp');
-    this.isLoading.set(false);
-    this.notificationService.showSuccess(
-      'Account Created via Google',
-      'Signed in as Sarah Mansour and prepared your workspace.',
-      'OAUTH • sarah.mansour@workspace.io'
-    );
-    this.navigateAfterRegister();
+
+    this.isLoading.set(true);
+    this.errorMessage.set(null);
+    const params = this.queryParams();
+    if (params['returnUrl']) {
+      sessionStorage.setItem('mwz_google_return_url', params['returnUrl']);
+    } else {
+      sessionStorage.removeItem('mwz_google_return_url');
+    }
+    sessionStorage.setItem('mwz_google_auth_mode', 'register');
+
+    const redirectUri = `${window.location.origin}/auth/google/callback`;
+    this.authService.getGoogleAuthUrl(redirectUri).subscribe({
+      next: (res) => {
+        window.location.href = res.authorization_url;
+      },
+      error: (err) => {
+        this.isLoading.set(false);
+        const msg = err?.error?.detail || 'Google OAuth registration is unavailable right now.';
+        this.errorMessage.set(msg);
+        this.notificationService.showError('Google Sign-Up Unavailable', msg);
+      }
+    });
   }
 
   private navigateAfterRegister(): void {

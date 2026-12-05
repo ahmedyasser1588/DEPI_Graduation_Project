@@ -1,8 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AgentService } from '../../core/services/agent.service';
+import { ApprovalService } from '../../core/services/approval.service';
 import { AuthService } from '../../core/services/auth.service';
 import { ChatService } from '../../core/services/chat.service';
 import { DeliverableService } from '../../core/services/deliverable.service';
@@ -10,15 +11,11 @@ import { KnowledgeService } from '../../core/services/knowledge.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 import { HiredAgent } from '../../models/agent.model';
+import { ApprovalResponse } from '../../models/approval.model';
+import { ChatMarketplaceUpsell } from '../../models/chat.model';
 import { Deliverable } from '../../models/deliverable.model';
 import { DeliverableCardComponent } from '../../shared/components/deliverable-card/deliverable-card.component';
 import { copyTextToClipboard } from '../../shared/helper/helper';
-
-export interface ReActStep {
-  phase: 'THOUGHT' | 'ACTION' | 'OBSERVATION';
-  text: string;
-  codeSnippet?: string;
-}
 
 @Component({
   selector: 'app-chat-studio',
@@ -31,11 +28,13 @@ export class ChatStudioComponent implements OnInit {
   readonly authService = inject(AuthService);
   readonly agentService = inject(AgentService);
   readonly chatService = inject(ChatService);
+  readonly approvalService = inject(ApprovalService);
   readonly deliverableService = inject(DeliverableService);
   readonly knowledgeService = inject(KnowledgeService);
   readonly workspaceService = inject(WorkspaceService);
   private readonly notificationService = inject(NotificationService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
 
   draftMessage = '';
   revisionNotes = '';
@@ -54,13 +53,21 @@ export class ChatStudioComponent implements OnInit {
   readonly documents = this.knowledgeService.documents;
   readonly deliverables = this.deliverableService.deliverables;
 
+  private get wsId(): string {
+    return (
+      this.workspaceService.activeWorkspace()?.id ||
+      this.authService.currentUser()?.current_active_workspace_id ||
+      ''
+    );
+  }
+
   readonly userDisplayName = computed(
     () => this.authService.currentUser()?.full_name || 'Workspace Founder'
   );
   readonly userInitials = this.authService.userInitials;
 
   readonly workspaceRagNamespace = computed(() => {
-    const raw = this.workspaceService.activeWorkspace()?.name || 'Acme_Corp';
+    const raw = this.workspaceService.activeWorkspace()?.name || 'Workspace';
     return 'ChromaDB:' + raw.replace(/[^a-zA-Z0-9]+/g, '_');
   });
 
@@ -69,14 +76,14 @@ export class ChatStudioComponent implements OnInit {
     return this.conversations().find((c) => c.id === id) || this.conversations()[0] || null;
   });
 
-  readonly activeAgent = computed<HiredAgent>(() => {
+  readonly activeAgent = computed<HiredAgent | null>(() => {
     const conv = this.activeConversation();
     const list = this.workforce();
     if (conv) {
       const byId = list.find((a) => a.id === conv.hired_agent_id);
       if (byId) return byId;
     }
-    return list[0];
+    return list[0] || null;
   });
 
   readonly activeDeliverable = computed<Deliverable | null>(() => {
@@ -106,32 +113,29 @@ export class ChatStudioComponent implements OnInit {
     if (role.includes('financial')) {
       return ['Stress-Test Runway 18mo', 'Calculate Net Burn Delta', 'Update Cap Table Scenario'];
     }
-    return ['Audit Roster Deliverables', 'Synthesize Q2 Executive Brief', 'Flag Approval Bottlenecks'];
-  });
-
-  readonly defaultReactSteps = computed<ReActStep[]>(() => {
-    const agent = this.activeAgent();
-    const docName = this.selectedAttachmentName() || this.documents()[0]?.filename || 'Company_Pricing_2025.pdf';
-    return [
-      {
-        phase: 'THOUGHT',
-        text: `Analyzing grounded workspace artifact ${docName} via ChromaDB vector retrieval. Parsing strategic constraints and target unit economics.`
-      },
-      {
-        phase: 'ACTION',
-        text: 'execute ',
-        codeSnippet: `synthesize_domain_playbook(agent="${agent?.name || 'Alex'}", grounding="chroma_v4", strict_citation=true)`
-      },
-      {
-        phase: 'OBSERVATION',
-        text: 'Verified high-confidence context chunks (cosine > 0.89). Structured deliverable staged for executive review and approval.'
-      }
-    ];
+    if (role.includes('research')) {
+      return ['Analyze Top 3 Competitors', 'Size TAM SAM SOM Market', 'Build ICP Matrix'];
+    }
+    if (role.includes('pitch')) {
+      return ['Outline 12-Slide Pitch Deck', 'Simulate VC Diligence Q&A', 'Refine Executive Storyline'];
+    }
+    return ['Audit Roster Deliverables', 'Synthesize Q2 Executive Brief', 'Coordinate Next Sprint'];
   });
 
   readonly primaryGroundedDoc = computed(
-    () => this.selectedAttachmentName() || this.documents()[0]?.filename || 'Acme_Enterprise_Pricing_2025.pdf'
+    () => this.selectedAttachmentName() || this.documents()[0]?.filename || 'Workspace Brand Context'
   );
+
+  constructor() {
+    effect(() => {
+      const wsId = this.wsId;
+      if (wsId && this.authService.isAuthenticated()) {
+        this.knowledgeService.getDocuments(wsId).subscribe({ error: () => {} });
+        this.deliverableService.getDeliverables(wsId).subscribe({ error: () => {} });
+        this.chatService.loadConversations(wsId).subscribe({ error: () => {} });
+      }
+    });
+  }
 
   ngOnInit(): void {
     const convParam = this.route.snapshot.paramMap.get('conversationId');
@@ -142,58 +146,87 @@ export class ChatStudioComponent implements OnInit {
       this.selectedDeliverableId.set(deliverableQuery);
     }
 
-    if (convParam) {
-      this.chatService.selectConversation(convParam);
+    if (convParam && this.wsId) {
+      this.chatService.selectConversation(this.wsId, convParam);
     } else if (agentQuery) {
       const target = this.workforce().find((a) => a.id === agentQuery);
       if (target) {
-        const conv = this.chatService.getOrCreateConversationForAgent(target);
-        this.chatService.selectConversation(conv.id);
+        this.switchAgent(target);
       }
     }
   }
 
   switchAgent(agent: HiredAgent): void {
-    const conv = this.chatService.getOrCreateConversationForAgent(agent);
-    this.chatService.selectConversation(conv.id);
-    const matchingDeliv = this.deliverables().find((d) => d.hired_agent_id === agent.id);
-    if (matchingDeliv) {
-      this.selectedDeliverableId.set(matchingDeliv.id);
-    }
+    this.chatService.openChatWithAgent(agent).subscribe({
+      next: () => {
+        const matchingDeliv = this.deliverables().find((d) => d.hired_agent_id === agent.id);
+        if (matchingDeliv) {
+          this.selectedDeliverableId.set(matchingDeliv.id);
+        }
+      },
+      error: (err) => {
+        this.notificationService.showError(
+          'Conversation Error',
+          err?.error?.detail || `Could not open conversation with ${agent.name}.`
+        );
+      }
+    });
   }
 
   applyDirective(directive: string): void {
     const agentName = this.activeAgent()?.name || 'Alex';
-    this.draftMessage = `${agentName}, ${directive.toLowerCase()} using our grounded workspace documents and structure the output for approval.`;
+    this.draftMessage = `${agentName}, ${directive.toLowerCase()} using our workspace context and deliverables.`;
+  }
+
+  useSuggestion(suggestion: string): void {
+    this.draftMessage = suggestion;
+    this.sendPrompt();
   }
 
   toggleAttachment(filename: string): void {
-    if (this.selectedAttachmentName() === filename) {
-      this.selectedAttachmentName.set('');
-    } else {
-      this.selectedAttachmentName.set(filename);
-    }
+    this.selectedAttachmentName.set(this.selectedAttachmentName() === filename ? '' : filename);
     this.showAttachmentPicker.set(false);
   }
 
-  sendPrompt(): void {
+  async sendPrompt(): Promise<void> {
     const trimmed = this.draftMessage.trim();
-    if (!trimmed || this.isSending()) return;
+    const wsId = this.wsId;
+    const agent = this.activeAgent();
+    if (!trimmed || this.isSending() || !wsId || !agent) return;
 
     this.isSending.set(true);
     this.draftMessage = '';
-    const agent = this.activeAgent();
 
-    this.chatService.sendMessage(trimmed, agent).subscribe({
-      next: () => {
-        this.isSending.set(false);
-        this.notify('Autonomous response grounded in ChromaDB.');
-      },
-      error: () => {
-        this.isSending.set(false);
-        this.notificationService.showError('Message Dispatch Failed', 'Unable to reach agent runtime. Please retry.');
+    try {
+      let conv = this.activeConversation();
+      if (!conv || conv.hired_agent_id !== agent.id) {
+        conv = await new Promise((resolve, reject) => {
+          this.chatService.openChatWithAgent(agent).subscribe({ next: resolve, error: reject });
+        });
       }
-    });
+
+      const convId = conv!.id;
+      try {
+        await this.chatService.streamMessage(wsId, convId, trimmed, agent.name);
+        this.notify('Response streamed from Mowuzzuf.ai kernel.');
+      } catch {
+        // Fallback to non-streaming /send if stream transport fails
+        await new Promise<void>((resolve, reject) => {
+          this.chatService.sendMessageSync(wsId, convId, trimmed).subscribe({
+            next: () => resolve(),
+            error: reject
+          });
+        });
+        this.notify('Response received.');
+      }
+    } catch {
+      this.notificationService.showError(
+        'Message Dispatch Failed',
+        'Unable to reach agent runtime. Please retry.'
+      );
+    } finally {
+      this.isSending.set(false);
+    }
   }
 
   onComposerKeydown(event: KeyboardEvent): void {
@@ -216,52 +249,133 @@ export class ChatStudioComponent implements OnInit {
     this.selectedDeliverableId.set(id);
   }
 
+  hireUpsellAgent(upsell: ChatMarketplaceUpsell): void {
+    const catalogId = upsell.recommended_agent_id || upsell.catalog_id || upsell.agent_id;
+    const wsId = this.wsId;
+    if (!catalogId || !wsId) {
+      this.router.navigate(['/marketplace']);
+      return;
+    }
+
+    this.agentService.hireAgent(wsId, { catalog_id: catalogId }).subscribe({
+      next: (hired) => {
+        this.notify(`Hired ${hired.name} into workspace!`);
+        this.switchAgent(hired);
+      },
+      error: (err) => {
+        this.notificationService.showError('Hire Failed', err?.error?.detail || 'Could not hire recommended specialist.');
+      }
+    });
+  }
+
+  reviewInlineApproval(approval: ApprovalResponse, decision: 'approve' | 'reject'): void {
+    const wsId = this.wsId;
+    if (!wsId || !approval?.id) return;
+
+    this.approvalService.reviewApproval(wsId, approval.id, { decision }).subscribe({
+      next: (updated) => {
+        approval.status = updated.status;
+        this.notify(
+          decision === 'approve'
+            ? `Approved ${approval.action_type.replaceAll('_', ' ')}.`
+            : `Rejected ${approval.action_type.replaceAll('_', ' ')}.`
+        );
+      },
+      error: (err) => {
+        this.notificationService.showError('Approval Error', err?.error?.detail || 'Could not submit review.');
+      }
+    });
+  }
+
   approveCurrentDeliverable(deliverableId?: string): void {
     const targetId = deliverableId || this.activeDeliverable()?.id;
-    if (!targetId) return;
-    this.deliverableService.updateDeliverableStatus(targetId, 'APPROVED').subscribe(() => {
-      this.showRevisionBox.set(false);
-      this.notify('Deliverable approved and signed off.');
+    const wsId = this.wsId;
+    if (!targetId || !wsId) return;
+
+    this.deliverableService.updateDeliverable(wsId, targetId, { status: 'approved' }).subscribe({
+      next: () => {
+        this.showRevisionBox.set(false);
+        this.notify('Deliverable approved and signed off.');
+      },
+      error: (err) => {
+        this.notificationService.showError('Approval Failed', err?.error?.detail || 'Could not approve deliverable.');
+      }
     });
   }
 
   submitRevision(deliverableId?: string, presetNotes?: string): void {
     const targetId = deliverableId || this.activeDeliverable()?.id;
     const notes = (presetNotes ?? this.revisionNotes).trim();
-    if (!targetId) return;
+    const wsId = this.wsId;
+    if (!targetId || !wsId) return;
     if (!notes) {
       this.notificationService.showError('Revision Notes Required', 'Please specify what edits you want before submitting a revision.');
       return;
     }
-    this.deliverableService.updateDeliverableStatus(targetId, 'NEEDS_WORK', notes).subscribe(() => {
-      this.revisionNotes = '';
-      this.showRevisionBox.set(false);
-      this.notify('Revision directive queued for agent.');
-    });
+    this.deliverableService
+      .updateDeliverable(wsId, targetId, { status: 'needs_work', user_feedback: notes })
+      .subscribe({
+        next: () => {
+          this.revisionNotes = '';
+          this.showRevisionBox.set(false);
+          this.notify('Revision directive saved for agent.');
+        },
+        error: (err) => {
+          this.notificationService.showError('Revision Failed', err?.error?.detail || 'Could not submit revision.');
+        }
+      });
   }
 
   syncCurrentDeliverable(): void {
     const target = this.activeDeliverable();
-    if (!target) return;
-    this.deliverableService.syncToNotion(target.id).subscribe(() => {
-      this.notify('Synced structured asset to Notion workspace.');
+    const wsId = this.wsId;
+    if (!target || !wsId) return;
+    this.deliverableService.syncToNotion(wsId, target.id).subscribe({
+      next: (res) => {
+        if (res.requires_integration_setup) {
+          this.notificationService.showWarning(
+            'Notion Not Connected',
+            res.note || 'Connect Notion in Integrations Hub first.'
+          );
+          return;
+        }
+        this.notify(res.note || 'Synced structured asset to Notion workspace.');
+      },
+      error: (err) => {
+        this.notificationService.showError('Notion Sync Failed', err?.error?.detail || 'Could not sync to Notion.');
+      }
     });
   }
 
   exportDeliverableSummary(): void {
     const target = this.activeDeliverable();
-    if (!target) return;
-    copyTextToClipboard(`${target.title}\n\n${target.content_markdown}`);
-    this.notify('Deliverable Markdown copied for PDF/Docs export.');
+    const wsId = this.wsId;
+    if (!target || !wsId) return;
+
+    this.deliverableService.exportDeliverable(wsId, target.id).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `${target.tracking_code || target.id}.md`;
+        anchor.click();
+        URL.revokeObjectURL(url);
+        this.notify('Deliverable file exported.');
+      },
+      error: () => {
+        copyTextToClipboard(`${target.title}\n\n${target.content_markdown || target.content || ''}`);
+        this.notify('Deliverable Markdown copied to clipboard.');
+      }
+    });
   }
 
   getStatusBadgeClass(status: string): string {
     switch (status) {
-      case 'APPROVED':
+      case 'approved':
         return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-      case 'SYNCED_TO_INTEGRATION':
+      case 'synced_to_integration':
         return 'bg-indigo-50 text-indigo-700 border-indigo-200';
-      case 'NEEDS_WORK':
+      case 'needs_work':
         return 'bg-rose-50 text-rose-700 border-rose-200';
       default:
         return 'bg-amber-50 text-amber-700 border-amber-200';
@@ -270,11 +384,11 @@ export class ChatStudioComponent implements OnInit {
 
   getStatusLabel(status: string): string {
     switch (status) {
-      case 'APPROVED':
+      case 'approved':
         return 'Approved';
-      case 'SYNCED_TO_INTEGRATION':
+      case 'synced_to_integration':
         return 'Synced to Notion';
-      case 'NEEDS_WORK':
+      case 'needs_work':
         return 'Needs Revision';
       default:
         return 'Draft';
@@ -284,7 +398,7 @@ export class ChatStudioComponent implements OnInit {
   formatTimestamp(iso?: string): string {
     if (!iso) return 'Just now';
     const dt = new Date(iso);
-    if (isNaN(dt.getTime())) return '10:42 AM';
+    if (isNaN(dt.getTime())) return 'Recent';
     return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
 

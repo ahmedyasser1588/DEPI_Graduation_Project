@@ -7,7 +7,7 @@
         SESSION ACTIVE
       </span>
       <span class="text-slate-600">
-        Grounded Agent: <strong class="text-slate-900">{{ activeAgent().name }}</strong> ({{ activeAgent().title }})
+        Grounded Agent: <strong class="text-slate-900">{{ activeAgent()?.name || 'Alex' }}</strong> ({{ activeAgent()?.title || 'AI Cofounder' }})
       </span>
       <span class="hidden sm:inline-block rounded-md bg-slate-100 px-2 py-0.5 text-slate-600 border border-slate-200">
         RAG: {{ workspaceRagNamespace() }}
@@ -15,10 +15,9 @@
     </div>
 
     <div class="flex items-center gap-3 text-[11px] font-mono text-slate-500">
-      <span>Context Window: <strong class="text-slate-800">8.4k / 128k</strong></span>
-      <span class="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-indigo-700 font-semibold">
-        LATENCY 410MS
-      </span>
+      <a routerLink="/approvals" class="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-amber-800 font-semibold hover:bg-amber-100 transition-colors">
+        HITL Queue: {{ approvalService.pendingCount() }} Pending
+      </a>
     </div>
   </div>
 
@@ -37,25 +36,29 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-3">
             <div class="relative">
-              <img [src]="activeAgent().avatar_url" [alt]="activeAgent().name" class="h-11 w-11 rounded-xl object-cover border border-slate-200 bg-slate-100" />
+              <img
+                [src]="activeAgent()?.avatar_url || 'assets/agents/alex.jpg'"
+                [alt]="activeAgent()?.name || 'Agent'"
+                class="h-11 w-11 rounded-xl object-cover border border-slate-200 bg-slate-100"
+              />
               <span class="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 border-2 border-white"></span>
             </div>
             <div>
               <div class="flex items-center gap-2">
-                <h1 class="text-base font-bold text-slate-900">{{ activeAgent().name }}</h1>
+                <h1 class="text-base font-bold text-slate-900">{{ activeAgent()?.name || 'Loading...' }}</h1>
                 <span class="rounded-md px-2 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider"
-                  [ngClass]="activeAgent().category === 'orchestrator' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'">
-                  {{ activeAgent().category === 'orchestrator' ? 'SUPERVISOR' : 'AI SPECIALIST' }}
+                  [ngClass]="activeAgent()?.category === 'cofounder_orchestrator' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'">
+                  {{ activeAgent()?.category === 'cofounder_orchestrator' ? 'SUPERVISOR' : 'AI SPECIALIST' }}
                 </span>
               </div>
-              <p class="text-xs text-slate-500">{{ activeAgent().title }} &bull; Enterprise Outbound Protocol</p>
+              <p class="text-xs text-slate-500">{{ activeAgent()?.title || 'Select an AI employee to chat' }}</p>
             </div>
           </div>
 
           <div class="flex items-center gap-2">
             <span class="text-xs font-mono text-slate-500">
               Compute Seat:
-              <strong class="text-slate-900">{{ activeAgent().monthly_price === 0 ? 'Included' : ('$' + activeAgent().monthly_price + '/mo Active') }}</strong>
+              <strong class="text-slate-900">{{ (activeAgent()?.monthly_price || 0) === 0 ? 'Included' : ('$' + activeAgent()?.monthly_price + '/mo Active') }}</strong>
             </span>
           </div>
         </div>
@@ -67,13 +70,14 @@
             *ngFor="let emp of workforce()"
             type="button"
             (click)="switchAgent(emp)"
-            class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium border transition-colors"
-            [ngClass]="emp.id === activeAgent().id
+            class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium border transition-colors cursor-pointer"
+            [ngClass]="emp.id === activeAgent()?.id
               ? 'bg-[#4F46E5] text-white border-[#4F46E5] shadow-sm'
               : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40'">
-            <span class="h-1.5 w-1.5 rounded-full" [ngClass]="emp.id === activeAgent().id ? 'bg-emerald-300' : 'bg-emerald-500'"></span>
+            <span class="h-1.5 w-1.5 rounded-full" [ngClass]="emp.id === activeAgent()?.id ? 'bg-emerald-300' : 'bg-emerald-500'"></span>
             {{ emp.name }}
           </button>
+          <a routerLink="/marketplace" class="text-[11px] font-semibold text-indigo-600 hover:underline ml-1">+ Hire</a>
         </div>
 
         <!-- Directives Strip -->
@@ -83,7 +87,7 @@
             *ngFor="let dir of activeDirectives()"
             type="button"
             (click)="applyDirective(dir)"
-            class="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 px-2.5 py-1 text-[11px] font-mono text-slate-700 transition-colors">
+            class="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 px-2.5 py-1 text-[11px] font-mono text-slate-700 transition-colors cursor-pointer">
             <svg class="h-3 w-3 text-[#4F46E5]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
             </svg>
@@ -94,24 +98,21 @@
 
       <!-- Conversation Timeline -->
       <div class="flex-1 overflow-y-auto px-5 py-5 space-y-5 chat-scroll-area">
-        <ng-container *ngFor="let msg of activeMessages(); let idx = index">
+        <div *ngIf="activeMessages().length === 0" class="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center space-y-2">
+          <p class="text-sm font-bold text-slate-900">Start chatting with {{ activeAgent()?.name || 'Alex' }}</p>
+          <p class="text-xs text-slate-500">Click one of the quick directives above or type your prompt below to begin streaming.</p>
+        </div>
+
+        <ng-container *ngFor="let msg of activeMessages()">
           <!-- Founder / User Bubble -->
-          <div *ngIf="msg.sender === 'USER'" class="flex justify-end items-start gap-2.5">
+          <div *ngIf="msg.sender === 'user' || $any(msg.sender) === 'USER'" class="flex justify-end items-start gap-2.5">
             <div class="max-w-xl space-y-1.5">
               <div class="flex items-center justify-end gap-2 text-[11px] text-slate-400 font-mono">
                 <span>You ({{ userDisplayName() }})</span>
                 <span>{{ formatTimestamp(msg.created_at) }}</span>
               </div>
-              <div class="rounded-2xl rounded-tr-sm bg-[#4F46E5] px-4 py-3 text-sm text-white shadow-sm leading-relaxed">
+              <div class="rounded-2xl rounded-tr-sm bg-[#4F46E5] px-4 py-3 text-sm text-white shadow-sm leading-relaxed whitespace-pre-line">
                 {{ msg.content }}
-              </div>
-              <div class="flex justify-end">
-                <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-mono text-emerald-700">
-                  <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-                  </svg>
-                  Grounded with {{ primaryGroundedDoc() }}
-                </span>
               </div>
             </div>
             <div class="mt-5 h-8 w-8 shrink-0 rounded-full bg-indigo-100 border border-indigo-200 text-[#4F46E5] text-xs font-bold flex items-center justify-center">
@@ -119,122 +120,128 @@
             </div>
           </div>
 
-          <!-- Agent / Supervisor ReAct Trace + Response -->
-          <div *ngIf="msg.sender !== 'USER'" class="space-y-3">
-            <!-- Collapsible ReAct Autonomous Engine Execution Trace -->
-            <div class="rounded-xl border border-indigo-200/80 bg-white shadow-xs overflow-hidden">
+          <!-- Agent Response Card -->
+          <div *ngIf="msg.sender !== 'user' && $any(msg.sender) !== 'USER'" class="space-y-3">
+            <!-- Thought / Tool Trace if provided -->
+            <div *ngIf="msg.thought_process" class="rounded-xl border border-indigo-200/80 bg-white shadow-xs overflow-hidden">
               <button
                 type="button"
                 (click)="toggleReactTrace()"
-                class="w-full flex items-center justify-between px-4 py-2.5 bg-indigo-50/70 hover:bg-indigo-50 transition-colors text-left">
-                <div class="flex items-center gap-2">
-                  <svg class="h-4 w-4 text-[#4F46E5]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                  </svg>
-                  <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-indigo-800">
-                    REACT AUTONOMOUS ENGINE &bull; COMPLETED EXECUTION TRACE
-                  </span>
-                </div>
-                <span class="text-[11px] font-mono text-slate-500">
-                  3 internal reasoning actions &bull; {{ reactExpanded() ? 'Hide' : 'Show' }}
+                class="w-full flex items-center justify-between px-4 py-2 bg-indigo-50/70 hover:bg-indigo-50 transition-colors text-left cursor-pointer">
+                <span class="text-[10px] font-mono font-bold uppercase tracking-wider text-indigo-800">
+                  AGENT REASONING TRACE
                 </span>
+                <span class="text-[10px] font-mono text-slate-500">{{ reactExpanded() ? 'Hide' : 'Show' }}</span>
               </button>
-
-              <div *ngIf="reactExpanded()" class="divide-y divide-slate-100 px-4 py-2.5 text-xs font-mono space-y-2 bg-slate-50/50">
-                <div *ngFor="let step of defaultReactSteps()" class="pt-2 first:pt-0 flex items-start gap-2.5">
-                  <span class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold"
-                    [ngClass]="step.phase === 'THOUGHT'
-                      ? 'bg-slate-200 text-slate-700'
-                      : step.phase === 'ACTION'
-                        ? 'bg-indigo-100 text-indigo-700'
-                        : 'bg-emerald-100 text-emerald-700'">
-                    {{ step.phase }}:
-                  </span>
-                  <div class="text-slate-600 leading-relaxed break-words">
-                    {{ step.text }}
-                    <code *ngIf="step.codeSnippet" class="rounded bg-indigo-50 px-1.5 py-0.5 text-[#4F46E5] font-semibold">
-                      {{ step.codeSnippet }}
-                    </code>
-                  </div>
-                </div>
+              <div *ngIf="reactExpanded()" class="px-4 py-2.5 text-xs font-mono text-slate-600 bg-slate-50/50 whitespace-pre-wrap">
+                {{ msg.thought_process }}
               </div>
             </div>
 
-            <!-- Agent Response Card -->
             <div class="flex items-start gap-3">
-              <img [src]="activeAgent().avatar_url" [alt]="msg.sender_name" class="h-8 w-8 rounded-lg object-cover border border-slate-200 mt-1 shrink-0" />
-              <div class="flex-1 space-y-2">
+              <img [src]="activeAgent()?.avatar_url || 'assets/agents/alex.jpg'" [alt]="msg.sender_name" class="h-8 w-8 rounded-lg object-cover border border-slate-200 mt-1 shrink-0" />
+              <div class="flex-1 space-y-2.5 min-w-0">
                 <div class="flex items-center gap-2 text-[11px] font-mono text-slate-500">
-                  <strong class="text-slate-800">{{ msg.sender_name || activeAgent().name }}</strong>
-                  <span>&bull; Grounded in ChromaDB</span>
-                  <span>&bull; {{ formatTimestamp(msg.created_at) }}</span>
+                  <strong class="text-slate-800">{{ msg.sender_name || activeAgent()?.name }}</strong>
+                  <span *ngIf="msg.live_status" class="text-indigo-600 font-semibold">&bull; {{ msg.live_status }}</span>
+                  <span *ngIf="!msg.live_status">&bull; {{ formatTimestamp(msg.created_at) }}</span>
                 </div>
 
-                <div class="rounded-2xl rounded-tl-sm border border-slate-200 bg-white p-4 shadow-xs space-y-4">
-                  <p class="text-sm text-slate-700 leading-relaxed whitespace-pre-line">{{ msg.content }}</p>
+                <div class="rounded-2xl rounded-tl-sm border border-slate-200 bg-white p-4 shadow-xs space-y-3.5">
+                  <p class="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                    {{ msg.content }}<span *ngIf="msg.is_streaming" class="inline-block w-1.5 h-4 ml-1 bg-indigo-600 animate-pulse align-middle"></span>
+                  </p>
 
-                  <!-- Structured Strategic Callout -->
-                  <div class="rounded-xl border-l-4 border-[#4F46E5] bg-indigo-50/50 px-3.5 py-2.5 text-xs italic text-slate-700">
-                    "Every strategic claim in this draft references verified company economics indexed in ChromaDB so downstream teams and approvals remain deterministic."
-                  </div>
-
-                  <!-- Linked Deliverable Preview Strip -->
-                  <div *ngIf="activeDeliverable() as deliv" class="rounded-xl border border-indigo-200 bg-indigo-50/40 px-3.5 py-3 flex flex-wrap items-center justify-between gap-3">
-                    <div class="flex items-center gap-2.5">
-                      <div class="h-8 w-8 rounded-lg bg-white border border-indigo-200 flex items-center justify-center text-[#4F46E5]">
-                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                        </svg>
-                      </div>
-                      <div>
-                        <p class="text-xs font-bold text-slate-900">Deliverable Built: {{ deliv.title }}</p>
-                        <p class="text-[11px] font-mono text-slate-500">
-                          Tracking Code: <span class="text-indigo-700 font-semibold">{{ deliv.tracking_code }}</span> &bull; {{ getStatusLabel(deliv.status) }}
-                        </p>
-                      </div>
+                  <!-- Inline Deliverables Created in this Turn -->
+                  <div *ngFor="let deliv of (msg.deliverables || [])" class="rounded-xl border border-indigo-200 bg-indigo-50/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p class="text-xs font-bold text-slate-900">{{ deliv.title }}</p>
+                      <p class="text-[11px] font-mono text-slate-500">
+                        Code: <span class="text-indigo-700 font-semibold">{{ deliv.tracking_code }}</span> &bull; {{ getStatusLabel(deliv.status) }}
+                      </p>
                     </div>
                     <button
                       type="button"
                       (click)="selectDeliverable(deliv.id)"
-                      class="rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white px-3 py-1.5 text-xs font-semibold transition-colors">
-                      View Doc →
+                      class="rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] text-white px-3 py-1.5 text-xs font-semibold cursor-pointer">
+                      Inspect →
+                    </button>
+                  </div>
+
+                  <!-- Inline HITL Pending Approval Card -->
+                  <div *ngIf="msg.metadata?.pending_approval as appr" class="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-[10px] font-mono font-bold uppercase text-amber-800">
+                        HITL APPROVAL REQUIRED • {{ appr.destination_platform || appr.action_type }}
+                      </span>
+                      <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-white border border-amber-200 text-amber-800 uppercase">
+                        {{ appr.status || 'pending' }}
+                      </span>
+                    </div>
+                    <p class="text-xs text-slate-700">{{ appr.context_summary || appr.justification_reason || 'External action staged for your review.' }}</p>
+                    <div class="flex flex-wrap items-center gap-2" *ngIf="(appr.status || 'pending') === 'pending'">
+                      <button
+                        type="button"
+                        (click)="reviewInlineApproval(appr, 'approve')"
+                        class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
+                        ✓ Approve &amp; Execute
+                      </button>
+                      <button
+                        type="button"
+                        (click)="reviewInlineApproval(appr, 'reject')"
+                        class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-semibold cursor-pointer">
+                        Reject
+                      </button>
+                      <a routerLink="/approvals" class="text-xs font-semibold text-indigo-700 hover:underline ml-auto">
+                        Edit in Approval Center →
+                      </a>
+                    </div>
+                  </div>
+
+                  <!-- Marketplace Specialist Upsell Card -->
+                  <div *ngIf="msg.metadata?.marketplace_upsell as upsell" class="rounded-xl border border-indigo-200 bg-gradient-to-r from-indigo-50 to-slate-50 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div class="text-[10px] font-mono font-bold uppercase text-indigo-700">RECOMMENDED SPECIALIST</div>
+                      <div class="text-xs font-bold text-slate-900">
+                        {{ upsell.agent_name || 'AI Specialist' }} — {{ upsell.title || 'Domain Expert' }}
+                      </div>
+                      <p *ngIf="upsell.reason" class="text-[11px] text-slate-600 mt-0.5">{{ upsell.reason }}</p>
+                    </div>
+                    <button
+                      type="button"
+                      (click)="hireUpsellAgent(upsell)"
+                      class="btn-primary px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
+                      {{ upsell.already_hired ? 'Open Chat →' : ('Hire Specialist ($' + (upsell.monthly_price ?? 5) + '/mo)') }}
+                    </button>
+                  </div>
+
+                  <!-- Follow-up Suggestion Chips -->
+                  <div *ngIf="msg.metadata?.follow_up_suggestions?.length" class="flex flex-wrap gap-1.5 pt-1">
+                    <button
+                      *ngFor="let sug of msg.metadata?.follow_up_suggestions"
+                      type="button"
+                      (click)="useSuggestion(sug)"
+                      class="px-2.5 py-1 rounded-full bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-[11px] text-slate-700 hover:text-indigo-700 transition-colors cursor-pointer">
+                      {{ sug }}
                     </button>
                   </div>
 
                   <!-- Card Footer Actions -->
                   <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-                    <div class="flex items-center gap-3">
-                      <button type="button" (click)="notify('Marked response as helpful for memory calibration.')" class="inline-flex items-center gap-1 hover:text-indigo-600 font-medium">
-                        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                          <path stroke-linecap="round" stroke-linejoin="round" d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3" />
-                        </svg>
-                        Helpful
-                      </button>
-                      <button type="button" (click)="copyMessageContent(msg.content)" class="inline-flex items-center gap-1 hover:text-indigo-600 font-medium">
-                        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                          <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                        </svg>
-                        Copy
-                      </button>
-                    </div>
-                    <span class="font-mono text-slate-400">Model: Claude-3.5-Sonnet-Grounded</span>
+                    <button type="button" (click)="copyMessageContent(msg.content)" class="inline-flex items-center gap-1 hover:text-indigo-600 font-medium cursor-pointer">
+                      Copy Response
+                    </button>
+                    <span class="font-mono text-slate-400">Workspace: {{ workspaceService.activeWorkspace().name }}</span>
                   </div>
                 </div>
               </div>
             </div>
           </div>
         </ng-container>
-
-        <!-- Sending Indicator -->
-        <div *ngIf="isSending()" class="flex items-center gap-2.5 text-xs font-mono text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-3">
-          <span class="h-2 w-2 rounded-full bg-indigo-600 animate-ping"></span>
-          {{ activeAgent().name }} is querying ChromaDB vectors and running ReAct reasoning steps...
-        </div>
       </div>
 
       <!-- Prompt Composer -->
       <div class="bg-white border-t border-slate-200 px-5 py-3.5 relative">
-        <!-- Knowledge Attachment Picker Popover -->
         <div *ngIf="showAttachmentPicker()" class="absolute bottom-full left-5 mb-2 w-80 rounded-xl border border-slate-200 bg-white shadow-lg p-3 z-20 space-y-2">
           <div class="flex items-center justify-between text-xs font-semibold text-slate-700">
             <span>Attach Grounded Vault Document</span>
@@ -258,7 +265,7 @@
             type="button"
             (click)="showAttachmentPicker.set(!showAttachmentPicker())"
             title="Attach Knowledge Vault file"
-            class="p-1.5 rounded-lg text-slate-500 hover:text-[#4F46E5] hover:bg-indigo-50 transition-colors">
+            class="p-1.5 rounded-lg text-slate-500 hover:text-[#4F46E5] hover:bg-indigo-50 transition-colors cursor-pointer">
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
             </svg>
@@ -268,14 +275,14 @@
             type="text"
             [(ngModel)]="draftMessage"
             (keydown)="onComposerKeydown($event)"
-            [placeholder]="'Instruct ' + activeAgent().name + ' or ask a strategic query...'"
+            [placeholder]="'Instruct ' + (activeAgent()?.name || 'Alex') + ' or ask a strategic query...'"
             class="flex-1 bg-transparent text-sm text-slate-900 placeholder-slate-400 focus:outline-none" />
 
           <button
             type="button"
             (click)="sendPrompt()"
-            [disabled]="!draftMessage.trim() || isSending()"
-            class="h-9 w-9 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] disabled:opacity-45 text-white flex items-center justify-center transition-colors shrink-0">
+            [disabled]="!draftMessage.trim() || isSending() || !activeAgent()"
+            class="h-9 w-9 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] disabled:opacity-45 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer">
             <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7" />
             </svg>
@@ -287,14 +294,13 @@
             <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
             Vector Store Synchronized: {{ primaryGroundedDoc() }}
           </span>
-          <span>Press Enter → to dispatch command</span>
+          <span>Press Enter → to stream response</span>
         </div>
       </div>
     </section>
 
     <!-- Right Column: Structured Deliverable Preview & Approval Canvas (5 cols) -->
     <aside class="lg:col-span-5 bg-white flex flex-col">
-      <!-- Deliverable Top Bar -->
       <div *ngIf="activeDeliverable() as deliv; else emptyCanvas" class="flex-1 flex flex-col">
         <div class="border-b border-slate-200 px-5 py-3.5 space-y-3 bg-white sticky top-0 z-10">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -306,7 +312,7 @@
                 {{ getStatusLabel(deliv.status) }}
               </span>
             </div>
-            <span class="text-[11px] font-mono text-slate-400">Updated 2 mins ago</span>
+            <span class="text-[11px] font-mono text-slate-400">{{ formatTimestamp(deliv.updated_at || deliv.created_at) }}</span>
           </div>
 
           <!-- Action Buttons Row -->
@@ -315,48 +321,38 @@
               <button
                 type="button"
                 (click)="showRevisionBox.set(!showRevisionBox())"
-                class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors">
-                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                </svg>
+                class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors cursor-pointer">
                 Revise
               </button>
 
               <button
                 type="button"
                 (click)="approveCurrentDeliverable(deliv.id)"
-                [disabled]="deliv.status === 'APPROVED' || deliv.status === 'SYNCED_TO_INTEGRATION'"
-                class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-55 px-3 py-1.5 text-xs font-semibold text-white transition-colors">
-                <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-                {{ deliv.status === 'APPROVED' ? 'Approved' : 'Approve' }}
+                [disabled]="deliv.status === 'approved' || deliv.status === 'synced_to_integration'"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-55 px-3 py-1.5 text-xs font-semibold text-white transition-colors cursor-pointer">
+                ✓ {{ deliv.status === 'approved' ? 'Approved' : 'Approve' }}
               </button>
 
               <button
                 type="button"
                 (click)="syncCurrentDeliverable()"
-                class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-indigo-50 hover:border-indigo-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors">
-                <svg class="h-3.5 w-3.5 text-[#4F46E5]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
-                </svg>
-                Sync: <span class="font-mono text-[11px] text-indigo-700">notion.so/{{ workspaceService.activeWorkspace().name.toLowerCase().replace(' ', '') || 'acme' }}</span>
+                class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-indigo-50 hover:border-indigo-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors cursor-pointer">
+                Sync to Notion
               </button>
             </div>
 
-            <!-- Switch Canvas View -->
             <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-medium">
               <button
                 type="button"
                 (click)="canvasMode.set('document')"
-                class="px-2 py-1 rounded-md transition-colors"
+                class="px-2 py-1 rounded-md transition-colors cursor-pointer"
                 [ngClass]="canvasMode() === 'document' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'">
                 Doc View
               </button>
               <button
                 type="button"
                 (click)="canvasMode.set('card')"
-                class="px-2 py-1 rounded-md transition-colors"
+                class="px-2 py-1 rounded-md transition-colors cursor-pointer"
                 [ngClass]="canvasMode() === 'card' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'">
                 Audit Card
               </button>
@@ -365,11 +361,11 @@
 
           <!-- Inline Revision Feedback Input -->
           <div *ngIf="showRevisionBox()" class="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-2">
-            <label class="block text-xs font-semibold text-amber-900">Revision Notes for {{ activeAgent().name }}</label>
+            <label class="block text-xs font-semibold text-amber-900">Revision Notes for {{ activeAgent()?.name }}</label>
             <textarea
               [(ngModel)]="revisionNotes"
               rows="2"
-              placeholder="Specify edits (e.g., Tighten Q2 payback window to 3 months)..."
+              placeholder="Specify edits..."
               class="w-full rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-[#4F46E5]"></textarea>
             <div class="flex justify-end gap-2">
               <button type="button" (click)="showRevisionBox.set(false)" class="px-2.5 py-1 text-xs text-slate-600">Cancel</button>
@@ -377,14 +373,14 @@
             </div>
           </div>
 
-          <!-- Switch between Deliverables in Queue -->
+          <!-- Switch between Deliverables -->
           <div *ngIf="deliverables().length > 1" class="flex items-center gap-1.5 overflow-x-auto pt-1">
             <span class="text-[10px] font-mono uppercase text-slate-400 shrink-0">CANVAS:</span>
             <button
               *ngFor="let item of deliverables()"
               type="button"
               (click)="selectDeliverable(item.id)"
-              class="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-mono border transition-colors"
+              class="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-mono border transition-colors cursor-pointer"
               [ngClass]="item.id === deliv.id ? 'bg-indigo-50 border-indigo-300 text-indigo-700 font-semibold' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'">
               {{ item.tracking_code }}
             </button>
@@ -392,95 +388,29 @@
         </div>
 
         <!-- Structured Document Preview Canvas -->
-        <div class="flex-1 overflow-y-auto p-5 space-y-6 chat-scroll-area" *ngIf="canvasMode() === 'document'">
+        <div class="flex-1 overflow-y-auto p-5 space-y-5 chat-scroll-area" *ngIf="canvasMode() === 'document'">
           <div class="space-y-2 border-b border-slate-200 pb-4">
             <span class="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-[#4F46E5]">
-              <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-              TACTICAL FIELD ASSET
+              WORKFORCE DELIVERABLE
             </span>
             <h2 class="text-xl font-bold text-slate-900 leading-snug">{{ deliv.title }}</h2>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px] font-mono text-slate-500">
-              <div>Author: <strong class="text-slate-800">{{ activeAgent().name }}</strong></div>
+              <div>Author: <strong class="text-slate-800">{{ activeAgent()?.name || 'AI Specialist' }}</strong></div>
               <div>Type: <strong class="text-slate-800">{{ deliv.deliverable_type }}</strong></div>
               <div>Code: <strong class="text-slate-800">{{ deliv.tracking_code }}</strong></div>
             </div>
           </div>
 
-          <!-- Section 1: Qualification Matrix -->
-          <div class="space-y-2.5">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-bold text-slate-900">1. Qualification Matrix & Executive Grounding</h3>
-              <span class="rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-mono font-semibold text-indigo-700">STAGE 1 DISCOVERY</span>
-            </div>
-            <p class="text-xs text-slate-600 leading-relaxed whitespace-pre-line">{{ deliv.content_markdown }}</p>
-
-            <div class="rounded-xl border border-slate-200 overflow-x-auto text-xs">
-              <table class="w-full text-left">
-                <thead class="bg-slate-50 text-[10px] font-mono uppercase text-slate-500 border-b border-slate-200">
-                  <tr>
-                    <th class="px-3 py-2">Pillar</th>
-                    <th class="px-3 py-2">Enterprise Threshold</th>
-                    <th class="px-3 py-2">Risk Guardrail</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100">
-                  <tr>
-                    <td class="px-3 py-2 font-semibold text-indigo-700">B - Budget</td>
-                    <td class="px-3 py-2 text-slate-700">&gt; $50k OpEx allocation</td>
-                    <td class="px-3 py-2 text-rose-600">&lt; $25k annual cap</td>
-                  </tr>
-                  <tr>
-                    <td class="px-3 py-2 font-semibold text-indigo-700">A - Authority</td>
-                    <td class="px-3 py-2 text-slate-700">VP Ops / Founder direct</td>
-                    <td class="px-3 py-2 text-rose-600">Unaligned IC only</td>
-                  </tr>
-                  <tr>
-                    <td class="px-3 py-2 font-semibold text-indigo-700">T - Timeline</td>
-                    <td class="px-3 py-2 text-slate-700">Q2 Go-Live (&lt; 45 days)</td>
-                    <td class="px-3 py-2 text-rose-600">Indefinite exploration</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+          <div *ngIf="deliv.summary" class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700 leading-relaxed">
+            {{ deliv.summary }}
           </div>
 
-          <!-- Section 2: Objection Protocol -->
-          <div class="space-y-2">
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-bold text-slate-900">2. Grounded Objection Response</h3>
-              <span class="rounded bg-rose-50 px-2 py-0.5 text-[10px] font-mono font-semibold text-rose-700">ZERO-DISCOUNT PROTOCOL</span>
-            </div>
-            <div class="rounded-xl border-l-4 border-[#4F46E5] bg-slate-50 p-3.5 text-xs text-slate-700 leading-relaxed space-y-1.5">
-              <p class="font-mono text-[10px] uppercase text-[#4F46E5] font-bold">VERBATIM EXECUTIVE RESPONSE:</p>
-              <p>
-                "Our annual seat footprint replaces roughly 140 manual analyst hours per month already indexed in your operating model. Delaying activation by one quarter costs more than three full years of autonomous capacity."
-              </p>
-            </div>
-          </div>
-
-          <!-- Section 3: Multi-Touch Execution -->
-          <div class="space-y-2">
-            <h3 class="text-sm font-bold text-slate-900">3. Deterministic Action Schedule</h3>
-            <div class="space-y-1.5 text-xs">
-              <div class="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 bg-white">
-                <span><strong class="font-mono text-indigo-700">T+1</strong> Executive Briefing Summary</span>
-                <span class="text-[10px] font-mono text-slate-400">Drafted</span>
-              </div>
-              <div class="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 bg-white">
-                <span><strong class="font-mono text-indigo-700">T+3</strong> ROI & Amortization Appendix</span>
-                <span class="text-[10px] font-mono text-slate-400">Chroma Verified</span>
-              </div>
-              <div class="flex items-center justify-between rounded-lg border border-emerald-200 px-3 py-2 bg-emerald-50/50">
-                <span><strong class="font-mono text-emerald-700">T+7</strong> Notion Workspace Sync Trigger</span>
-                <span class="text-[10px] font-mono font-semibold text-emerald-700">HITL Gated</span>
-              </div>
-            </div>
+          <div class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap font-sans">
+            {{ deliv.content_markdown || deliv.content }}
           </div>
         </div>
 
-        <!-- Audit Card View (Reuses app-deliverable-card) -->
+        <!-- Audit Card View -->
         <div class="flex-1 overflow-y-auto p-5 chat-scroll-area" *ngIf="canvasMode() === 'card'">
           <app-deliverable-card
             [deliverable]="deliv"
@@ -489,11 +419,11 @@
           </app-deliverable-card>
         </div>
 
-        <!-- Bottom Cryptographic Audit Footer -->
+        <!-- Footer -->
         <div class="border-t border-slate-200 bg-slate-50 px-5 py-2.5 flex items-center justify-between text-[11px] font-mono text-slate-500">
-          <span>Deterministic SHA-256: 8f9a...3c12</span>
+          <span>Synced to Workspace Vault</span>
           <div class="flex items-center gap-3">
-            <button type="button" (click)="exportDeliverableSummary()" class="hover:text-[#4F46E5] font-semibold">Export PDF</button>
+            <button type="button" (click)="exportDeliverableSummary()" class="hover:text-[#4F46E5] font-semibold cursor-pointer">Export Markdown</button>
             <a routerLink="/deliverables" class="hover:text-[#4F46E5] font-semibold">Open Hub →</a>
           </div>
         </div>
@@ -501,7 +431,7 @@
 
       <ng-template #emptyCanvas>
         <div class="p-8 text-center text-sm text-slate-500 my-auto">
-          Start instructing {{ activeAgent().name }} to generate a structured deliverable here.
+          Start instructing {{ activeAgent()?.name || 'Alex' }} to generate a structured deliverable here.
         </div>
       </ng-template>
     </aside>

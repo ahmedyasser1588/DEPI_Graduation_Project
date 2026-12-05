@@ -15,9 +15,9 @@
       >
         <div class="min-w-0 pr-2">
           <span class="block text-xs font-bold text-slate-900 truncate group-hover:text-indigo-600 transition-colors">
-            {{ activeWorkspace().name || 'Acme Corp' }}
+            {{ activeWorkspace().name || 'My Workspace' }}
           </span>
-          <span class="block text-[10px] text-slate-400 font-mono tracking-tight">[Free Seed Tier]</span>
+          <span class="block text-[10px] text-slate-400 font-mono tracking-tight uppercase">[{{ activePlanLabel() }}]</span>
         </div>
         <svg class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l4-4 4 4m0 6l-4 4-4-4" />
@@ -74,7 +74,12 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" [attr.d]="item.secondaryIconPath" />
             }
           </svg>
-          <span>{{ item.label }}</span>
+          <span class="flex-1">{{ item.label }}</span>
+          @if (item.showApprovalBadge && pendingApprovalsCount() > 0) {
+            <span class="px-1.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-[10px] font-mono font-bold text-amber-800">
+              {{ pendingApprovalsCount() }}
+            </span>
+          }
         </a>
       }
     </nav>

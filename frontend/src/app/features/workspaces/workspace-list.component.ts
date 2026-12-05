@@ -7,8 +7,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { BillingService } from '../../core/services/billing.service';
 import { AgentService } from '../../core/services/agent.service';
 import { NotificationService } from '../../core/services/notification.service';
-import { PlanTier, Workspace } from '../../models';
-import { copyTextToClipboard } from '../../shared/helper/helper';
+import { PlanTier, Workspace, WorkspaceMemory } from '../../models';
 
 export type SettingsTab = 'general' | 'workspaces' | 'governance' | 'billing' | 'security';
 
@@ -29,9 +28,7 @@ export class WorkspaceListComponent implements OnInit {
   readonly activeTab = signal<SettingsTab>('general');
   readonly saveBanner = signal<string | null>(null);
   readonly isCreatingWorkspace = signal<boolean>(false);
-  readonly isApiKeyVisible = signal<boolean>(false);
-  readonly isApiKeyCopied = signal<boolean>(false);
-  readonly apiKey = signal<string>('mwz_live_98f2a4c7d1e3b6a094c8f21e84d3b7a1');
+  readonly memories = signal<WorkspaceMemory[]>([]);
 
   readonly activeWorkspace = this.workspaceService.activeWorkspace;
   readonly allWorkspaces = this.workspaceService.allWorkspaces;
@@ -40,6 +37,7 @@ export class WorkspaceListComponent implements OnInit {
   readonly subscription = this.billingService.subscription;
   readonly calculatedBurn = this.billingService.calculatedBurn;
   readonly hiredAgentsCount = computed(() => this.agentService.myWorkforce().length);
+  readonly activePlanTier = computed<PlanTier>(() => this.subscription()?.plan || 'free');
 
   // Active workspace edit fields
   wsName = '';
@@ -49,15 +47,20 @@ export class WorkspaceListComponent implements OnInit {
   wsTargetAudience = '';
   wsDescription = '';
 
-  // AI Governance fields
-  modelName = 'claude-3-7-sonnet-enterprise';
-  temperature = 0.2;
-  brandTone = 'Deterministic Executive';
-  requireFounderApproval = true;
-  strictChromaGrounding = true;
-  piiRedaction = true;
+  // AI Governance / brand tone
+  brandTone = 'Professional & Direct';
 
-  // New workspace creation fields (strictly empty by default)
+  // Brand Memory form
+  newMemoryTitle = '';
+  newMemoryCategory = 'brand_voice';
+  newMemoryContent = '';
+
+  // Security / Account password change
+  profileFullName = '';
+  currentPassword = '';
+  newPassword = '';
+
+  // New workspace creation fields
   newWsName = '';
   newWsIndustry = '';
   newWsWebsite = '';
@@ -66,9 +69,9 @@ export class WorkspaceListComponent implements OnInit {
   readonly tabs: { id: SettingsTab; label: string }[] = [
     { id: 'general', label: 'General & Brand' },
     { id: 'workspaces', label: 'Workspaces' },
-    { id: 'governance', label: 'AI Governance' },
+    { id: 'governance', label: 'Brand Memory' },
     { id: 'billing', label: 'Billing & Quotas' },
-    { id: 'security', label: 'Security & API' }
+    { id: 'security', label: 'Account & Security' }
   ];
 
   readonly industryOptions = [
@@ -80,34 +83,37 @@ export class WorkspaceListComponent implements OnInit {
     'Professional Services & Agency'
   ];
 
-  readonly modelOptions = [
-    'claude-3-7-sonnet-enterprise',
-    'gpt-4o-deterministic',
-    'gemini-2-5-pro-vault'
-  ];
-
   readonly toneOptions = [
-    'Deterministic Executive',
-    'Analytical Technical',
-    'Consultative Growth',
-    'Concise Financial'
+    'Professional & Direct',
+    'Bold & Founder-Led',
+    'Consultative & Analytical',
+    'Friendly & Approachable',
+    'Executive Enterprise'
   ];
 
   readonly planTiers: { id: PlanTier; title: string; price: string; summary: string }[] = [
-    { id: 'FREE', title: 'Starter', price: '$0/mo', summary: 'Alex Supervisor + 1 workspace' },
-    { id: 'PAY_AS_YOU_HIRE', title: 'Pay-as-you-Hire', price: '$5/seat/mo', summary: 'Flexible specialist scaling' },
-    { id: 'SCALE', title: 'Enterprise Scale', price: '$49/mo', summary: 'Multi-tenant vaults + full API' }
+    { id: 'free', title: 'Starter', price: '$0/mo', summary: 'Alex Supervisor + 1 workspace' },
+    { id: 'pay_as_you_hire', title: 'Pay-as-you-Hire', price: '$5/seat/mo', summary: 'Flexible specialist scaling' },
+    { id: 'scale', title: 'Enterprise Scale', price: '$49/mo', summary: 'Multi-tenant vaults + full API' }
   ];
 
   constructor() {
     effect(() => {
       const ws = this.activeWorkspace();
       this.syncFormFromWorkspace(ws);
+      if (ws?.id && this.authService.isAuthenticated()) {
+        this.workspaceService.getMemories(ws.id).subscribe({
+          next: list => this.memories.set(Array.isArray(list) ? list : []),
+          error: () => {}
+        });
+        this.billingService.getBilling(ws.id).subscribe({ error: () => {} });
+      }
     });
   }
 
   ngOnInit(): void {
     this.syncFormFromWorkspace(this.activeWorkspace());
+    this.profileFullName = this.currentUser()?.full_name || '';
   }
 
   private syncFormFromWorkspace(ws: Workspace): void {
@@ -117,9 +123,7 @@ export class WorkspaceListComponent implements OnInit {
     this.wsWebsite = ws.website_url || '';
     this.wsTargetAudience = ws.target_audience || '';
     this.wsDescription = ws.brand_description || '';
-    this.modelName = ws.settings?.model_name || 'claude-3-7-sonnet-enterprise';
-    this.temperature = ws.settings?.temperature ?? 0.2;
-    this.brandTone = ws.settings?.brand_tone || 'Deterministic Executive';
+    this.brandTone = ws.brand_tone || ws.settings?.brand_tone || 'Professional & Direct';
   }
 
   setTab(tab: SettingsTab): void {
@@ -128,35 +132,91 @@ export class WorkspaceListComponent implements OnInit {
   }
 
   saveGeneralSettings(): void {
+    const wsId = this.activeWorkspace().id;
+    if (!wsId) return;
     if (!this.wsName.trim()) {
       this.notificationService.showError('Workspace Name Required', 'Please provide a workspace name before saving.');
       return;
     }
-    this.workspaceService.updateActiveWorkspaceDetails({
-      name: this.wsName.trim(),
-      slug: this.wsSlug.trim() || this.wsName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-      industry: this.wsIndustry,
-      website_url: this.wsWebsite.trim(),
-      target_audience: this.wsTargetAudience.trim(),
-      brand_description: this.wsDescription.trim()
-    });
-    this.showSavedToast('Workspace profile & brand metadata updated.');
+
+    this.workspaceService
+      .updateWorkspace(wsId, {
+        name: this.wsName.trim(),
+        industry: this.wsIndustry || undefined,
+        website_url: this.wsWebsite.trim() || undefined,
+        target_audience: this.wsTargetAudience.trim() || undefined,
+        brand_description: this.wsDescription.trim() || undefined,
+        brand_tone: this.brandTone || undefined
+      })
+      .subscribe({
+        next: () => {
+          this.showSavedToast('Workspace profile & brand metadata updated.');
+        },
+        error: (err) => {
+          this.notificationService.showError('Update Failed', err?.error?.detail || 'Could not update workspace.');
+        }
+      });
   }
 
-  saveGovernanceSettings(): void {
-    this.workspaceService.updateActiveWorkspaceDetails({
-      settings: {
-        model_name: this.modelName,
-        temperature: this.temperature,
-        brand_tone: this.brandTone
+  addBrandMemory(): void {
+    const wsId = this.activeWorkspace().id;
+    if (!wsId || !this.newMemoryTitle.trim() || !this.newMemoryContent.trim()) {
+      this.notificationService.showError('Memory Incomplete', 'Provide both title and content.');
+      return;
+    }
+
+    this.workspaceService
+      .addMemory(wsId, {
+        title: this.newMemoryTitle.trim(),
+        content: this.newMemoryContent.trim(),
+        category: this.newMemoryCategory,
+        tags: [this.newMemoryCategory]
+      })
+      .subscribe({
+        next: (mem) => {
+          this.memories.update(list => [mem, ...list]);
+          this.newMemoryTitle = '';
+          this.newMemoryContent = '';
+          this.showSavedToast('Brand memory rule saved to workspace.');
+        },
+        error: (err) => {
+          this.notificationService.showError('Save Failed', err?.error?.detail || 'Could not add brand memory.');
+        }
+      });
+  }
+
+  removeBrandMemory(memoryId: string): void {
+    const wsId = this.activeWorkspace().id;
+    if (!wsId) return;
+    this.workspaceService.deleteMemory(wsId, memoryId).subscribe({
+      next: () => {
+        this.memories.update(list => list.filter(m => m.id !== memoryId));
+        this.showSavedToast('Brand memory entry deleted.');
+      },
+      error: (err) => {
+        this.notificationService.showError('Delete Failed', err?.error?.detail || 'Could not remove brand memory.');
       }
     });
-    this.showSavedToast('AI execution & governance guardrails saved.');
   }
 
   switchWorkspace(ws: Workspace): void {
     this.workspaceService.switchWorkspace(ws);
     this.showSavedToast(`Switched active tenant to ${ws.name}.`);
+  }
+
+  deleteWorkspace(ws: Workspace): void {
+    if (this.allWorkspaces().length <= 1) {
+      this.notificationService.showWarning('Cannot Delete', 'You must maintain at least one active workspace.');
+      return;
+    }
+    this.workspaceService.deleteWorkspace(ws.id).subscribe({
+      next: () => {
+        this.showSavedToast(`Workspace "${ws.name}" deleted.`);
+      },
+      error: (err) => {
+        this.notificationService.showError('Delete Failed', err?.error?.detail || 'Could not delete workspace.');
+      }
+    });
   }
 
   toggleNewWorkspaceForm(): void {
@@ -180,38 +240,52 @@ export class WorkspaceListComponent implements OnInit {
       website_url: this.newWsWebsite.trim() || undefined,
       target_audience: this.newWsAudience.trim() || undefined,
       brand_description: `${this.newWsName.trim()} autonomous operations workspace.`
-    }).subscribe(() => {
-      this.toggleNewWorkspaceForm();
-      this.showSavedToast('New isolated workspace provisioned.');
+    }).subscribe({
+      next: () => {
+        this.toggleNewWorkspaceForm();
+        this.showSavedToast('New isolated workspace provisioned.');
+      },
+      error: (err) => {
+        this.notificationService.showError('Creation Failed', err?.error?.detail || 'Could not create workspace.');
+      }
     });
   }
 
   selectPlan(plan: PlanTier): void {
-    this.billingService.setPlan(plan).subscribe(() => {
-      this.showSavedToast('Subscription tier updated.');
+    const wsId = this.activeWorkspace().id;
+    if (!wsId) return;
+    this.billingService.setPlan(wsId, plan).subscribe({
+      next: () => this.showSavedToast('Subscription tier updated.'),
+      error: (err) => this.notificationService.showError('Plan Update Failed', err?.error?.detail || 'Retry failed.')
     });
   }
 
-  toggleApiKeyVisibility(): void {
-    this.isApiKeyVisible.update(v => !v);
+  updateAccountProfile(): void {
+    if (!this.profileFullName.trim()) return;
+    this.authService.updateProfile({ full_name: this.profileFullName.trim() }).subscribe({
+      next: () => this.showSavedToast('Profile updated.'),
+      error: (err) => this.notificationService.showError('Profile Failed', err?.error?.detail || 'Could not update profile.')
+    });
   }
 
-  async copyApiKey(): Promise<void> {
-    await copyTextToClipboard(this.apiKey());
-    this.isApiKeyCopied.set(true);
-    this.notificationService.showSuccess('API Key Copied', 'Workspace secret key copied to clipboard.');
-    setTimeout(() => this.isApiKeyCopied.set(false), 2000);
-  }
-
-  rotateApiKey(): void {
-    const randomHex = Math.random().toString(16).substring(2, 14) + Math.random().toString(16).substring(2, 14);
-    this.apiKey.set(`mwz_live_${randomHex}`);
-    this.showSavedToast('New tenant API key generated. Update webhook consumers.');
-  }
-
-  get maskedApiKey(): string {
-    const key = this.apiKey();
-    return `${key.slice(0, 12)}••••••••••••••••••••${key.slice(-4)}`;
+  updateAccountPassword(): void {
+    if (!this.currentPassword || this.newPassword.length < 6) {
+      this.notificationService.showError('Invalid Password', 'Enter current password and a new password (min 6 chars).');
+      return;
+    }
+    this.authService.changePassword({
+      current_password: this.currentPassword,
+      new_password: this.newPassword
+    }).subscribe({
+      next: () => {
+        this.currentPassword = '';
+        this.newPassword = '';
+        this.showSavedToast('Account password updated cleanly.');
+      },
+      error: (err) => {
+        this.notificationService.showError('Password Update Failed', err?.error?.detail || 'Current password incorrect.');
+      }
+    });
   }
 
   private showSavedToast(message: string): void {

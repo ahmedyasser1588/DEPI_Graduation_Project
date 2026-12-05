@@ -3,6 +3,7 @@ import { Component, OnInit, inject } from '@angular/core';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { AdminService } from './core/services/admin.service';
+import { AuthService } from './core/services/auth.service';
 import { ActionPopupComponent } from './shared/components/action-popup/action-popup.component';
 
 @Component({
@@ -10,12 +11,12 @@ import { ActionPopupComponent } from './shared/components/action-popup/action-po
   standalone: true,
   imports: [CommonModule, RouterOutlet, ActionPopupComponent],
   template: `
-    <div *ngIf="siteConfig().maintenanceMode" class="bg-amber-500 text-slate-950 px-4 py-1.5 text-center text-xs font-mono font-semibold flex items-center justify-center gap-2 z-[90] relative">
+    <div *ngIf="siteConfig().maintenance_mode && !authService.isAdmin()" class="bg-amber-500 text-slate-950 px-4 py-1.5 text-center text-xs font-mono font-semibold flex items-center justify-center gap-2 z-[90] relative">
       <span>MAINTENANCE MODE ACTIVE</span>
-      <span class="hidden sm:inline">&bull; Managed by Site Administrator</span>
+      <span class="hidden sm:inline">&bull; {{ siteConfig().maintenance_message || 'Managed by Site Administrator' }}</span>
     </div>
-    <div *ngIf="siteConfig().announcementEnabled && siteConfig().announcementMessage" class="bg-[#4F46E5] text-white px-4 py-1.5 text-center text-xs font-medium z-[85] relative">
-      {{ siteConfig().announcementMessage }}
+    <div *ngIf="siteConfig().announcement_enabled && siteConfig().announcement_message" class="bg-[#4F46E5] text-white px-4 py-1.5 text-center text-xs font-medium z-[85] relative">
+      {{ siteConfig().announcement_message }}
     </div>
     <app-action-popup></app-action-popup>
     <router-outlet></router-outlet>
@@ -24,10 +25,10 @@ import { ActionPopupComponent } from './shared/components/action-popup/action-po
 export class AppComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly adminService = inject(AdminService);
+  readonly authService = inject(AuthService);
   readonly siteConfig = this.adminService.siteConfig;
 
   ngOnInit(): void {
-    this.adminService.trackPageVisit(this.router.url);
     this.router.events
       .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
       .subscribe(event => {

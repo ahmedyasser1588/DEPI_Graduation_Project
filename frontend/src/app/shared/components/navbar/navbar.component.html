@@ -60,21 +60,26 @@
       @if (isNotificationsOpen()) {
         <div class="animate-fade-in absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-2xl shadow-xl p-3 z-50 space-y-2">
           <div class="flex items-center justify-between px-2 pb-2 border-b border-slate-100">
-            <span class="text-xs font-bold text-slate-900">Recent Runtime Events</span>
-            <span class="text-[10px] font-mono text-indigo-600 font-bold">3 LIVE</span>
+            <span class="text-xs font-bold text-slate-900">Workspace Activity</span>
+            <span class="text-[10px] font-mono text-indigo-600 font-bold">{{ notifications().length }} LIVE</span>
           </div>
-          @for (item of notifications; track item.id) {
+          @for (item of notifications(); track item.id) {
             <button
               type="button"
               (click)="openNotification(item.route)"
               class="w-full text-left p-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer"
             >
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-slate-900">{{ item.title }}</span>
-                <span class="text-[10px] font-mono text-slate-400">{{ item.time }}</span>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-slate-900 truncate">{{ item.title }}</span>
+                <span class="text-[10px] font-mono text-slate-400 shrink-0">{{ item.time }}</span>
               </div>
-              <div class="text-[11px] text-slate-500 mt-0.5">{{ item.detail }}</div>
+              <div class="text-[11px] text-slate-500 mt-0.5 truncate">{{ item.detail }}</div>
             </button>
+          }
+          @if (notifications().length === 0) {
+            <div class="p-4 text-center text-xs text-slate-500">
+              No pending approvals or recent deliverables.
+            </div>
           }
         </div>
       }

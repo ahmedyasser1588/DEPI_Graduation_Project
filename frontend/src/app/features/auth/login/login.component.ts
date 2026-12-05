@@ -56,7 +56,7 @@ export class LoginComponent implements OnInit {
   }
 
   onSubmit(): void {
-    if (!this.email || !this.password) {
+    if (!this.email.trim() || !this.password) {
       const msg = 'Please enter both work email and password.';
       this.errorMessage.set(msg);
       this.notificationService.showError('Sign In Incomplete', msg);
@@ -66,69 +66,57 @@ export class LoginComponent implements OnInit {
     this.isLoading.set(true);
     this.errorMessage.set(null);
 
-    this.authService.login({
-      email: this.email,
-      password: this.password
-    }).subscribe({
-      next: () => {
-        this.isLoading.set(false);
-        this.notificationService.showSuccess(
-          'Signed In Successfully',
-          'Your Mowuzzuf.ai workspace session is active.',
-          `ACCOUNT • ${this.email}`
-        );
-        this.navigateAfterAuth();
-      },
-      error: (err) => {
-        this.isLoading.set(false);
-        const status = err?.status;
-        if (status && status >= 400 && status < 500) {
-          const msg = err?.error?.detail || 'No registered account matches these credentials. Please register first.';
+    this.authService
+      .login({
+        email: this.email.trim(),
+        password: this.password
+      })
+      .subscribe({
+        next: (res) => {
+          this.isLoading.set(false);
+          this.notificationService.showSuccess(
+            'Signed In Successfully',
+            `Welcome back, ${res.user.full_name}!`,
+            `ACCOUNT • ${res.user.email}`
+          );
+          this.navigateAfterAuth();
+        },
+        error: (err) => {
+          this.isLoading.set(false);
+          const msg =
+            err?.error?.detail ||
+            (err?.status === 0
+              ? 'Unable to reach Mowuzzuf.ai servers. Please check your connection and try again.'
+              : 'Invalid email or password.');
           this.errorMessage.set(msg);
-          this.notificationService.showError('Sign In Rejected', msg, 'UNREGISTERED OR INVALID');
-          return;
+          this.notificationService.showError('Sign In Failed', msg);
         }
-
-        const offlineResult = this.authService.attemptOfflineLogin(this.email, this.password);
-        if (!offlineResult.ok) {
-          if (offlineResult.reason === 'NOT_REGISTERED') {
-            const msg = `No account registered for ${this.email}. Please create an account first.`;
-            this.errorMessage.set(msg);
-            this.notificationService.showError(
-              'Account Not Registered',
-              msg,
-              'REGISTER FIRST'
-            );
-          } else if (offlineResult.reason === 'SUSPENDED') {
-            const msg = 'This account has been suspended by an administrator.';
-            this.errorMessage.set(msg);
-            this.notificationService.showError('Account Suspended', msg, 'ADMIN ACTION');
-          } else {
-            const msg = 'Incorrect password for this registered email.';
-            this.errorMessage.set(msg);
-            this.notificationService.showError('Incorrect Password', msg);
-          }
-          return;
-        }
-
-        this.notificationService.showSuccess(
-          'Signed In Successfully',
-          `Welcome back, ${offlineResult.user.full_name}!`,
-          `ACCOUNT • ${offlineResult.user.email}`
-        );
-        this.navigateAfterAuth();
-      }
-    });
+      });
   }
 
   continueWithGoogle(): void {
-    this.authService.setDevFallbackSession('sarah.mansour@workspace.io', 'Sarah Mansour', undefined, 'GOOGLE_AUTH');
-    this.notificationService.showSuccess(
-      'Google Sign-In Confirmed',
-      'Signed in as Sarah Mansour.',
-      'OAUTH • sarah.mansour@workspace.io'
-    );
-    this.navigateAfterAuth();
+    this.isLoading.set(true);
+    this.errorMessage.set(null);
+    const params = this.queryParams();
+    if (params['returnUrl']) {
+      sessionStorage.setItem('mwz_google_return_url', params['returnUrl']);
+    } else {
+      sessionStorage.removeItem('mwz_google_return_url');
+    }
+    sessionStorage.setItem('mwz_google_auth_mode', 'login');
+
+    const redirectUri = `${window.location.origin}/auth/google/callback`;
+    this.authService.getGoogleAuthUrl(redirectUri).subscribe({
+      next: (res) => {
+        window.location.href = res.authorization_url;
+      },
+      error: (err) => {
+        this.isLoading.set(false);
+        const msg = err?.error?.detail || 'Google OAuth is not available right now.';
+        this.errorMessage.set(msg);
+        this.notificationService.showError('Google Sign-In Unavailable', msg);
+      }
+    });
   }
 
   private navigateAfterAuth(): void {
@@ -146,7 +134,9 @@ export class LoginComponent implements OnInit {
     if (params['agent']) forwardParams['agent'] = params['agent'];
 
     const userTarget =
-      rawReturn && !rawReturn.startsWith('/admin') ? rawReturn : '/employees';
+      rawReturn && !rawReturn.startsWith('/admin') && rawReturn !== '/onboarding'
+        ? rawReturn
+        : '/employees';
 
     this.router.navigate([userTarget], {
       queryParams: Object.keys(forwardParams).length ? forwardParams : undefined

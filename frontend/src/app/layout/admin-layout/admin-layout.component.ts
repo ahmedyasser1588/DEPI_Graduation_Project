@@ -32,10 +32,10 @@ export class AdminLayoutComponent {
   readonly currentUser = this.authService.currentUser;
   readonly userAvatarUrl = this.authService.userAvatarUrl;
   readonly siteConfig = this.adminService.siteConfig;
-  readonly activeOnlineNow = this.adminService.activeOnlineNow;
+  readonly activeOnlineNow = computed(() => this.adminService.overview()?.unique_visitors ?? 0);
 
   readonly blockedBadge = computed(() => {
-    const blocked = this.adminService.blockedLoginCount();
+    const blocked = this.adminService.overview()?.blocked_logins_24h ?? 0;
     return blocked > 0 ? String(blocked) : undefined;
   });
 

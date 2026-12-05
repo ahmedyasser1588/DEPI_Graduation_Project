@@ -132,7 +132,7 @@
         <a routerLink="/marketplace" class="text-xs font-semibold text-[#4F46E5] hover:underline">Open Public Marketplace →</a>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4 p-5">
-        <div *ngFor="let agent of catalog()" class="rounded-xl border border-slate-200 p-4 flex items-center gap-3">
+        <div *ngFor="let agent of agents()" class="rounded-xl border border-slate-200 p-4 flex items-center gap-3">
           <img [src]="agent.avatar_url" [alt]="agent.name" class="h-11 w-11 rounded-xl object-cover border border-slate-200" />
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-2">
@@ -154,16 +154,16 @@
         <span class="text-[10px] font-mono text-slate-400">IMMUTABLE RUNTIME LOG</span>
       </div>
       <div class="divide-y divide-slate-100">
-        <div *ngFor="let item of auditTrail()" class="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div *ngFor="let item of auditLogs()" class="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div>
             <span class="font-bold text-slate-900">{{ item.action }}</span>
-            <span class="text-slate-500"> &mdash; {{ item.target }}</span>
+            <span class="text-slate-500"> &mdash; {{ item.target || item.detail || '' }}</span>
           </div>
           <div class="font-mono text-[11px] text-slate-500">
-            {{ item.actor }} &bull; {{ formatTime(item.timestamp) }}
+            {{ item.actor_email || 'Admin' }} &bull; {{ formatTime(item.created_at) }}
           </div>
         </div>
-        <div *ngIf="auditTrail().length === 0" class="px-5 py-6 text-center text-xs text-slate-500">
+        <div *ngIf="auditLogs().length === 0" class="px-5 py-6 text-center text-xs text-slate-500">
           No administrative actions recorded yet.
         </div>
       </div>

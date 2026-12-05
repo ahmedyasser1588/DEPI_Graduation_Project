@@ -1,8 +1,10 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
+import { ApprovalService } from '../../../core/services/approval.service';
+import { DeliverableService } from '../../../core/services/deliverable.service';
 import { NotificationService } from '../../../core/services/notification.service';
 
 @Component({
@@ -14,6 +16,8 @@ import { NotificationService } from '../../../core/services/notification.service
 })
 export class NavbarComponent {
   private authService = inject(AuthService);
+  private approvalService = inject(ApprovalService);
+  private deliverableService = inject(DeliverableService);
   private notificationService = inject(NotificationService);
   private router = inject(Router);
 
@@ -27,6 +31,7 @@ export class NavbarComponent {
   readonly mobileLinks = [
     { label: 'My Workforce', route: '/employees' },
     { label: '1-on-1 Chat Studio', route: '/chat' },
+    { label: 'Approval Center', route: '/approvals' },
     { label: 'Knowledge Base', route: '/knowledge-base' },
     { label: 'Deliverables Hub', route: '/deliverables' },
     { label: 'Integrations', route: '/integrations' },
@@ -34,11 +39,31 @@ export class NavbarComponent {
     { label: 'Workspace Settings', route: '/workspaces' }
   ];
 
-  readonly notifications = [
-    { id: '1', title: 'Karim drafted PLAY-101', detail: 'Enterprise B2B Sales Playbook awaiting sign-off', route: '/deliverables', time: '14m ago' },
-    { id: '2', title: 'ChromaDB Vector Vault Synced', detail: '1,280 knowledge chunks verified with zero drift', route: '/knowledge-base', time: '1h ago' },
-    { id: '3', title: 'Notion Integration Healthy', detail: 'Last deterministic push completed in 320ms', route: '/integrations', time: '3h ago' }
-  ];
+  readonly notifications = computed(() => {
+    const items: Array<{ id: string; title: string; detail: string; route: string; time: string }> = [];
+
+    for (const appr of this.approvalService.approvals().filter(a => a.status === 'pending').slice(0, 3)) {
+      items.push({
+        id: `appr_${appr.id}`,
+        title: `${appr.proposed_by_name} awaiting approval`,
+        detail: `${appr.action_type.replaceAll('_', ' ')} → ${appr.destination_platform}`,
+        route: '/approvals',
+        time: 'PENDING'
+      });
+    }
+
+    for (const deliv of this.deliverableService.deliverables().slice(0, 3)) {
+      items.push({
+        id: `deliv_${deliv.id}`,
+        title: `${deliv.tracking_code || 'Deliverable'}: ${deliv.title}`,
+        detail: `Status: ${deliv.status.replaceAll('_', ' ')}`,
+        route: '/deliverables',
+        time: deliv.status.toUpperCase()
+      });
+    }
+
+    return items.slice(0, 5);
+  });
 
   onGlobalSearch(): void {
     const q = this.searchQuery.trim();
@@ -47,6 +72,8 @@ export class NavbarComponent {
       this.router.navigate(['/knowledge-base']);
     } else if (q.toLowerCase().includes('karim') || q.toLowerCase().includes('nora') || q.toLowerCase().includes('salma')) {
       this.router.navigate(['/employees']);
+    } else if (q.toLowerCase().includes('approv')) {
+      this.router.navigate(['/approvals']);
     } else {
       this.router.navigate(['/deliverables']);
     }

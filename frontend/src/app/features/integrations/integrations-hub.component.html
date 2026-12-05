@@ -1,45 +1,37 @@
 <div class="p-6 lg:p-8 max-w-[1440px] mx-auto space-y-6 font-sans">
 
   <!-- ==================== HEADER ==================== -->
-  <section class="animate-fade-up flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+  <section class="animate-fade-up flex flex-col md:flex-row md:items-end justify-between gap-4">
     <div>
-      <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold mb-1">
-        WORKSPACE NETWORK / CONNECTIVITY MATRIX
+      <div class="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-slate-400 font-bold mb-1">
+        <span>EXTERNAL WORKFLOW PIPELINES</span>
+        <span>•</span>
+        <span class="text-emerald-600">{{ activeCount() }} ACTIVE CONNECTIONS</span>
       </div>
       <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-        Integrations & External Ecosystem
+        Integrations Hub &amp; OAuth Connectors
       </h1>
       <p class="text-xs sm:text-sm text-slate-500 mt-1">
-        Seamlessly synchronize AI employee outputs directly into your company tools, cold-dispatch pipelines, and team channels.
+        Connect Notion, Gmail, Google Drive, WhatsApp, Slack, and LinkedIn for {{ activeWorkspace().name || 'your workspace' }}.
       </p>
     </div>
 
-    <div class="flex flex-wrap items-center gap-3 flex-shrink-0">
-      <div class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-left shadow-xs">
-        <div class="text-[10px] font-bold text-slate-800 flex items-center gap-1.5">
-          <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-          </svg>
-          <span>Zero-Data Retention</span>
-        </div>
-        <div class="text-[9px] font-mono text-slate-400">Ephemeral Bearer Auth</div>
-      </div>
-
+    <div class="flex items-center gap-3 flex-shrink-0">
       <button
         type="button"
-        (click)="runHealthAudit()"
-        [disabled]="isAuditing()"
-        class="btn-primary px-4 py-2.5 rounded-xl text-xs font-bold shadow-xs inline-flex items-center gap-2 cursor-pointer"
+        (click)="refreshIntegrations(activeWorkspace().id)"
+        [disabled]="isLoading()"
+        class="btn-primary px-4 py-2 rounded-xl text-xs font-bold shadow-xs inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer"
       >
-        <svg class="w-3.5 h-3.5" [class.animate-spin]="isAuditing()" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="w-3.5 h-3.5" [class.animate-spin]="isLoading()" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
         </svg>
-        <span>{{ isAuditing() ? 'Auditing Pipelines...' : 'Run Pipeline Health Audit' }}</span>
+        <span>{{ isLoading() ? 'Syncing Status...' : 'Refresh Status' }}</span>
       </button>
     </div>
   </section>
 
-  <!-- Toast Notice -->
+  <!-- Live Toast -->
   @if (toastMessage()) {
     <div class="animate-fade-in rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between text-xs text-emerald-800 shadow-xs">
       <span class="font-semibold">{{ toastMessage() }}</span>
@@ -47,388 +39,127 @@
     </div>
   }
 
-  <!-- ==================== CRYPTOGRAPHIC HANDSHAKES BANNER ==================== -->
-  <section class="animate-fade-up animate-delay-1 bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-    <div class="flex items-start gap-3.5 max-w-2xl">
-      <div class="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center flex-shrink-0">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-        </svg>
-      </div>
-      <div>
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="text-sm font-bold text-slate-900">Deterministic Cryptographic Handshakes</h2>
-          <span class="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-mono font-bold uppercase">
-            SOC2 TYPE II
-          </span>
-        </div>
-        <p class="text-[11px] text-slate-500 mt-1 leading-relaxed">
-          All integrations use scoped OAuth 2.0 with zero persistent credential storage. Deliverables are pushed downstream through encrypted dispatch tunnels.
-        </p>
-      </div>
-    </div>
-
-    <div class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 bg-slate-50 border border-slate-200 rounded-xl flex-shrink-0">
-      <div class="px-4 py-2.5">
-        <div class="text-[9px] font-mono text-slate-400">Active Endpoints</div>
-        <div class="text-sm font-bold text-slate-900 mt-0.5">{{ activeCount() }} <span class="text-slate-400 font-normal">/ 6</span></div>
-      </div>
-      <div class="px-4 py-2.5">
-        <div class="text-[9px] font-mono text-slate-400">24h Egress Volume</div>
-        <div class="text-sm font-bold text-indigo-600 mt-0.5">48 Deliverables</div>
-      </div>
-      <div class="px-4 py-2.5">
-        <div class="text-[9px] font-mono text-slate-400">Sync Reliability</div>
-        <div class="text-sm font-bold text-emerald-600 mt-0.5">99.98%</div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ==================== 6 INTEGRATION CARDS ==================== -->
+  <!-- ==================== 6 INTEGRATION CONNECTOR CARDS ==================== -->
   <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+    @for (item of providerCatalog; track item.provider) {
+      @let record = getIntegration(item.provider);
+      @let connected = isConnected(item.provider);
 
-    <!-- 1. Notion -->
-    <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between shadow-sm space-y-4">
-      <div class="space-y-3">
-        <div class="flex items-start justify-between">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-slate-900 text-white font-bold text-sm flex items-center justify-center">N</div>
-            <div>
-              <div class="flex items-center gap-1.5">
-                <span class="text-sm font-bold text-slate-900">Notion</span>
-                <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">Docs & DBs</span>
+      <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between shadow-sm space-y-4">
+        <div class="space-y-3">
+          <div class="flex items-start justify-between">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl font-bold text-sm flex items-center justify-center" [ngClass]="item.iconBg + ' ' + item.iconText">
+                {{ item.label.slice(0, 1) }}
               </div>
-              <div class="text-[10px] font-mono text-slate-400">v2.1 API Engine</div>
-            </div>
-          </div>
-          <span class="text-[9px] font-mono font-bold uppercase" [ngClass]="isConnected('notion') ? 'text-emerald-600' : 'text-slate-400'">
-            • {{ isConnected('notion') ? 'CONNECTED' : 'DISCONNECTED' }}
-          </span>
-        </div>
-
-        <p class="text-xs text-slate-600 leading-relaxed">
-          Export sales playbooks, strategy documents, and meeting memos directly into your Notion workspace pages and roadmap databases.
-        </p>
-
-        <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1">
-          <div class="text-[9px] font-mono uppercase text-slate-400 font-bold">SYNC TARGET WORKSPACE</div>
-          <div class="text-[11px] font-semibold text-slate-800">{{ activeWorkspace().name }} / Founder Operating System</div>
-          <div class="text-[10px] font-mono text-emerald-600">Auto-page creation verified</div>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-2 gap-2.5 pt-1">
-        <button
-          type="button"
-          (click)="toggleConnection('notion', 'Notion', 'NOTION')"
-          class="py-2 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
-        >
-          {{ isConnected('notion') ? 'Disconnect' : 'Connect Notion' }}
-        </button>
-        <button
-          type="button"
-          (click)="triggerTestSync('Notion')"
-          class="py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-bold text-indigo-700 cursor-pointer"
-        >
-          Test Sync
-        </button>
-      </div>
-    </div>
-
-    <!-- 2. Gmail -->
-    <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between shadow-sm space-y-4">
-      <div class="space-y-3">
-        <div class="flex items-start justify-between">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-              </svg>
-            </div>
-            <div>
-              <div class="flex items-center gap-1.5">
-                <span class="text-sm font-bold text-slate-900">Gmail</span>
-                <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">Cold Outreach</span>
+              <div>
+                <div class="flex items-center gap-1.5">
+                  <span class="text-sm font-bold text-slate-900">{{ item.label }}</span>
+                  <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">
+                    {{ item.tag }}
+                  </span>
+                </div>
+                <div class="text-[10px] font-mono text-slate-400">{{ item.subtitle }}</div>
               </div>
-              <div class="text-[10px] font-mono text-slate-400">Google Workspace OAuth</div>
+            </div>
+            <span class="text-[9px] font-mono font-bold uppercase" [ngClass]="connected ? 'text-emerald-600' : 'text-slate-400'">
+              • {{ (record?.status || 'disconnected').toUpperCase() }}
+            </span>
+          </div>
+
+          <p class="text-xs text-slate-600 leading-relaxed">{{ item.description }}</p>
+
+          <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1">
+            <div class="text-[9px] font-mono uppercase text-slate-400 font-bold">LINKED ACCOUNT</div>
+            <div class="text-[11px] font-semibold text-slate-800 truncate">
+              {{ record?.account_name || 'Not connected yet' }}
+            </div>
+            <div class="text-[10px] font-mono text-slate-500">
+              {{ record?.last_synced ? ('Last synced: ' + (record?.last_synced | date:'short')) : 'Ready for activation' }}
             </div>
           </div>
-          <span class="text-[9px] font-mono font-bold uppercase" [ngClass]="isConnected('gmail') ? 'text-emerald-600' : 'text-slate-400'">
-            • {{ isConnected('gmail') ? 'CONNECTED' : 'DISCONNECTED' }}
-          </span>
         </div>
 
-        <p class="text-xs text-slate-600 leading-relaxed">
-          Dispatch approved cold outreach and follow-up email sequences directly from your verified founder address with open tracking.
-        </p>
-
-        <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1">
-          <div class="text-[9px] font-mono uppercase text-slate-400 font-bold">AUTHENTICATED ORIGIN SENDER</div>
-          <div class="text-[11px] font-mono font-semibold text-indigo-700 truncate">{{ currentUser()?.email || 'Signed-in Account' }}</div>
-          <div class="text-[10px] font-mono text-slate-500">Rate limit: 80 sends/hr governed</div>
+        <div class="grid grid-cols-2 gap-2.5 pt-1">
+          @if (connected) {
+            <button
+              type="button"
+              (click)="disconnectProvider(item)"
+              class="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-semibold text-rose-700 cursor-pointer"
+            >
+              Disconnect
+            </button>
+            <button
+              type="button"
+              (click)="inspectedIntegration.set(record || null)"
+              class="py-2 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+            >
+              View Details
+            </button>
+          } @else {
+            <button
+              type="button"
+              (click)="connectProvider(item)"
+              class="col-span-2 btn-primary py-2 px-3 rounded-xl text-xs font-bold cursor-pointer"
+            >
+              {{ item.supportsOAuth ? ('Connect ' + item.label + ' via OAuth') : ('Connect ' + item.label) }}
+            </button>
+          }
         </div>
       </div>
-
-      <div class="flex items-center gap-2.5 pt-1">
-        <button
-          type="button"
-          (click)="triggerTestSync('Gmail')"
-          class="flex-1 py-2 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
-        >
-          Outbound Guardrails
-        </button>
-        <button
-          type="button"
-          (click)="toggleConnection('gmail', 'Gmail')"
-          class="py-2 px-3.5 rounded-xl text-xs font-semibold border cursor-pointer"
-          [ngClass]="isConnected('gmail') ? 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100' : 'btn-primary border-indigo-600'"
-        >
-          {{ isConnected('gmail') ? 'Disconnect' : 'Connect' }}
-        </button>
-      </div>
-    </div>
-
-    <!-- 3. Drive & Sheets -->
-    <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between shadow-sm space-y-4">
-      <div class="space-y-3">
-        <div class="flex items-start justify-between">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
-              </svg>
-            </div>
-            <div>
-              <div class="flex items-center gap-1.5">
-                <span class="text-sm font-bold text-slate-900">Drive & Sheets</span>
-                <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">Cloud Storage</span>
-              </div>
-              <div class="text-[10px] font-mono text-slate-400">Google Cloud SDK</div>
-            </div>
-          </div>
-          <span class="text-[9px] font-mono font-bold uppercase" [ngClass]="isConnected('drive') ? 'text-emerald-600' : 'text-slate-400'">
-            • {{ isConnected('drive') ? 'CONNECTED' : 'DISCONNECTED' }}
-          </span>
-        </div>
-
-        <p class="text-xs text-slate-600 leading-relaxed">
-          Backup deliverable files (PDF, Markdown) and sync financial modeling outputs directly into live collaborative Google Sheets.
-        </p>
-
-        <div class="space-y-2 text-[11px] text-slate-600 pt-1">
-          <div class="flex items-center gap-2">
-            <span class="text-emerald-600 font-bold">✓</span>
-            <span>Granular read/write folder assignment</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="text-emerald-600 font-bold">✓</span>
-            <span>Continuous export of CSV/XLSX balance models</span>
-          </div>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        (click)="toggleConnection('drive', 'Google Drive & Sheets', 'GOOGLE_DRIVE')"
-        class="w-full py-2.5 px-4 rounded-xl text-xs font-bold cursor-pointer"
-        [ngClass]="isConnected('drive') ? 'bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200' : 'btn-primary'"
-      >
-        {{ isConnected('drive') ? 'Disconnect Google Drive' : 'Connect Google Drive' }}
-      </button>
-    </div>
-
-    <!-- 4. HubSpot / CRM -->
-    <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between shadow-sm space-y-4">
-      <div class="space-y-3">
-        <div class="flex items-start justify-between">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-              </svg>
-            </div>
-            <div>
-              <div class="flex items-center gap-1.5">
-                <span class="text-sm font-bold text-slate-900">HubSpot / CRM</span>
-                <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">Pipeline Sync</span>
-              </div>
-              <div class="text-[10px] font-mono text-slate-400">BANT Qualification</div>
-            </div>
-          </div>
-          <span class="text-[9px] font-mono font-bold uppercase" [ngClass]="isConnected('hubspot') ? 'text-emerald-600' : 'text-slate-400'">
-            {{ isConnected('hubspot') ? '• CONNECTED' : 'READY TO CONNECT' }}
-          </span>
-        </div>
-
-        <p class="text-xs text-slate-600 leading-relaxed">
-          Sync lead scoring grades, qualification matrices, and SDR activity reports directly into CRM deal pipeline records.
-        </p>
-
-        <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1.5">
-          <div class="text-[9px] font-mono uppercase text-slate-400 font-bold">SUPPORTED CRM SCHEMAS</div>
-          <div class="grid grid-cols-2 gap-2 text-[10px] font-medium text-slate-700">
-            <span class="bg-white border border-slate-200 rounded px-2 py-1 text-center">HubSpot Enterprise</span>
-            <span class="bg-white border border-slate-200 rounded px-2 py-1 text-center">Salesforce CRM</span>
-          </div>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        (click)="toggleConnection('hubspot', 'HubSpot / CRM')"
-        class="w-full py-2.5 px-4 rounded-xl text-xs font-bold border cursor-pointer transition-colors"
-        [ngClass]="isConnected('hubspot') ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700'"
-      >
-        {{ isConnected('hubspot') ? '✓ Connected to CRM' : 'Connect CRM' }}
-      </button>
-    </div>
-
-    <!-- 5. Slack -->
-    <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between shadow-sm space-y-4">
-      <div class="space-y-3">
-        <div class="flex items-start justify-between">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center font-mono font-bold text-base">
-              #
-            </div>
-            <div>
-              <div class="flex items-center gap-1.5">
-                <span class="text-sm font-bold text-slate-900">Slack</span>
-                <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">Alert Feed</span>
-              </div>
-              <div class="text-[10px] font-mono text-slate-400">Real-Time Webhooks</div>
-            </div>
-          </div>
-          <span class="text-[9px] font-mono font-bold uppercase" [ngClass]="isConnected('slack') ? 'text-emerald-600' : 'text-slate-400'">
-            • {{ isConnected('slack') ? 'CONNECTED' : 'DISCONNECTED' }}
-          </span>
-        </div>
-
-        <p class="text-xs text-slate-600 leading-relaxed">
-          Receive automated notifications when an AI employee completes a deliverable draft ready for executive founder review.
-        </p>
-
-        <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1">
-          <div class="text-[9px] font-mono uppercase text-slate-400 font-bold">BROADCAST DESTINATION</div>
-          <div class="text-[11px] font-mono font-bold text-indigo-700">#workforce-updates</div>
-          <div class="text-[10px] text-slate-500">Silent ping for drafts • Urgent mention for blockers</div>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        (click)="toggleConnection('slack', 'Slack Notifications', 'SLACK')"
-        class="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
-      >
-        {{ isConnected('slack') ? 'Manage Notifications' : 'Connect Slack Workspace' }}
-      </button>
-    </div>
-
-    <!-- 6. REST Webhooks -->
-    <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between shadow-sm space-y-4">
-      <div class="space-y-3">
-        <div class="flex items-start justify-between">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center font-mono font-bold text-xs">
-              &#123;&#125;
-            </div>
-            <div>
-              <div class="flex items-center gap-1.5">
-                <span class="text-sm font-bold text-slate-900">REST Webhooks</span>
-                <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">Custom API</span>
-              </div>
-              <div class="text-[10px] font-mono text-slate-400">Signed HMAC-SHA256</div>
-            </div>
-          </div>
-          <span class="text-[9px] font-mono font-bold uppercase text-emerald-600">
-            • LISTENING
-          </span>
-        </div>
-
-        <p class="text-xs text-slate-600 leading-relaxed">
-          Trigger internal proprietary lambda functions, Postgres pipelines, or Zapier automations when an autonomous run finishes.
-        </p>
-
-        <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-1">
-          <div class="text-[9px] font-mono uppercase text-slate-400 font-bold">PRIMARY OUTBOUND URL</div>
-          <div class="text-[10px] font-mono font-semibold text-slate-800 truncate">https://api.mowuzzuf.ai/v1/agents/sink</div>
-          <div class="text-[10px] text-slate-400">Payload schema: Mowuzzuf JSON v4</div>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        (click)="inspectedPayload.set(auditEvents()[3])"
-        class="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
-      >
-        View Schema & Keys
-      </button>
-    </div>
+    }
   </section>
 
-  <!-- ==================== SYNCHRONOUS AUDIT LOG ==================== -->
+  <!-- ==================== CONNECTED INTEGRATIONS LEDGER ==================== -->
   <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-    <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="p-5 border-b border-slate-200 flex items-center justify-between">
       <div>
-        <h2 class="text-base font-bold text-slate-900">Synchronous Audit Log & Pipeline Activity</h2>
-        <p class="text-xs text-slate-500 mt-0.5">Immutable verification of autonomous deliveries dispatched to connected enterprise tools.</p>
+        <h2 class="text-base font-bold text-slate-900">Workspace Integration Registry</h2>
+        <p class="text-xs text-slate-500 mt-0.5">Live connector records stored in your isolated backend tenant.</p>
       </div>
-
-      <div class="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-xl p-1 self-start sm:self-auto">
-        @for (tab of ['All', 'Notion', 'Gmail', 'Slack']; track tab) {
-          <button
-            type="button"
-            (click)="platformFilter.set($any(tab))"
-            class="px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
-            [ngClass]="platformFilter() === tab ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'"
-          >
-            {{ tab === 'All' ? 'All Platforms' : tab }}
-          </button>
-        }
-      </div>
+      <span class="text-[11px] font-mono text-slate-500">{{ integrations().length }} total entries</span>
     </div>
 
     <div class="overflow-x-auto">
       <table class="w-full text-left border-collapse">
         <thead>
           <tr class="border-b border-slate-200 bg-slate-50/70 text-[10px] font-mono uppercase tracking-wider text-slate-400">
-            <th class="py-3.5 px-5 font-bold">TIMESTAMP (UTC)</th>
-            <th class="py-3.5 px-5 font-bold">DESTINATION</th>
-            <th class="py-3.5 px-5 font-bold">DELIVERABLE CODE</th>
-            <th class="py-3.5 px-5 font-bold">AGENT ORIGIN</th>
-            <th class="py-3.5 px-5 font-bold">LATENCY</th>
-            <th class="py-3.5 px-5 font-bold">DISPATCH STATUS</th>
-            <th class="py-3.5 px-5 font-bold text-right">ACTION</th>
+            <th class="py-3.5 px-5 font-bold">PROVIDER</th>
+            <th class="py-3.5 px-4 font-bold">ACCOUNT / TARGET</th>
+            <th class="py-3.5 px-4 font-bold">LAST SYNCED</th>
+            <th class="py-3.5 px-4 font-bold">STATUS</th>
+            <th class="py-3.5 px-5 text-right font-bold">ACTION</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100 text-xs">
-          @for (evt of filteredEvents(); track evt.id) {
-            <tr class="hover:bg-slate-50/70 transition-colors">
-              <td class="py-3.5 px-5 font-mono text-[11px] text-slate-500 whitespace-nowrap">{{ evt.timestamp }}</td>
-              <td class="py-3.5 px-5 font-semibold text-slate-800 whitespace-nowrap">{{ evt.destination }}</td>
-              <td class="py-3.5 px-5">
-                <div class="flex items-center gap-2">
-                  <span class="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 font-mono text-[10px] font-bold">
-                    {{ evt.deliverableCode }}
-                  </span>
-                  <span class="text-slate-600 truncate max-w-[160px]">{{ evt.deliverableTitle }}</span>
-                </div>
-              </td>
-              <td class="py-3.5 px-5 text-slate-600">{{ evt.agentOrigin }}</td>
-              <td class="py-3.5 px-5 font-mono text-slate-500">{{ evt.latency }}</td>
-              <td class="py-3.5 px-5">
-                <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-mono text-[10px] font-bold">
-                  • {{ evt.status }}
+          @for (row of integrations(); track row.provider) {
+            <tr class="hover:bg-slate-50/60 transition-colors">
+              <td class="py-3.5 px-5 font-mono font-bold text-slate-900 uppercase">{{ row.provider.replace('_', ' ') }}</td>
+              <td class="py-3.5 px-4 text-slate-700">{{ row.account_name || '—' }}</td>
+              <td class="py-3.5 px-4 font-mono text-slate-500">{{ row.last_synced ? (row.last_synced | date:'medium') : 'Never' }}</td>
+              <td class="py-3.5 px-4">
+                <span
+                  class="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase border"
+                  [ngClass]="row.status === 'connected' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-slate-100 border-slate-200 text-slate-600'"
+                >
+                  {{ row.status }}
                 </span>
               </td>
               <td class="py-3.5 px-5 text-right">
                 <button
                   type="button"
-                  (click)="inspectedPayload.set(evt)"
-                  class="text-indigo-600 hover:text-indigo-800 font-semibold text-xs cursor-pointer"
+                  (click)="inspectedIntegration.set(row)"
+                  class="px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700 cursor-pointer"
                 >
-                  Inspect Payload
+                  Inspect JSON
                 </button>
+              </td>
+            </tr>
+          }
+          @if (integrations().length === 0) {
+            <tr>
+              <td colspan="5" class="py-8 text-center text-xs text-slate-500">
+                No integrations configured yet for this workspace. Connect a provider above to get started.
               </td>
             </tr>
           }
@@ -437,31 +168,70 @@
     </div>
   </section>
 
-  <!-- ==================== PAYLOAD INSPECTOR MODAL ==================== -->
-  @if (inspectedPayload(); as evt) {
+  <!-- Manual Connect Modal -->
+  @if (modalProvider(); as meta) {
     <div class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-      <div class="animate-fade-in bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4">
+      <div class="animate-fade-in bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
         <div class="flex items-center justify-between pb-3 border-b border-slate-100">
           <div>
-            <h3 class="text-sm font-bold text-slate-900">Dispatch Payload: {{ evt.deliverableCode }}</h3>
-            <p class="text-[11px] font-mono text-slate-400">{{ evt.destination }} • {{ evt.timestamp }}</p>
+            <h3 class="text-sm font-bold text-slate-900">Connect {{ meta.label }}</h3>
+            <p class="text-[11px] text-slate-500">{{ meta.subtitle }}</p>
           </div>
-          <button type="button" (click)="inspectedPayload.set(null)" class="text-slate-400 hover:text-slate-700 font-bold cursor-pointer">✕</button>
+          <button type="button" (click)="closeConnectModal()" class="text-slate-400 hover:text-slate-700 font-bold cursor-pointer">✕</button>
         </div>
 
-        <pre class="bg-slate-900 text-emerald-300 font-mono text-xs p-4 rounded-xl overflow-x-auto leading-relaxed">{{ evt.payloadJson }}</pre>
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-800 mb-1">Account Label / Handle</label>
+            <input
+              type="text"
+              [(ngModel)]="accountNameDraft"
+              placeholder="e.g., Founder HQ or +1 555 019 2834"
+              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
 
-        <div class="flex justify-end">
+          <div>
+            <label class="block text-xs font-bold text-slate-800 mb-1">API / OAuth Token (Optional)</label>
+            <input
+              type="password"
+              [(ngModel)]="accessTokenDraft"
+              placeholder="Paste integration secret or webhook token"
+              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 font-mono focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
           <button
             type="button"
-            (click)="inspectedPayload.set(null)"
+            (click)="closeConnectModal()"
+            class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            (click)="submitManualConnect()"
             class="btn-primary px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
           >
-            Close Inspector
+            Save Connection
           </button>
         </div>
       </div>
     </div>
   }
 
+  <!-- Inspect Integration JSON Modal -->
+  @if (inspectedIntegration(); as rec) {
+    <div class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+      <div class="animate-fade-in bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+          <h3 class="text-sm font-bold text-slate-900 uppercase">{{ rec.provider }} Connection Details</h3>
+          <button type="button" (click)="inspectedIntegration.set(null)" class="text-slate-400 hover:text-slate-700 font-bold cursor-pointer">✕</button>
+        </div>
+        <pre class="bg-slate-900 text-emerald-300 font-mono text-[11px] p-4 rounded-xl overflow-x-auto leading-relaxed">{{ rec | json }}</pre>
+      </div>
+    </div>
+  }
 </div>

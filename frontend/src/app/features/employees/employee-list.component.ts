@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
@@ -27,87 +27,6 @@ interface RosterMeta {
   statusNote: string;
 }
 
-const AGENT_META_MAP: Record<string, RosterMeta> = {
-  Alex: {
-    code: 'SUPERVISOR',
-    model: 'Meta-Controller v4',
-    m1Label: 'REVIEWS RUN',
-    m1Value: '28 Items',
-    m2Label: 'DAILY STANDUPS',
-    m2Value: 'Daily 09:00',
-    m3Label: 'AGENT COHESION',
-    m3Value: '99.4% Synced',
-    statusTag: 'CONTINUOUS AUDIT PROTOCOL',
-    statusTime: 'Running',
-    statusNote: 'Monitoring outbound copy against Mowuzzuf.ai Grounding Vector KB. Zero hallucinations.'
-  },
-  Karim: {
-    code: 'SLS-401',
-    model: 'GPT-4o + ChromaDB',
-    m1Label: 'PLAYBOOKS',
-    m1Value: '12 Deployed',
-    m2Label: 'OBJECTIONS',
-    m2Value: '48 Scripts',
-    m3Label: 'GROUNDING',
-    m3Value: '100% Verified',
-    statusTag: 'AWAITING HUMAN-IN-THE-LOOP INPUT',
-    statusTime: '18m ago',
-    statusNote: 'Waiting for input on Lead Scoring Matrix (ICP threshold definition for enterprise SaaS).'
-  },
-  Nora: {
-    code: 'MKT-204',
-    model: 'Claude 3.5 Sonnet',
-    m1Label: 'FUNNELS',
-    m1Value: '8 Blueprints',
-    m2Label: 'COPY DELIVERED',
-    m2Value: '24 Sets',
-    m3Label: 'CTR PROJECTION',
-    m3Value: '3.8% Benchmark',
-    statusTag: 'AUTONOMOUS EXECUTION IN PROGRESS',
-    statusTime: 'Step 3/5',
-    statusNote: 'Generating Q2 LinkedIn outbound cadence & automated sequence for FinTech personas.'
-  },
-  Salma: {
-    code: 'FIN-901',
-    model: 'DeepSeek R1 + CodeEnv',
-    m1Label: 'FORECASTS',
-    m1Value: '5 Models',
-    m2Label: 'CAP TABLES',
-    m2Value: '1 Fully Built',
-    m3Label: 'VARIANCE ERR',
-    m3Value: '0.00% Zero-Defect',
-    statusTag: 'STANDBY / ROUTINE COMPLETE',
-    statusTime: '2h ago',
-    statusNote: 'Runway simulation idle. Last output: Seed round burn scenario delivered to Hub.'
-  },
-  Tarek: {
-    code: 'RES-105',
-    model: 'GPT-4o + Search',
-    m1Label: 'COMPETITORS',
-    m1Value: '14 Tracked',
-    m2Label: 'TAM/SAM/SOM',
-    m2Value: '3 Models',
-    m3Label: 'CITATIONS',
-    m3Value: '42+ Sources',
-    statusTag: 'READY FOR ASSIGNMENT',
-    statusTime: 'Online',
-    statusNote: 'Monitoring competitor pricing tiers and public filing updates in real time.'
-  },
-  Youssef: {
-    code: 'PITCH-012',
-    model: 'Claude 3.5 Sonnet',
-    m1Label: 'DECK SLIDES',
-    m1Value: '12 Blueprints',
-    m2Label: 'VC Q&A',
-    m2Value: '36 Briefs',
-    m3Label: 'PASS SCORE',
-    m3Value: '91.8% Ready',
-    statusTag: 'READY FOR ASSIGNMENT',
-    statusTime: 'Online',
-    statusNote: 'Standing by to audit investor narrative decks and data room appendices.'
-  }
-};
-
 @Component({
   selector: 'app-employee-list',
   standalone: true,
@@ -129,7 +48,7 @@ export class EmployeeListComponent {
   readonly searchFilter = signal<string>('');
   readonly showFilterInput = signal<boolean>(false);
   readonly editingAgent = signal<HiredAgent | null>(null);
-  readonly isHitlApproved = signal<boolean>(false);
+  readonly isSavingConfig = signal<boolean>(false);
   readonly actionToast = signal<string | null>(null);
   customInstructionsDraft = '';
 
@@ -140,30 +59,73 @@ export class EmployeeListComponent {
   readonly activeWorkspace = this.workspaceService.activeWorkspace;
   readonly currentUser = this.authService.currentUser;
 
+  constructor() {
+    effect(() => {
+      const wsId =
+        this.activeWorkspace()?.id ||
+        this.currentUser()?.current_active_workspace_id;
+      if (wsId && this.authService.isAuthenticated()) {
+        this.agentService.getMyWorkforce(wsId).subscribe({ error: () => {} });
+        this.deliverableService.getDeliverables(wsId).subscribe({ error: () => {} });
+        this.billingService.getBilling(wsId).subscribe({ error: () => {} });
+      }
+    });
+  }
+
   readonly paidSpecialistsCount = computed(() =>
-    this.workforce().filter(a => a.category !== 'orchestrator').length
+    this.workforce().filter(a => a.category !== 'cofounder_orchestrator' && a.status !== 'terminated').length
+  );
+
+  readonly pausedCount = computed(() =>
+    this.workforce().filter(a => a.status === 'paused').length
+  );
+
+  readonly activeRosterCount = computed(() =>
+    this.workforce().filter(a => a.status === 'active').length
   );
 
   readonly availableToHire = computed(() => {
-    const hiredNames = new Set(this.workforce().map(w => w.name.toLowerCase()));
-    return this.catalog().filter(c => !hiredNames.has(c.name.toLowerCase()));
+    const hiredCatalogIds = new Set(this.workforce().map(w => w.catalog_id));
+    return this.catalog().filter(c => !hiredCatalogIds.has(c.id) && c.is_enabled !== false);
   });
 
   readonly filteredWorkforce = computed(() => {
     const query = this.searchFilter().trim().toLowerCase();
     return this.workforce().filter(a => {
-      if (this.activeTab() === 'on_hold') return a.status === 'PAUSED';
+      if (this.activeTab() === 'on_hold' && a.status !== 'paused') return false;
+      if (this.activeTab() === 'active' && a.status === 'paused') return false;
       if (!query) return true;
       return `${a.name} ${a.title} ${a.category}`.toLowerCase().includes(query);
     });
   });
 
   readonly approvedDeliverablesCount = computed(() =>
-    this.deliverables().filter(d => d.status === 'APPROVED' || d.status === 'SYNCED_TO_INTEGRATION').length
+    this.deliverables().filter(d => d.status === 'approved' || d.status === 'synced_to_integration').length
   );
 
-  getMeta(agentName: string): RosterMeta {
-    return AGENT_META_MAP[agentName] || AGENT_META_MAP['Karim'];
+  readonly pendingDeliverablesCount = computed(() =>
+    this.deliverables().filter(d => d.status === 'draft' || d.status === 'needs_work').length
+  );
+
+  getMeta(agent: HiredAgent): RosterMeta {
+    const agentDelivs = this.deliverables().filter(d => d.hired_agent_id === agent.id);
+    const approved = agentDelivs.filter(
+      d => d.status === 'approved' || d.status === 'synced_to_integration'
+    ).length;
+
+    return {
+      code: agent.category.replace(/_/g, ' ').toUpperCase(),
+      model: agent.category === 'cofounder_orchestrator' ? 'Orchestrator' : 'Specialist',
+      m1Label: 'DELIVERABLES',
+      m1Value: `${agentDelivs.length} Total`,
+      m2Label: 'APPROVED',
+      m2Value: `${approved} Approved`,
+      m3Label: 'SEAT RATE',
+      m3Value: agent.monthly_price === 0 ? '$0/mo' : `$${agent.monthly_price}/mo`,
+      statusTag: agent.status === 'paused' ? 'PAUSED BY FOUNDER' : 'ACTIVE IN WORKSPACE',
+      statusTime: agent.created_at ? new Date(agent.created_at).toLocaleDateString() : 'Live',
+      statusNote: agent.custom_instructions || agent.title
+    };
   }
 
   toggleFilter(): void {
@@ -172,8 +134,14 @@ export class EmployeeListComponent {
   }
 
   openChat(agent: HiredAgent): void {
-    const conv = this.chatService.getOrCreateConversationForAgent(agent);
-    this.router.navigate(['/chat', conv.id]);
+    this.chatService.openChatWithAgent(agent).subscribe({
+      next: (conv) => {
+        this.router.navigate(['/chat', conv.id]);
+      },
+      error: () => {
+        this.router.navigate(['/chat'], { queryParams: { agentId: agent.id } });
+      }
+    });
   }
 
   openConfigureModal(agent: HiredAgent): void {
@@ -187,15 +155,75 @@ export class EmployeeListComponent {
 
   saveModelConfig(): void {
     const target = this.editingAgent();
-    if (!target) return;
-    this.agentService.updateCustomInstructions(target.id, this.customInstructionsDraft.trim());
-    this.editingAgent.set(null);
-    this.showToast(`Updated operating instructions for ${target.name}.`);
-    this.notificationService.showSuccess(
-      'Model Configuration Updated',
-      `Operating instructions saved for ${target.name}.`,
-      'DIRECTIVE ACTIVE'
-    );
+    const wsId = this.activeWorkspace()?.id || this.currentUser()?.current_active_workspace_id;
+    if (!target || !wsId) return;
+
+    this.isSavingConfig.set(true);
+    this.agentService
+      .updateHiredAgent(wsId, target.id, {
+        custom_instructions: this.customInstructionsDraft.trim()
+      })
+      .subscribe({
+        next: () => {
+          this.isSavingConfig.set(false);
+          this.editingAgent.set(null);
+          this.showToast(`Updated operating instructions for ${target.name}.`);
+          this.notificationService.showSuccess(
+            'Instructions Saved',
+            `Operating instructions saved for ${target.name}.`,
+            'DIRECTIVE ACTIVE'
+          );
+        },
+        error: (err) => {
+          this.isSavingConfig.set(false);
+          this.notificationService.showError(
+            'Update Failed',
+            err?.error?.detail || 'Could not update agent instructions.'
+          );
+        }
+      });
+  }
+
+  togglePauseAgent(agent: HiredAgent): void {
+    const wsId = this.activeWorkspace()?.id || this.currentUser()?.current_active_workspace_id;
+    if (!wsId) return;
+
+    const nextStatus = agent.status === 'paused' ? 'active' : 'paused';
+    this.agentService
+      .updateHiredAgent(wsId, agent.id, { status: nextStatus })
+      .subscribe({
+        next: () => {
+          if (this.editingAgent()?.id === agent.id) {
+            this.editingAgent.set(null);
+          }
+          this.showToast(`${agent.name} is now ${nextStatus}.`);
+          this.notificationService.showInfo(
+            `Agent ${nextStatus === 'active' ? 'Resumed' : 'Paused'}`,
+            `${agent.name} status set to ${nextStatus}.`
+          );
+        },
+        error: (err) => {
+          this.notificationService.showError('Status Update Failed', err?.error?.detail || 'Please retry.');
+        }
+      });
+  }
+
+  terminateAgent(agent: HiredAgent): void {
+    const wsId = this.activeWorkspace()?.id || this.currentUser()?.current_active_workspace_id;
+    if (!wsId) return;
+
+    this.agentService.terminateAgent(wsId, agent.id).subscribe({
+      next: () => {
+        if (this.editingAgent()?.id === agent.id) {
+          this.editingAgent.set(null);
+        }
+        this.showToast(`${agent.name} was removed from workspace workforce.`);
+        this.notificationService.showInfo('Employee Terminated', `${agent.name} removed from active roster.`);
+      },
+      error: (err) => {
+        this.notificationService.showError('Termination Failed', err?.error?.detail || 'Could not remove agent.');
+      }
+    });
   }
 
   hireFromExpansion(item: AgentCatalogItem): void {
@@ -210,34 +238,26 @@ export class EmployeeListComponent {
       return;
     }
 
-    const wsId = this.activeWorkspace().id;
+    const wsId = this.activeWorkspace()?.id || this.currentUser()?.current_active_workspace_id;
+    if (!wsId) return;
+
     this.agentService.hireAgent(wsId, {
       catalog_id: item.id,
-      custom_instructions: `Operate as ${item.title} for ${this.activeWorkspace().name}.`
+      custom_instructions: `Operate as ${item.title} for ${this.activeWorkspace()?.name || 'workspace'}.`
     }).subscribe({
       next: () => {
         this.activeTab.set('active');
         this.showToast(`${item.name} has been hired and added to your active roster.`);
         this.notificationService.showSuccess(
           `${item.name} Hired`,
-          `${item.name} is now provisioned and active in ${this.activeWorkspace().name}.`,
-          'RUNTIME • $5/mo'
+          `${item.name} is now provisioned and active in ${this.activeWorkspace()?.name || 'workspace'}.`,
+          `RUNTIME • $${item.monthly_price}/mo`
         );
       },
-      error: () => {
-        this.notificationService.showError('Hire Failed', `Could not provision ${item.name}. Please retry.`);
+      error: (err) => {
+        this.notificationService.showError('Hire Failed', err?.error?.detail || `Could not provision ${item.name}. Please retry.`);
       }
     });
-  }
-
-  approveHitlRun(): void {
-    this.isHitlApproved.set(true);
-    this.showToast('Pending executive deliverable signed off and synced.');
-    this.notificationService.showSuccess(
-      'Deliverable Signed Off',
-      'Pending executive deliverable approved and synced to Deliverables Hub.',
-      'HITL APPROVED'
-    );
   }
 
   private showToast(msg: string): void {

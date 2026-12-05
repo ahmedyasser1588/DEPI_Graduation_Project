@@ -7,16 +7,16 @@
           Autonomous Agents Control &amp; RAG Knowledge
         </h1>
         <p class="text-sm text-slate-600 max-w-2xl">
-          Control all 6 AI specialists, upload dedicated RAG grounding files for each agent individually, and monitor real user adoption per agent.
+          Control AI specialists across the marketplace and manage per-agent ChromaDB RAG documents.
         </p>
       </div>
 
       <div class="flex flex-wrap items-center gap-3 text-xs font-mono">
         <span class="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 font-semibold text-emerald-700">
-          {{ totalAgentsEnabled() }} / {{ catalog().length }} Agents Active
+          {{ totalAgentsEnabled() }} / {{ agents().length }} Agents Active
         </span>
         <span class="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 font-semibold text-[#4F46E5]">
-          {{ adminService.totalRagFilesCount() }} Total RAG Files
+          {{ totalRagFilesCount() }} Total RAG Docs
         </span>
       </div>
     </div>
@@ -26,7 +26,7 @@
       <a routerLink="/admin" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
         class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Overview</a>
       <a routerLink="/admin/agents" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
-        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">6 Agents &amp; RAG</a>
+        class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Agents &amp; RAG</a>
       <a routerLink="/admin/logs" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
         class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Logs</a>
       <a routerLink="/admin/users" routerLinkActive="bg-[#4F46E5] text-white border-[#4F46E5]"
@@ -37,15 +37,15 @@
         class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Settings</a>
     </nav>
 
-    <!-- 2-Column Split: Left 6 Agent Cards (7 cols) + Right Selected Agent RAG & Usage Inspector (5 cols) -->
+    <!-- Split View -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      <!-- Left 7 Cols: All 6 Agents Grid -->
+      <!-- Left 7 Cols: Agents Grid -->
       <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div
-          *ngFor="let agent of catalog()"
+          *ngFor="let agent of agents()"
           (click)="selectAgent(agent)"
           class="card-hover cursor-pointer rounded-2xl border bg-white p-5 space-y-4 transition-all"
-          [ngClass]="selectedAgent().id === agent.id ? 'border-[#4F46E5] ring-2 ring-indigo-100 shadow-sm' : 'border-slate-200'">
+          [ngClass]="selectedAgent()?.id === agent.id ? 'border-[#4F46E5] ring-2 ring-indigo-100 shadow-sm' : 'border-slate-200'">
 
           <div class="flex items-start justify-between gap-3">
             <div class="flex items-center gap-3 min-w-0">
@@ -54,8 +54,8 @@
                 <div class="flex items-center gap-2">
                   <h2 class="text-base font-bold text-slate-900 truncate">{{ agent.name }}</h2>
                   <span class="rounded px-1.5 py-0.5 text-[10px] font-mono font-bold"
-                    [ngClass]="isEnabled(agent.id) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'">
-                    {{ isEnabled(agent.id) ? 'ACTIVE' : 'PAUSED' }}
+                    [ngClass]="agent.is_enabled !== false ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'">
+                    {{ agent.is_enabled !== false ? 'ACTIVE' : 'PAUSED' }}
                   </span>
                 </div>
                 <p class="text-xs text-slate-500 truncate">{{ agent.title }}</p>
@@ -66,77 +66,69 @@
               type="button"
               (click)="toggleAgentStatus(agent, $event)"
               class="shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold border transition-colors cursor-pointer"
-              [ngClass]="isEnabled(agent.id)
+              [ngClass]="agent.is_enabled !== false
                 ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
                 : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'">
-              {{ isEnabled(agent.id) ? 'Pause' : 'Enable' }}
+              {{ agent.is_enabled !== false ? 'Pause' : 'Enable' }}
             </button>
           </div>
 
-          <!-- Real Usage & RAG Stats Row -->
           <div class="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 border border-slate-100 p-3 text-center">
             <div>
-              <p class="text-[10px] font-mono text-slate-400 uppercase">USERS USED</p>
-              <p class="text-base font-bold text-slate-900">{{ getUsage(agent.id).usedByEmails.length }}</p>
-            </div>
-            <div>
-              <p class="text-[10px] font-mono text-slate-400 uppercase">CHATS / RUNS</p>
-              <p class="text-base font-bold text-[#4F46E5]">{{ getUsage(agent.id).totalInteractions }}</p>
+              <p class="text-[10px] font-mono text-slate-400 uppercase">HIRED</p>
+              <p class="text-base font-bold text-slate-900">{{ agent.hired_count ?? 0 }}</p>
             </div>
             <div>
               <p class="text-[10px] font-mono text-slate-400 uppercase">RAG FILES</p>
-              <p class="text-base font-bold text-emerald-700">{{ getRagCount(agent.id) }}</p>
+              <p class="text-base font-bold text-emerald-700">{{ agent.rag_docs_count ?? 0 }}</p>
+            </div>
+            <div>
+              <p class="text-[10px] font-mono text-slate-400 uppercase">PRICE</p>
+              <p class="text-base font-bold text-[#4F46E5]">{{ agent.monthly_price === 0 ? 'Free' : ('$' + agent.monthly_price) }}</p>
             </div>
           </div>
 
-          <!-- Footer Buttons -->
           <div class="flex items-center justify-between gap-2 pt-1">
-            <span class="text-[11px] font-mono text-slate-500">
-              {{ getRagChunks(agent.id) }} vector chunks
-            </span>
+            <span class="text-[11px] font-mono text-slate-500 truncate">{{ agent.category }}</span>
 
             <label
               (click)="$event.stopPropagation()"
               class="cursor-pointer inline-flex items-center gap-1.5 rounded-lg bg-[#4F46E5] hover:bg-[#4338CA] px-3 py-1.5 text-[11px] font-semibold text-white transition-colors">
-              <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-              </svg>
               Upload RAG
-              <input type="file" multiple accept=".pdf,.docx,.txt,.csv" (change)="onFilesSelectedForAgent(agent, $event)" class="hidden" />
+              <input type="file" multiple accept=".pdf,.docx,.txt,.csv,.md" (change)="onFilesSelectedForAgent(agent, $event)" class="hidden" />
             </label>
           </div>
         </div>
       </div>
 
-      <!-- Right 5 Cols: Selected Agent RAG Upload Console & Real Usage Details -->
-      <aside class="lg:col-span-5 rounded-2xl border border-slate-200 bg-white overflow-hidden sticky top-24">
+      <!-- Right 5 Cols: Selected Agent RAG Inspector -->
+      <aside *ngIf="selectedAgent() as sel" class="lg:col-span-5 rounded-2xl border border-slate-200 bg-white overflow-hidden sticky top-24">
         <div class="p-5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50/60">
           <div class="flex items-center gap-3">
-            <img [src]="selectedAgent().avatar_url" [alt]="selectedAgent().name" class="h-11 w-11 rounded-xl object-cover border border-slate-200" />
+            <img [src]="sel.avatar_url" [alt]="sel.name" class="h-11 w-11 rounded-xl object-cover border border-slate-200" />
             <div>
               <div class="flex items-center gap-2">
-                <h2 class="text-base font-bold text-slate-900">{{ selectedAgent().name }}</h2>
+                <h2 class="text-base font-bold text-slate-900">{{ sel.name }}</h2>
                 <span class="text-[10px] font-mono font-bold text-[#4F46E5] bg-indigo-50 border border-indigo-200 rounded px-2 py-0.5">
                   RAG INSPECTOR
                 </span>
               </div>
-              <p class="text-xs text-slate-500">{{ selectedAgent().title }}</p>
+              <p class="text-xs text-slate-500">{{ sel.title }}</p>
             </div>
           </div>
 
           <button
             type="button"
-            (click)="toggleAgentStatus(selectedAgent())"
+            (click)="toggleAgentStatus(sel)"
             class="rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer"
-            [ngClass]="isEnabled(selectedAgent().id)
+            [ngClass]="sel.is_enabled !== false
               ? 'border-amber-200 bg-amber-50 text-amber-800'
               : 'border-emerald-200 bg-emerald-50 text-emerald-700'">
-            {{ isEnabled(selectedAgent().id) ? 'Pause Agent' : 'Enable Agent' }}
+            {{ sel.is_enabled !== false ? 'Pause Agent' : 'Enable Agent' }}
           </button>
         </div>
 
         <div class="p-5 space-y-5">
-          <!-- Drag & Drop RAG Uploader for Selected Agent -->
           <label
             (dragover)="onDragOver($event)"
             (dragleave)="onDragLeave($event)"
@@ -151,33 +143,31 @@
               </svg>
             </div>
             <p class="text-xs font-bold text-slate-900">
-              Upload RAG files specifically for {{ selectedAgent().name }}
+              Upload RAG files specifically for {{ sel.name }}
             </p>
             <p class="text-[11px] text-slate-500 mt-1">
-              Drop PDF, DOCX, TXT, or CSV (up to 25MB) to ground {{ selectedAgent().name }}'s responses
+              Drop PDF, DOCX, TXT, MD, or CSV (up to 25MB)
             </p>
-            <input type="file" multiple accept=".pdf,.docx,.txt,.csv" (change)="onFilesSelectedForAgent(selectedAgent(), $event)" class="hidden" />
+            <input type="file" multiple accept=".pdf,.docx,.txt,.csv,.md" (change)="onFilesSelectedForAgent(sel, $event)" class="hidden" />
           </label>
 
-          <!-- Uploaded RAG Files List -->
           <div class="space-y-2.5">
             <div class="flex items-center justify-between text-xs">
               <h3 class="font-bold text-slate-900">Uploaded RAG Documents ({{ selectedAgentRagFiles().length }})</h3>
-              <span class="font-mono text-[11px] text-slate-500">{{ getRagChunks(selectedAgent().id) }} total chunks</span>
             </div>
 
             <div *ngIf="selectedAgentRagFiles().length === 0" class="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
-              No RAG files uploaded for {{ selectedAgent().name }} yet. Upload above to attach domain knowledge.
+              No RAG files uploaded for {{ sel.name }} yet.
             </div>
 
-            <div class="space-y-2 max-h-56 overflow-y-auto">
+            <div class="space-y-2 max-h-64 overflow-y-auto">
               <div
                 *ngFor="let file of selectedAgentRagFiles()"
                 class="rounded-xl border border-slate-200 bg-white p-3 flex items-center justify-between gap-3 text-xs">
                 <div class="min-w-0">
                   <p class="font-semibold text-slate-900 truncate">{{ file.filename }}</p>
                   <p class="text-[11px] font-mono text-slate-500">
-                    {{ formatFileSize(file.sizeBytes) }} &bull; {{ file.chunksCount }} chunks &bull; {{ formatTime(file.uploadedAt) }}
+                    {{ formatFileSize(file.file_size_bytes) }} &bull; {{ file.chunks_count ?? 0 }} chunks &bull; {{ formatTime(file.created_at) }}
                   </p>
                 </div>
                 <button
@@ -186,42 +176,6 @@
                   class="shrink-0 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 text-[11px] font-semibold text-rose-700 cursor-pointer">
                   Remove
                 </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Real Usage by Users -->
-          <div class="pt-4 border-t border-slate-200 space-y-2.5">
-            <div class="flex items-center justify-between text-xs">
-              <h3 class="font-bold text-slate-900">Real Users Who Used {{ selectedAgent().name }}</h3>
-              <span class="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-mono font-bold text-[#4F46E5]">
-                {{ selectedAgentUsage().usedByEmails.length }} User(s)
-              </span>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2 text-xs">
-              <div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                <span class="text-[10px] font-mono text-slate-500 uppercase">HIRED BY USERS</span>
-                <p class="text-lg font-bold text-slate-900">{{ selectedAgentUsage().hiredByEmails.length }}</p>
-              </div>
-              <div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                <span class="text-[10px] font-mono text-slate-500 uppercase">CHATS / TASKS</span>
-                <p class="text-lg font-bold text-[#4F46E5]">{{ selectedAgentUsage().totalInteractions }}</p>
-              </div>
-            </div>
-
-            <div *ngIf="selectedAgentUsage().usedByEmails.length === 0" class="rounded-xl border border-slate-200 bg-slate-50 p-3 text-center text-xs text-slate-500">
-              No users have hired or chatted with {{ selectedAgent().name }} yet.
-            </div>
-
-            <div *ngIf="selectedAgentUsage().usedByEmails.length > 0" class="space-y-1.5">
-              <div
-                *ngFor="let email of selectedAgentUsage().usedByEmails"
-                class="rounded-lg border border-slate-200 bg-white px-3 py-2 flex items-center justify-between text-xs">
-                <span class="font-mono font-medium text-slate-800">{{ email }}</span>
-                <span class="text-[10px] font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-0.5">
-                  {{ selectedAgentUsage().hiredByEmails.includes(email) ? 'HIRED & ACTIVE' : 'USED IN CHAT' }}
-                </span>
               </div>
             </div>
           </div>

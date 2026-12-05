@@ -5,26 +5,27 @@ import { NotificationService } from '../../../core/services/notification.service
 import { Deliverable, DeliverableStatus, DeliverableType } from '../../../models';
 
 const DELIVERABLE_TYPE_CLASSES: Record<DeliverableType, string> = {
-  SALES_SCRIPT: 'bg-blue-50 text-blue-700 border border-blue-200',
-  FINANCIAL_MODEL: 'bg-amber-50 text-amber-700 border border-amber-200',
-  MARKETING_PLAN: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
-  MARKET_RESEARCH: 'bg-purple-50 text-purple-700 border border-purple-200',
-  PITCH_DECK: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
-  GENERAL_DOCUMENT: 'bg-slate-100 text-slate-700 border border-slate-200'
+  sales_playbook: 'bg-blue-50 text-blue-700 border border-blue-200',
+  financial_model: 'bg-amber-50 text-amber-700 border border-amber-200',
+  marketing_plan: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+  social_posts: 'bg-pink-50 text-pink-700 border border-pink-200',
+  competitor_research: 'bg-purple-50 text-purple-700 border border-purple-200',
+  pitch_deck: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
+  document: 'bg-slate-100 text-slate-700 border border-slate-200'
 };
 
 const DELIVERABLE_STATUS_CLASSES: Record<DeliverableStatus, string> = {
-  APPROVED: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
-  DRAFT: 'bg-slate-100 text-slate-700 border border-slate-200',
-  NEEDS_WORK: 'bg-amber-50 text-amber-700 border border-amber-200',
-  SYNCED_TO_INTEGRATION: 'bg-blue-50 text-blue-700 border border-blue-200'
+  approved: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+  draft: 'bg-slate-100 text-slate-700 border border-slate-200',
+  needs_work: 'bg-amber-50 text-amber-700 border border-amber-200',
+  synced_to_integration: 'bg-blue-50 text-blue-700 border border-blue-200'
 };
 
 const DELIVERABLE_DOT_CLASSES: Record<DeliverableStatus, string> = {
-  APPROVED: 'bg-emerald-500',
-  DRAFT: 'bg-slate-400',
-  NEEDS_WORK: 'bg-amber-500',
-  SYNCED_TO_INTEGRATION: 'bg-blue-500'
+  approved: 'bg-emerald-500',
+  draft: 'bg-slate-400',
+  needs_work: 'bg-amber-500',
+  synced_to_integration: 'bg-blue-500'
 };
 
 const DEFAULT_BADGE_CLASS = 'bg-slate-100 text-slate-700 border border-slate-200';

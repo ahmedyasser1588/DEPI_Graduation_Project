@@ -113,7 +113,7 @@
 
       <!-- Agent Cards Grid -->
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        @for (agent of agents; track agent.id; let idx = $index) {
+        @for (agent of agents(); track agent.id; let idx = $index) {
           <div appScrollReveal [revealDelay]="idx * 70" class="h-full">
             <app-agent-card [agent]="agent"></app-agent-card>
           </div>

@@ -1,10 +1,10 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
-import { AdminService, AuthEventType } from '../../../core/services/admin.service';
-import { AuthService } from '../../../core/services/auth.service';
+import { AdminService } from '../../../core/services/admin.service';
 import { NotificationService } from '../../../core/services/notification.service';
+import { AuthLogEventType } from '../../../models';
 import { copyTextToClipboard } from '../../../shared/helper/helper';
 
 type LogFilterTab = 'ALL' | 'SIGN_IN' | 'REGISTER' | 'BLOCKED' | 'SIGN_OUT';
@@ -16,22 +16,26 @@ type LogFilterTab = 'ALL' | 'SIGN_IN' | 'REGISTER' | 'BLOCKED' | 'SIGN_OUT';
   templateUrl: './admin-logs.component.html',
   styleUrl: './admin-logs.component.css'
 })
-export class AdminLogsComponent {
+export class AdminLogsComponent implements OnInit {
   readonly adminService = inject(AdminService);
-  private readonly authService = inject(AuthService);
   private readonly notificationService = inject(NotificationService);
 
   searchQuery = signal('');
   activeTab = signal<LogFilterTab>('ALL');
 
-  readonly totalVisitors = this.adminService.totalVisitors;
-  readonly totalPageViews = this.adminService.totalPageViews;
-  readonly sessionPageHits = this.adminService.sessionPageHits;
-  readonly totalSignInsCount = this.adminService.totalSignInsCount;
-  readonly totalRegistrationsCount = this.adminService.totalRegistrationsCount;
-  readonly blockedLoginCount = this.adminService.blockedLoginCount;
-  readonly routeStats = this.adminService.routeStats;
+  readonly overview = this.adminService.overview;
+  readonly pageTraffic = this.adminService.pageTraffic;
   readonly authLogs = this.adminService.authLogs;
+
+  readonly totalSignInsCount = computed(() =>
+    this.authLogs().filter(l => (l.event_type === 'SIGN_IN' || l.event_type === 'GOOGLE_AUTH') && l.status === 'SUCCESS').length
+  );
+  readonly totalRegistrationsCount = computed(() =>
+    this.authLogs().filter(l => l.event_type === 'REGISTER' && l.status === 'SUCCESS').length
+  );
+  readonly blockedLoginCount = computed(() =>
+    this.authLogs().filter(l => l.status === 'BLOCKED' || l.event_type === 'BLOCKED_LOGIN').length
+  );
 
   readonly filteredLogs = computed(() => {
     const q = this.searchQuery().trim().toLowerCase();
@@ -41,19 +45,26 @@ export class AdminLogsComponent {
       const tabMatch =
         tab === 'ALL' ||
         (tab === 'BLOCKED' && log.status === 'BLOCKED') ||
-        (tab === 'SIGN_IN' && (log.eventType === 'SIGN_IN' || log.eventType === 'GOOGLE_AUTH')) ||
-        (tab === 'REGISTER' && log.eventType === 'REGISTER') ||
-        (tab === 'SIGN_OUT' && log.eventType === 'SIGN_OUT');
+        (tab === 'SIGN_IN' && (log.event_type === 'SIGN_IN' || log.event_type === 'GOOGLE_AUTH')) ||
+        (tab === 'REGISTER' && log.event_type === 'REGISTER') ||
+        (tab === 'SIGN_OUT' && log.event_type === 'SIGN_OUT');
 
       if (!tabMatch) return false;
       if (!q) return true;
-      return `${log.email} ${log.fullName} ${log.detail} ${log.ipAddress}`.toLowerCase().includes(q);
+      return `${log.email} ${log.detail || ''} ${log.ip_address || ''}`.toLowerCase().includes(q);
     });
   });
 
-  readonly maxViews = computed(() => Math.max(...this.routeStats().map(r => r.views), 1));
+  readonly maxViews = computed(() =>
+    Math.max(...this.pageTraffic().map(r => r.visits_count || 0), 1)
+  );
 
-  getBadgeClass(type: AuthEventType, status: 'SUCCESS' | 'BLOCKED'): string {
+  ngOnInit(): void {
+    this.adminService.loadLogs().subscribe({ error: () => {} });
+    this.adminService.loadOverview().subscribe({ error: () => {} });
+  }
+
+  getBadgeClass(type: AuthLogEventType, status: 'SUCCESS' | 'BLOCKED'): string {
     if (status === 'BLOCKED') return 'bg-rose-50 text-rose-700 border-rose-200';
     switch (type) {
       case 'REGISTER':
@@ -71,9 +82,9 @@ export class AdminLogsComponent {
   }
 
   async exportCsv(): Promise<void> {
-    const header = 'Timestamp,Event,Status,Email,Name,IP,Device,Detail';
+    const header = 'Timestamp,Event,Status,Email,IP,Detail';
     const rows = this.filteredLogs().map(l =>
-      `"${l.timestamp}","${l.eventType}","${l.status}","${l.email}","${l.fullName}","${l.ipAddress}","${l.device}","${l.detail.replace(/"/g, '""')}"`
+      `"${l.created_at}","${l.event_type}","${l.status}","${l.email}","${l.ip_address || ''}","${(l.detail || '').replace(/"/g, '""')}"`
     );
     await copyTextToClipboard([header, ...rows].join('\n'));
     this.notificationService.showSuccess(
@@ -83,12 +94,18 @@ export class AdminLogsComponent {
   }
 
   clearHistory(): void {
-    const actor = this.authService.currentUser()?.email || 'Admin';
-    this.adminService.clearAuditLogs(actor);
-    this.notificationService.showInfo('Auth Ledger Cleared', 'Cleared stored authentication events.');
+    this.adminService.clearAuthLogs().subscribe({
+      next: () => {
+        this.notificationService.showInfo('Auth Ledger Cleared', 'Cleared authentication logs on server.');
+      },
+      error: (err) => {
+        this.notificationService.showError('Clear Failed', err?.error?.detail || 'Could not clear auth logs.');
+      }
+    });
   }
 
-  formatTimestamp(iso: string): string {
+  formatTimestamp(iso?: string): string {
+    if (!iso) return 'Recent';
     const dt = new Date(iso);
     if (isNaN(dt.getTime())) return 'Recent';
     return dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }) + ' · ' +
