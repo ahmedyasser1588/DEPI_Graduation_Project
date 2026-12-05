@@ -1,7 +1,7 @@
 <header class="fixed top-0 left-0 right-0 z-50 bg-white/90 backdrop-blur-md border-b border-slate-200/70 shadow-xs transition-all">
   <div class="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
     <!-- Left Group: Mobile Hamburger + Logo + Navigation Links -->
-    <div class="flex items-center gap-2.5 sm:gap-8 lg:gap-10">
+    <div class="flex items-center gap-2 sm:gap-8 lg:gap-10 min-w-0">
       <button
         type="button"
         (click)="toggleMobileMenu()"
@@ -53,7 +53,7 @@
     </div>
 
     <!-- Right CTAs (Adapts dynamically when signed in) -->
-    <div class="flex items-center gap-2.5 sm:gap-5">
+    <div class="flex items-center gap-2 sm:gap-5 flex-shrink-0">
       @if (isAuthenticated()) {
         <div class="hidden sm:flex items-center gap-2.5 pr-1">
           <img
@@ -68,14 +68,14 @@
         @if (isAdmin()) {
           <a
             routerLink="/admin"
-            class="btn-primary px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
+            class="btn-primary px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             Admin Dashboard →
           </a>
         } @else {
           <a
             routerLink="/employees"
-            class="btn-primary px-3 sm:px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap"
+            class="btn-primary px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
             Open Workspace →
           </a>

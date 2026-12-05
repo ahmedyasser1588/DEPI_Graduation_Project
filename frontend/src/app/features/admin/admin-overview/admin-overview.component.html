@@ -137,12 +137,12 @@
     <!-- Bottom Grid: Recent Auth Activity + Quick Site Controls -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
       <div class="lg:col-span-7 rounded-2xl border border-slate-200 bg-white overflow-hidden">
-        <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-bold text-slate-900">Recent Sign-Ins &amp; Registrations</h3>
           <a routerLink="/admin/logs" class="text-xs font-semibold text-[#4F46E5] hover:underline">Open Auth Ledger →</a>
         </div>
         <div class="divide-y divide-slate-100">
-          <div *ngFor="let ev of recentAuthEvents()" class="px-5 py-3 flex items-center justify-between gap-3 text-xs">
+          <div *ngFor="let ev of recentAuthEvents()" class="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 text-xs">
             <div class="min-w-0">
               <div class="flex items-center gap-2">
                 <span class="rounded px-1.5 py-0.5 text-[10px] font-mono font-bold"
@@ -168,7 +168,7 @@
         </div>
 
         <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center justify-between gap-3">
-          <div>
+          <div class="min-w-0">
             <p class="text-xs font-bold text-slate-900">Maintenance Mode Banner</p>
             <p class="text-[11px] text-slate-500">Global banner across public site</p>
           </div>
@@ -182,7 +182,7 @@
         </div>
 
         <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center justify-between gap-3">
-          <div>
+          <div class="min-w-0">
             <p class="text-xs font-bold text-slate-900">Public Account Registration</p>
             <p class="text-[11px] text-slate-500">Allow new visitors to register</p>
           </div>
@@ -196,7 +196,7 @@
         </div>
 
         <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center justify-between gap-3">
-          <div>
+          <div class="min-w-0">
             <p class="text-xs font-bold text-slate-900">Marketplace Agent Hiring</p>
             <p class="text-[11px] text-slate-500">Allow users to hire specialists</p>
           </div>

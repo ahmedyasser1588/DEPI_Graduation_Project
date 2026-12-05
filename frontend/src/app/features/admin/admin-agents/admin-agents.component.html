@@ -102,13 +102,13 @@
       </div>
 
       <!-- Right 5 Cols: Selected Agent RAG Inspector -->
-      <aside *ngIf="selectedAgent() as sel" class="lg:col-span-5 rounded-2xl border border-slate-200 bg-white overflow-hidden sticky top-24">
-        <div class="p-5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50/60">
-          <div class="flex items-center gap-3">
-            <img [src]="sel.avatar_url" [alt]="sel.name" class="h-11 w-11 rounded-xl object-cover border border-slate-200" />
-            <div>
-              <div class="flex items-center gap-2">
-                <h2 class="text-base font-bold text-slate-900">{{ sel.name }}</h2>
+      <aside *ngIf="selectedAgent() as sel" class="lg:col-span-5 rounded-2xl border border-slate-200 bg-white overflow-hidden lg:sticky lg:top-24">
+        <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/60">
+          <div class="flex items-center gap-3 min-w-0">
+            <img [src]="sel.avatar_url" [alt]="sel.name" class="h-11 w-11 rounded-xl object-cover border border-slate-200 flex-shrink-0" />
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-base font-bold text-slate-900 truncate">{{ sel.name }}</h2>
                 <span class="text-[10px] font-mono font-bold text-[#4F46E5] bg-indigo-50 border border-indigo-200 rounded px-2 py-0.5">
                   RAG INSPECTOR
                 </span>

@@ -43,7 +43,8 @@ export class NavbarComponent {
     { label: 'Deliverables Hub', route: '/deliverables' },
     { label: 'Integrations', route: '/integrations' },
     { label: 'Billing & Quotas', route: '/billing' },
-    { label: 'Workspace Settings', route: '/workspaces' }
+    { label: 'Workspace Settings', route: '/workspaces' },
+    { label: 'Public Home', route: '/' }
   ];
 
   readonly notifications = computed(() => {
