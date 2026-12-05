@@ -1,0 +1,36 @@
+{
+  "description": "Synthetic startups from the DEPI Financial Advisor data-acquisition doc. Fictional, for testing only.",
+  "is_synthetic": true,
+  "startups": [
+    {
+      "startup_id": "demo_saas_001",
+      "month": "2026-01",
+      "currency": "USD",
+      "status": "estimate",
+      "monthly_revenue": 12000,
+      "monthly_expenses": 9000,
+      "cash_balance": 45000,
+      "expected": {"net_burn_monthly": -3000, "runway_months": null, "status": "cash_flow_positive"}
+    },
+    {
+      "startup_id": "demo_shop_002",
+      "month": "2026-01",
+      "currency": "USD",
+      "status": "estimate",
+      "monthly_revenue": 8000,
+      "monthly_expenses": 9500,
+      "cash_balance": 20000,
+      "expected": {"net_burn_monthly": 1500, "runway_months": 13.3, "status": "healthy"}
+    },
+    {
+      "startup_id": "demo_prelaunch_003",
+      "month": "2026-01",
+      "currency": "USD",
+      "status": "estimate",
+      "monthly_revenue": 0,
+      "monthly_expenses": 2500,
+      "cash_balance": 15000,
+      "expected": {"net_burn_monthly": 2500, "runway_months": 6.0, "status": "healthy"}
+    }
+  ]
+}

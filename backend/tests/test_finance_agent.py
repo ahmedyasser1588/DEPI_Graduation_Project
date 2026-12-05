@@ -1,0 +1,473 @@
+"""
+Unit Tests for the Financial Analyst Agent (Salma)
+--------------------------------------------------
+Covers the deterministic engine, the number guardrails, the LangChain tools,
+and the full LangGraph workflow with a fake LLM (no API key or network needed).
+"""
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any, Optional
+from unittest.mock import patch
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage
+
+from app.ai.agents.finance.agent import _FinanceIntent, _keyword_task, finance_node, run_finance_agent
+from app.ai.agents.finance.config import FinanceAgentConfig
+from app.ai.agents.finance.engine import (
+    EngineError,
+    calc_break_even,
+    calc_funding_requirement,
+    calc_runway,
+    calc_unit_economics,
+    compute_analysis,
+    missing_inputs,
+    project_cash_flow,
+)
+from app.ai.agents.finance.guardrails import extract_numbers, unsupported_numbers, verify_extracted_inputs
+from app.ai.agents.finance.schemas import FinancialInputs, FundingEvent, HireEvent
+from app.ai.agents.finance.tools import (
+    finance_break_even_tool,
+    finance_forecast_tool,
+    finance_runway_tool,
+    finance_unit_economics_tool,
+    search_finance_knowledge,
+)
+from app.enums.deliverable_type import DeliverableType
+
+
+FIXTURES = json.loads((Path(__file__).parent / "fixtures" / "finance_synthetic_startups.json").read_text(encoding="utf-8"))
+NO_RAG = FinanceAgentConfig(enable_rag=False)
+
+
+# ==============================================================================
+# 1. Engine: runway
+# ==============================================================================
+
+@pytest.mark.parametrize("startup", FIXTURES["startups"], ids=lambda s: s["startup_id"])
+def test_runway_on_synthetic_startups(startup):
+    result = calc_runway(startup["cash_balance"], startup["monthly_expenses"], startup["monthly_revenue"])
+    expected = startup["expected"]
+    assert result.net_burn_monthly == expected["net_burn_monthly"]
+    assert result.runway_months == expected["runway_months"]
+    assert result.status == expected["status"]
+
+
+def test_runway_thresholds():
+    assert calc_runway(2000, 1000).status == "critical"      # 2 months
+    assert calc_runway(4000, 1000).status == "warning"       # 4 months
+    assert calc_runway(-500, 1000).status == "out_of_cash"
+    assert calc_runway(-500, 1000).runway_months == 0.0
+
+
+def test_runway_rejects_negative_expenses():
+    with pytest.raises(EngineError):
+        calc_runway(1000, -1)
+
+
+# ==============================================================================
+# 2. Engine: unit economics and break-even
+# ==============================================================================
+
+def test_unit_economics_with_known_cac():
+    ue = calc_unit_economics(50, 80, 5, cac=200)
+    assert ue.contribution_per_customer_monthly == 40
+    assert ue.avg_customer_lifetime_months == 20
+    assert ue.ltv == 800
+    assert ue.ltv_to_cac == 4
+    assert ue.payback_months == 5
+    assert ue.health == "healthy"
+
+
+def test_unit_economics_derives_cac_from_spend():
+    ue = calc_unit_economics(50, 80, 5, sales_marketing_spend=10000, new_customers=50)
+    assert ue.cac == 200
+    assert ue.ltv_to_cac == 4
+
+
+def test_unit_economics_flags_unsustainable_ratio():
+    assert calc_unit_economics(20, 50, 10, cac=200).health == "unsustainable"
+
+
+def test_unit_economics_without_cac_leaves_ratio_empty():
+    ue = calc_unit_economics(50, 80, 5)
+    assert ue.cac is None and ue.ltv_to_cac is None and ue.payback_months is None
+    assert ue.health == "unknown"
+
+
+def test_unit_economics_zero_churn_is_undefined():
+    with pytest.raises(EngineError):
+        calc_unit_economics(50, 80, 0)
+
+
+def test_break_even_basic_and_rounding_up():
+    be = calc_break_even(10000, 50, 30)
+    assert be.contribution_per_unit == 20
+    assert be.contribution_margin_pct == 40
+    assert be.break_even_units == 500
+    assert be.break_even_revenue == 25000
+    assert calc_break_even(10001, 50, 30).break_even_units == 501
+
+
+def test_break_even_impossible_when_price_below_cost():
+    with pytest.raises(EngineError):
+        calc_break_even(10000, 30, 30)
+
+
+# ==============================================================================
+# 3. Engine: projection, scenarios, funding
+# ==============================================================================
+
+def test_projection_first_two_months_by_hand():
+    inputs = FinancialInputs(cash_balance=10000, monthly_revenue=1000, revenue_growth_pct_monthly=10,
+                             gross_margin_pct=50, monthly_expenses=2000)
+    s = project_cash_flow(inputs, months=2)
+    m1, m2 = s.months
+    assert (m1.revenue, m1.cogs, m1.gross_profit, m1.operating_cash_flow, m1.closing_cash) == (1000, 500, 500, -1500, 8500)
+    assert (m2.revenue, m2.gross_profit, m2.closing_cash) == (1100, 550, 7050)
+
+
+def test_projection_hires_funding_and_cash_out():
+    inputs = FinancialInputs(
+        cash_balance=3000, monthly_revenue=0, monthly_expenses=1000,
+        planned_hires=[HireEvent(month=3, monthly_cost=1000)],
+        funding_events=[FundingEvent(month=4, amount=5000)],
+    )
+    s = project_cash_flow(inputs, months=5)
+    assert [m.operating_expenses for m in s.months] == [1000, 1000, 2000, 2000, 2000]
+    assert [m.closing_cash for m in s.months] == [2000, 1000, -1000, 2000, 0]
+    assert s.cash_out_month == 3
+    assert s.min_cash == -1000 and s.min_cash_month == 3
+
+
+def test_projection_pre_revenue_launch():
+    inputs = FinancialInputs(cash_balance=50000, monthly_revenue=0, monthly_expenses=2000,
+                             launch_month=3, launch_revenue=1000, revenue_growth_pct_monthly=20)
+    revenues = [m.revenue for m in project_cash_flow(inputs, months=4).months]
+    assert revenues == [0, 0, 1000, 1200]
+
+
+def test_scenarios_are_ordered():
+    inputs = FinancialInputs(cash_balance=100000, monthly_revenue=10000, revenue_growth_pct_monthly=8,
+                             gross_margin_pct=70, monthly_expenses=15000, currency="USD")
+    analysis = compute_analysis("forecast", inputs, NO_RAG)
+    ending = {s.name: s.ending_cash for s in analysis.scenarios}
+    assert ending["optimistic"] > ending["expected"] > ending["pessimistic"]
+    assert analysis.metrics["finance.recommended_raise"] is not None
+
+
+def test_funding_requirement_for_constant_burn():
+    inputs = FinancialInputs(cash_balance=15000, monthly_revenue=0, monthly_expenses=2500)
+    expected = project_cash_flow(inputs, months=12)
+    funding = calc_funding_requirement(expected, current_cash=15000, target_runway_months=18)
+    assert funding.avg_monthly_burn == 2500
+    assert funding.cash_needed_for_target == 45000
+    assert funding.recommended_raise == 30000
+    assert funding.shortfall_within_horizon == 15000
+
+
+def test_funding_covers_cash_gap_when_growth_recovers():
+    inputs = FinancialInputs(cash_balance=600000, monthly_revenue=40000, revenue_growth_pct_monthly=8,
+                             gross_margin_pct=70, monthly_expenses=95000)
+    analysis = compute_analysis("forecast", inputs, NO_RAG)
+    expected = analysis.scenario("expected")
+    assert expected.cash_out_month == 12 and expected.ending_cash > 0  # dips below zero, then recovers
+    assert analysis.funding.recommended_raise == analysis.funding.shortfall_within_horizon > 0
+    assert "runs out of cash in month 12" in analysis.funding.basis
+
+
+def test_llm_null_lists_are_accepted():
+    # Groq validates tool calls against this schema server-side; null must be allowed (bug seen live).
+    schema = FinancialInputs.model_json_schema()
+    for field in ("planned_hires", "funding_events"):
+        types = [option.get("type") for option in schema["properties"][field].get("anyOf", [])]
+        assert "null" in types
+    inputs = FinancialInputs.model_validate({"cash_balance": 20000, "planned_hires": None, "funding_events": None})
+    assert inputs.planned_hires == [] and inputs.funding_events == []
+
+
+def test_missing_inputs_rules():
+    assert missing_inputs("runway", FinancialInputs()) == ["cash_balance", "monthly_expenses"]
+    growing = FinancialInputs(cash_balance=1, monthly_expenses=1, monthly_revenue=500)
+    assert missing_inputs("forecast", growing) == ["revenue_growth_pct_monthly", "gross_margin_pct"]
+    pre_revenue = FinancialInputs(cash_balance=1, monthly_expenses=1, monthly_revenue=0)
+    assert missing_inputs("forecast", pre_revenue) == []
+
+
+def test_forecast_runway_matches_month_one_burn():
+    inputs = FinancialInputs(cash_balance=600000, monthly_revenue=40000, revenue_growth_pct_monthly=8,
+                             gross_margin_pct=70, monthly_expenses=95000, forecast_months=6)
+    analysis = compute_analysis("forecast", inputs, NO_RAG)
+    month_one = analysis.scenario("expected").months[0]
+    assert analysis.runway.net_burn_monthly == -month_one.operating_cash_flow == 67000
+
+
+def test_compute_analysis_records_assumptions():
+    analysis = compute_analysis("runway", FinancialInputs(cash_balance=1000, monthly_expenses=500), NO_RAG)
+    joined = " ".join(analysis.assumptions)
+    assert "No currency" in joined and "pre-revenue" in joined
+    assert analysis.metrics["finance.runway_months"] == 2.0
+    assert analysis.warnings  # critical runway warning
+
+
+# ==============================================================================
+# 4. Guardrails
+# ==============================================================================
+
+def test_extract_numbers_handles_formats():
+    nums = extract_numbers("cash 45k, burn 9,500, raise 1.2M and ٤٥ ألف")
+    for value in (45000, 9500, 1200000, 45000):
+        assert value in nums
+
+
+def test_verify_extracted_inputs_drops_invented_values():
+    extracted = FinancialInputs(cash_balance=50000, monthly_expenses=9500, monthly_revenue=8000)
+    clean, dropped = verify_extracted_inputs(extracted, "We spend 9,500 a month and make 8k.")
+    assert clean.cash_balance is None
+    assert clean.monthly_expenses == 9500 and clean.monthly_revenue == 8000
+    assert dropped == ["cash_balance"]
+
+
+def test_unsupported_numbers_detects_invention():
+    allowed = {13.3, 1500.0, 20000.0}
+    assert unsupported_numbers("Runway is 13.3 months with 1,500 burn.", allowed) == []
+    assert unsupported_numbers("Runway is 24.7 months.", allowed) == [24.7]
+    assert unsupported_numbers("About 13 months, burning 1.5k a month.", allowed) == []
+    assert unsupported_numbers("Raise 3M now.", allowed) == [3000000.0]
+
+
+# ==============================================================================
+# 5. LangChain tools and knowledge base
+# ==============================================================================
+
+def test_tools_return_engine_results():
+    assert finance_runway_tool.invoke({"cash_balance": 20000, "monthly_expenses": 9500, "monthly_revenue": 8000})["runway_months"] == 13.3
+    assert finance_unit_economics_tool.invoke({"arpu": 50, "gross_margin_pct": 80, "churn_rate_pct_monthly": 5, "cac": 200})["ltv"] == 800
+    assert "error" in finance_break_even_tool.invoke({"fixed_costs_monthly": 1, "price_per_unit": 5, "variable_cost_per_unit": 9})
+    forecast = finance_forecast_tool.invoke({"inputs": {"cash_balance": 15000, "monthly_revenue": 0, "monthly_expenses": 2500}})
+    assert len(forecast["scenarios"]) == 3
+
+
+def test_knowledge_search_finds_runway():
+    hits = search_finance_knowledge("what is runway and burn rate")
+    assert hits and any("Runway" in h["heading"] or "Burn" in h["heading"] for h in hits)
+
+
+def test_keyword_task_fallback():
+    assert _keyword_task("what's our break-even point?", {}) == "break_even"
+    assert _keyword_task("كام شهر الكاش هيخلص", {}) == "runway"
+    assert _keyword_task("help", {"arpu": 10, "churn_rate_pct_monthly": 3}) == "unit_economics"
+
+
+# ==============================================================================
+# 6. Full agent workflow with a fake LLM
+# ==============================================================================
+
+class FakeLLM:
+    """Stands in for the LLMFactory result: structured outputs + a plain chat reply."""
+
+    def __init__(self, task: str = "runway", extracted: Optional[FinancialInputs] = None, text: str = "OK"):
+        self.task = task
+        self.extracted = extracted or FinancialInputs()
+        self.text = text
+        self.calls: list = []
+
+    def with_structured_output(self, schema: Any) -> "FakeLLM._Structured":
+        return FakeLLM._Structured(self, schema)
+
+    async def ainvoke(self, messages: Any) -> AIMessage:
+        self.calls.append("chat")
+        return AIMessage(content=self.text)
+
+    class _Structured:
+        def __init__(self, parent: "FakeLLM", schema: Any):
+            self.parent, self.schema = parent, schema
+
+        async def ainvoke(self, messages: Any) -> Any:
+            self.parent.calls.append(self.schema.__name__)
+            if self.schema is _FinanceIntent:
+                return _FinanceIntent(task=self.parent.task)
+            return self.parent.extracted
+
+
+def _run(fake: Any, **kwargs) -> Any:
+    factory = fake if callable(fake) and not isinstance(fake, FakeLLM) else (lambda **_: fake)
+    with patch("app.ai.agents.finance.agent.get_llm", side_effect=factory):
+        return asyncio.run(run_finance_agent(workspace_id="ws_test", config=NO_RAG, **kwargs))
+
+
+def test_agent_runway_end_to_end():
+    fake = FakeLLM(
+        task="runway",
+        extracted=FinancialInputs(cash_balance=20000, monthly_expenses=9500, monthly_revenue=8000, currency="EGP"),
+        text="You burn 1,500 EGP a month, so you have about 13.3 months of runway.",
+    )
+    res = _run(fake, user_message="We have 20k EGP in the bank, spend 9,500 a month and make 8,000. What's our runway?")
+    assert res.status == "done" and res.task == "runway"
+    assert res.metrics["finance.runway_months"] == 13.3
+    assert res.reply.startswith("You burn 1,500")
+    assert res.deliverable.deliverable_type == DeliverableType.FINANCIAL_MODEL.value
+    assert res.deliverable.metadata["explanation_source"] == "llm"
+    assert "13.3 months" in res.deliverable.content
+    assert res.follow_up_suggestions
+
+
+def test_agent_rejects_explanation_with_invented_numbers():
+    fake = FakeLLM(
+        task="runway",
+        extracted=FinancialInputs(cash_balance=20000, monthly_expenses=9500, monthly_revenue=8000),
+        text="Great news, you have 24.7 months of runway!",
+    )
+    res = _run(fake, user_message="cash 20000, expenses 9500, revenue 8000. runway?")
+    assert res.deliverable.metadata["explanation_source"] == "fallback"
+    assert "24.7" not in res.reply and "13.3" in res.reply
+
+
+def test_agent_drops_invented_extraction_and_asks():
+    fake = FakeLLM(task="runway", extracted=FinancialInputs(cash_balance=50000, monthly_expenses=9500))
+    res = _run(fake, user_message="We spend 9500 a month. How long will our money last?")
+    assert res.status == "needs_input"
+    assert res.missing_inputs == ["cash_balance"]
+    assert "cash" in res.questions[0].lower()
+    assert res.deliverable is None
+
+
+def test_agent_asks_in_arabic_without_extraction_call():
+    fake = FakeLLM(task="runway")
+    res = _run(fake, user_message="عايزة أعرف الرن واي بتاعنا")
+    assert res.status == "needs_input"
+    assert any("الكاش" in q for q in res.questions)
+    assert "FinancialInputs" not in fake.calls  # no numbers in the text, so no extraction call
+
+
+def test_agent_uses_form_inputs_and_forced_task():
+    fake = FakeLLM(text="You need 500 units a month to break even.")
+    res = _run(
+        fake,
+        user_message="Calculate my break-even",
+        task="break_even",
+        financial_inputs={"fixed_costs_monthly": 10000, "price_per_unit": 50, "variable_cost_per_unit": 30, "currency": "USD"},
+    )
+    assert res.status == "done"
+    assert res.metrics["finance.break_even_units"] == 500
+    assert "_FinanceIntent" not in fake.calls  # task was forced
+
+
+def test_form_inputs_do_not_erase_text_values():
+    fake = FakeLLM(
+        task="forecast",
+        extracted=FinancialInputs(
+            data_status="actual",
+            planned_hires=[HireEvent(month=3, monthly_cost=30000)],
+        ),
+        text="Forecast ready.",
+    )
+    res = _run(
+        fake,
+        user_message="These are actual numbers from our books. We hire an engineer in month 3 at 30000.",
+        financial_inputs={"cash_balance": 600000, "monthly_revenue": 0, "monthly_expenses": 95000},
+    )
+    assert res.analysis.inputs.data_status == "actual"
+    assert len(res.analysis.inputs.planned_hires) == 1
+    assert res.analysis.inputs.cash_balance == 600000
+
+
+def test_extraction_retries_once_after_rejected_call():
+    class FlakyLLM(FakeLLM):
+        def with_structured_output(self, schema):
+            structured = super().with_structured_output(schema)
+            if schema is not FinancialInputs:
+                return structured
+            parent = self
+
+            class _Flaky:
+                async def ainvoke(self, messages):
+                    parent.calls.append("attempt")
+                    if parent.calls.count("attempt") == 1:
+                        raise RuntimeError("400 tool_use_failed")
+                    return parent.extracted
+            return _Flaky()
+
+    fake = FlakyLLM(task="runway", extracted=FinancialInputs(cash_balance=20000, monthly_expenses=9500, monthly_revenue=8000),
+                    text="About 13.3 months.")
+    res = _run(fake, user_message="cash 20000, expenses 9500, revenue 8000. runway?")
+    assert res.status == "done" and res.metrics["finance.runway_months"] == 13.3
+    assert fake.calls.count("attempt") == 2
+
+
+def test_agent_survives_llm_outage_with_form_inputs():
+    def broken(**_):
+        raise RuntimeError("Groq is down")
+
+    res = _run(
+        broken,
+        user_message="What is our runway?",
+        financial_inputs={"cash_balance": 15000, "monthly_expenses": 2500, "monthly_revenue": 0},
+    )
+    assert res.status == "done" and res.task == "runway"
+    assert res.deliverable.metadata["explanation_source"] == "fallback"
+    assert "6 months" in res.reply
+
+
+def test_agent_reports_undefined_maths_as_a_finding():
+    res = _run(
+        FakeLLM(),
+        user_message="break-even please",
+        task="break_even",
+        financial_inputs={"fixed_costs_monthly": 10000, "price_per_unit": 20, "variable_cost_per_unit": 25},
+    )
+    assert res.status == "done" and res.deliverable is None
+    assert "can't complete" in res.reply
+
+
+def test_agent_forecast_with_hires_and_funding():
+    fake = FakeLLM(task="forecast", text="Here is your forecast.")
+    res = _run(
+        fake,
+        user_message="Build my 12 month forecast",
+        financial_inputs={
+            "cash_balance": 60000, "monthly_revenue": 5000, "revenue_growth_pct_monthly": 10,
+            "gross_margin_pct": 75, "monthly_expenses": 9000, "forecast_months": 12, "currency": "USD",
+            "planned_hires": [{"month": 4, "monthly_cost": 3000, "role": "Engineer"}],
+            "funding_events": [{"month": 6, "amount": 50000, "source": "Seed"}],
+        },
+    )
+    assert res.status == "done" and res.task == "forecast"
+    content = res.deliverable.content
+    assert "## Scenarios" in content and "Expected case, month by month" in content
+    assert "Hire from month 4 (Engineer)" in content
+    assert len(res.analysis.scenario("expected").months) == 12
+
+
+def test_agent_concept_question():
+    fake = FakeLLM(task="concept", text="Runway is how many months your cash lasts at the current burn.")
+    res = _run(fake, user_message="What is runway?")
+    assert res.status == "done" and res.task == "concept"
+    assert res.deliverable is None
+    assert "Runway is" in res.reply
+
+
+def test_agent_requires_workspace():
+    with pytest.raises(ValueError):
+        asyncio.run(run_finance_agent(user_message="runway?", workspace_id=" "))
+
+
+def test_finance_node_contract():
+    fake = FakeLLM(
+        task="runway",
+        extracted=FinancialInputs(cash_balance=20000, monthly_expenses=9500, monthly_revenue=8000),
+        text="About 13.3 months.",
+    )
+    state = {
+        "workspace_id": "ws_test",
+        "messages": [HumanMessage(content="cash 20000, expenses 9500, revenue 8000 - runway?")],
+        "deliverables": [],
+    }
+    with patch("app.ai.agents.finance.agent.get_llm", side_effect=lambda **_: fake), \
+         patch("app.ai.agents.finance.agent.finance_config", NO_RAG):
+        out = asyncio.run(finance_node(state))
+    assert out["active_agent"] == "finance"
+    assert out["messages"][0].name == "Salma"
+    assert len(out["deliverables"]) == 1
