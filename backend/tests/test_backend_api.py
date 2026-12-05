@@ -935,4 +935,14 @@ def test_alex_supervisor_orchestrator_delegation_and_upsell():
         active_hired_roles_ctx.reset(t_roles)
 
 
+def test_beanie2_uses_pymongo_async_mongo_client():
+    from pymongo import AsyncMongoClient
+    from app.core.database import _create_async_mongo_client
+
+    client = _create_async_mongo_client("mongodb://localhost:27017")
+    assert isinstance(client, AsyncMongoClient)
+    assert hasattr(client, "append_metadata")
+    asyncio.run(client.close())
+
+
 
