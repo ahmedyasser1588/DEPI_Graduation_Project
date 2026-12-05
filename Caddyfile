@@ -1,0 +1,12 @@
+{$BACKEND_DOMAIN:localhost} {
+    encode gzip
+
+    # Reverse proxy all API & Swagger traffic to FastAPI with SSE streaming enabled
+    reverse_proxy backend:8001 {
+        flush_interval -1
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}

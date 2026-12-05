@@ -1,0 +1,84 @@
+services:
+  # ----------------------------------------------------------------------------
+  # MongoDB 7.0 (Internal network only, persisted on named volume)
+  # ----------------------------------------------------------------------------
+  mongodb:
+    image: mongo:7.0
+    container_name: mowuzzuf_mongo_prod
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-adminpassword}
+      MONGO_INITDB_DATABASE: ${MONGODB_DB_NAME:-startup_cofounder_db}
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - prod_network
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ----------------------------------------------------------------------------
+  # FastAPI Backend + Local Persistent ChromaDB & RAG Vault (Single Worker)
+  # ----------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: mowuzzuf_backend_prod
+    restart: unless-stopped
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8001 --workers 1
+    expose:
+      - "8001"
+    env_file:
+      - .env
+    environment:
+      - ENV=production
+      - DEBUG=false
+      - MONGODB_URL=mongodb://${MONGO_INITDB_ROOT_USERNAME:-admin}:${MONGO_INITDB_ROOT_PASSWORD:-adminpassword}@mongodb:27017
+      - MONGODB_DB_NAME=${MONGODB_DB_NAME:-startup_cofounder_db}
+    volumes:
+      - backend_rag_data:/app/app/rag/data
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - prod_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/api/v1/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+
+  # ----------------------------------------------------------------------------
+  # Caddy Reverse Proxy (Automatic Let's Encrypt HTTPS + SSE Support)
+  # ----------------------------------------------------------------------------
+  caddy:
+    image: caddy:2-alpine
+    container_name: mowuzzuf_caddy_prod
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - BACKEND_DOMAIN=${BACKEND_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+    networks:
+      - prod_network
+
+volumes:
+  mongo_data:
+  backend_rag_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  prod_network:
+    driver: bridge
