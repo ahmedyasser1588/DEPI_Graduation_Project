@@ -140,7 +140,25 @@ async def delegate_to_specialist(
                 "deliverable": draft.model_dump(),
             }
 
-        # Nora (Marketing), Tarek (Research), Salma (Finance)
+        if matched_key == "finance":
+            from app.ai.agents.finance.agent import run_finance_agent
+
+            combined_ctx = "\n".join(p for p in (brand_summary, memories_summary) if p)
+            fin_res = await run_finance_agent(
+                user_message=task_description,
+                workspace_id=workspace_id or "default",
+                business_context=combined_ctx,
+            )
+            return {
+                "status": "delegated_success",
+                "specialist_name": spec["name"],
+                "specialist_role": spec["role"],
+                "category": spec["category"],
+                "reply": fin_res.reply,
+                "deliverable": fin_res.deliverable.model_dump() if fin_res.deliverable else None,
+            }
+
+        # Nora (Marketing) & Tarek (Research)
         rag_ctx = (
             query_workspace_knowledge(query=task_description, workspace_id=workspace_id, limit=4)
             if workspace_id

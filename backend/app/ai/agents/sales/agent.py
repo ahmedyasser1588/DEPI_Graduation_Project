@@ -15,6 +15,7 @@ Implements Karim's reasoning and tool-calling execution as a compiled LangGraph 
 
 import json
 import logging
+import re
 from typing import Annotated, AsyncGenerator, Sequence, TypedDict, Optional, List, Dict, Any, Literal
 
 from langchain_core.messages import (
@@ -168,6 +169,36 @@ def _analyze_lead_sentiment(text: str) -> LeadSentimentAnalysis:
     )
 
 
+_COMMERCIAL_FIGURE_RE = re.compile(
+    r"(?:\$|USD|EGP|SAR|EUR)\s*\d[\d,]*(?:\.\d+)?|"
+    r"\d[\d,]*(?:\.\d+)?\s*(?:%|USD|EGP|SAR|EUR|جنيه|ريال|دولار|\$)",
+    re.IGNORECASE,
+)
+
+
+def audit_sales_commercial_numbers(
+    candidate_text: str,
+    prior_messages: Sequence[BaseMessage],
+) -> List[float]:
+    """
+    Reuses Salma's numeric grounding guardrails on prices, currencies, and discount %
+    so Karim never pushes unverified commercial quotes into Deliverables or Gmail drafts.
+    """
+    snippets = _COMMERCIAL_FIGURE_RE.findall(candidate_text or "")
+    if not snippets:
+        return []
+
+    from app.ai.agents.finance.guardrails import collect_numbers, unsupported_numbers
+
+    source_texts = [
+        getattr(m, "content", "")
+        for m in prior_messages[:-1]
+        if isinstance(getattr(m, "content", None), str)
+    ]
+    allowed = collect_numbers(*source_texts)
+    return unsupported_numbers(" ".join(snippets), allowed, tolerance=0.01)
+
+
 async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
     """
     Node 3: Evaluates whether to package a DeliverableDraft for Notion / MongoDB,
@@ -184,14 +215,22 @@ async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
             initial_user_prompt = str(msg.content)
             break
 
+    ungrounded_figures = audit_sales_commercial_numbers(final_text, messages)
+
     deliverable_draft: Optional[DeliverableDraft] = None
     if _is_playbook_requested(initial_user_prompt):
+        deliv_meta: Dict[str, Any] = {"agent": "Karim", "domain": "sales"}
+        if ungrounded_figures:
+            deliv_meta["ungrounded_commercial_numbers"] = ungrounded_figures
+            deliv_meta["numeric_guardrail_warning"] = (
+                f"Review quoted commercial figures not found in Knowledge Base/Calculators: {ungrounded_figures}"
+            )
         deliverable_draft = DeliverableDraft(
             title="B2B Sales Playbook & Conversion Engine",
             deliverable_type=DeliverableType.SALES_PLAYBOOK.value,
             content=final_text,
             summary=f"Official Sales Playbook generated for workspace {state.get('workspace_id') or 'default'}.",
-            metadata={"agent": "Karim", "domain": "sales"},
+            metadata=deliv_meta,
         )
 
     # Check for HITL tool outputs or Marketplace upsells
@@ -252,6 +291,14 @@ async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
                             "cta": f"Hire {agent_key} from Marketplace",
                         }
                         break
+
+    if pending_approval is not None:
+        approval_text = json.dumps(pending_approval.payload, ensure_ascii=False)
+        approval_ungrounded = audit_sales_commercial_numbers(approval_text, messages)
+        if approval_ungrounded:
+            pending_approval.justification += (
+                f" | Warning: unverified commercial figure(s) {approval_ungrounded} detected — verify before sending."
+            )
 
     sentiment = _analyze_lead_sentiment(initial_user_prompt)
 

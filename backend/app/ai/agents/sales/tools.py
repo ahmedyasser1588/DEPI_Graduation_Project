@@ -17,6 +17,7 @@ from langchain_core.tools import tool
 from app.ai.orchestration.routing import (
     active_hired_roles_ctx,
     check_specialist_availability,
+    evaluate_specialist_availability,
 )
 
 # Schemas import (Clean architecture: input schemas defined in schemas.py)
@@ -160,6 +161,9 @@ def calculate_discount_impact(
     Calculates the annual revenue lost if a discount is granted and formulates
     a high-value counter-concession (e.g., Annual Upfront commitment).
     """
+    if base_monthly_price <= 0:
+        return {"error": "Base monthly price must be greater than zero."}
+
     discount_decimal = min(max(requested_discount_pct, 0.0), 100.0) / 100.0
     discounted_monthly_price = base_monthly_price * (1.0 - discount_decimal)
     annual_revenue_lost_per_client = (base_monthly_price - discounted_monthly_price) * 12
@@ -327,6 +331,42 @@ def search_sales_knowledge_base(
 # and re-exported below to keep a single source of truth for all 6 AI specialists.
 
 
+# ==============================================================================
+# Tool 8: Subscription-Gated Break-Even Check via Salma's Finance Engine
+# ==============================================================================
+
+@tool
+def check_deal_break_even_with_salma(
+    fixed_costs_monthly: float,
+    price_per_unit_after_discount: float,
+    variable_cost_per_unit: float,
+) -> Dict[str, Any]:
+    """
+    Runs Salma's deterministic break-even analysis for a discounted enterprise deal.
+    Strictly gated: executes ONLY if Salma (Financial Analyst) is hired in this workspace;
+    otherwise returns a Marketplace Upsell card for Salma ($5/mo).
+    """
+    availability = evaluate_specialist_availability("finance")
+    if not availability.get("is_hired") or not availability.get("can_delegate"):
+        return availability
+
+    from app.ai.agents.finance.engine import EngineError, calc_break_even
+
+    try:
+        res = calc_break_even(
+            fixed_costs_monthly=fixed_costs_monthly,
+            price_per_unit=price_per_unit_after_discount,
+            variable_cost_per_unit=variable_cost_per_unit,
+        )
+        return {
+            "status": "computed_via_salma",
+            "specialist": "Salma",
+            **res.model_dump(),
+        }
+    except EngineError as exc:
+        return {"status": "invalid_deal_economics", "error": str(exc)}
+
+
 # Central export of Karim's active tools
 SALES_TOOLS = [
     calculate_lead_score,
@@ -336,4 +376,5 @@ SALES_TOOLS = [
     prepare_email_approval_payload,
     search_sales_knowledge_base,
     check_specialist_availability,
+    check_deal_break_even_with_salma,
 ]

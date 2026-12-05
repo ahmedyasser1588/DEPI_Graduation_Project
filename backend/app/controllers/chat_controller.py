@@ -153,6 +153,17 @@ def _pitch_draft_to_dict(draft: Any) -> Dict[str, Any]:
     }
 
 
+def _finance_response_to_dict(fin_res: Any) -> Dict[str, Any]:
+    return {
+        "reply": fin_res.reply,
+        "deliverable": fin_res.deliverable.model_dump() if getattr(fin_res, "deliverable", None) else None,
+        "pending_approval": None,
+        "sentiment_analysis": None,
+        "marketplace_upsell": None,
+        "follow_up_suggestions": list(getattr(fin_res, "follow_up_suggestions", []) or []),
+    }
+
+
 async def _build_specialist_runtime_inputs(
     ws: Workspace,
     hired_agent: HiredAgent,
@@ -328,7 +339,21 @@ async def _run_specialist_agent(
             )
             return _pitch_draft_to_dict(draft)
 
-        # 4. Nora (Marketing), Tarek (Research), Salma (Finance) — RAG + Upsell Guard Graph
+        # 4. Salma — Deterministic Financial Analyst
+        if hired_agent.category == AgentCategory.FINANCIAL_ANALYST:
+            from app.ai.agents.finance.agent import run_finance_agent
+
+            combined_ctx = "\n".join(p for p in (brand_summary, memories_summary) if p)
+            fin_res = await run_finance_agent(
+                user_message=user_text,
+                workspace_id=str(ws.id),
+                business_context=combined_ctx,
+                custom_instructions=hired_agent.custom_instructions,
+                conversation_history=lc_history,
+            )
+            return _finance_response_to_dict(fin_res)
+
+        # 5. Nora (Marketing) & Tarek (Research) — RAG + Upsell Guard Graph
         from app.ai.orchestration import run_specialist_with_tools
 
         messages = await _prepare_specialist_messages(
@@ -434,7 +459,29 @@ async def _stream_specialist_agent(
             yield ("result", result_dict)
             return
 
-        # 4. Nora, Tarek, Salma — Real token streaming + RAG/Upsell tools
+        # 4. Salma — Deterministic Financial Modeling + Guardrails Streaming
+        if hired_agent.category == AgentCategory.FINANCIAL_ANALYST:
+            from app.ai.agents.finance.agent import run_finance_agent
+
+            yield ("status", {"stage": "finance", "message": "Salma is running deterministic financial models..."})
+            combined_ctx = "\n".join(p for p in (brand_summary, memories_summary) if p)
+            fin_res = await run_finance_agent(
+                user_message=user_text,
+                workspace_id=str(ws.id),
+                business_context=combined_ctx,
+                custom_instructions=hired_agent.custom_instructions,
+                conversation_history=lc_history,
+            )
+            result_dict = _finance_response_to_dict(fin_res)
+            words = result_dict["reply"].split(" ")
+            for idx in range(0, len(words), 6):
+                piece = " ".join(words[idx : idx + 6]) + (" " if idx + 6 < len(words) else "")
+                yield ("token", {"text": piece})
+                await asyncio.sleep(0.01)
+            yield ("result", result_dict)
+            return
+
+        # 5. Nora & Tarek — Real token streaming + RAG/Upsell tools
         from app.ai.orchestration import stream_specialist_with_tools
 
         yield ("status", {"stage": "rag", "message": f"{hired_agent.name} is consulting knowledge vault..."})

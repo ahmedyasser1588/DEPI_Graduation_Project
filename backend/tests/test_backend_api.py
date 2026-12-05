@@ -945,4 +945,132 @@ def test_beanie2_uses_pymongo_async_mongo_client():
     asyncio.run(client.close())
 
 
+def test_salma_finance_wired_into_chat_and_supervisor():
+    from app.ai.orchestration.routing import active_hired_roles_ctx
+    from app.ai.orchestration.supervisor import active_orchestrator_ctx, delegate_to_specialist
+    from app.controllers.chat_controller import _run_specialist_agent
+    from app.enums import AgentCategory
+
+    fake_deliv = MagicMock()
+    fake_deliv.model_dump.return_value = {
+        "title": "Runway Analysis",
+        "deliverable_type": "financial_model",
+        "content": "# Runway\n\n12 months",
+    }
+    fake_fin = MagicMock()
+    fake_fin.reply = "Your runway is 12.0 months."
+    fake_fin.deliverable = fake_deliv
+    fake_fin.follow_up_suggestions = ["Simulate 20% burn cut?"]
+
+    ws = MagicMock()
+    ws.id = PydanticObjectId()
+    hired = MagicMock()
+    hired.catalog_id = PydanticObjectId()
+    hired.name = "Salma"
+    hired.title = "Financial Analyst"
+    hired.category = AgentCategory.FINANCIAL_ANALYST
+    hired.custom_instructions = None
+
+    runtime_stub = {
+        "callbacks": [],
+        "brand_summary": "Brand: DAZ",
+        "memories_summary": "",
+        "hired_role_values": {"financial_analyst"},
+        "lc_history": [],
+    }
+
+    async def _run_direct():
+        with patch(
+            "app.controllers.chat_controller._build_specialist_runtime_inputs",
+            AsyncMock(return_value=runtime_stub),
+        ), patch(
+            "app.ai.agents.finance.agent.run_finance_agent",
+            AsyncMock(return_value=fake_fin),
+        ):
+            return await _run_specialist_agent(ws, hired, "Calculate my runway", [])
+
+    res_direct = asyncio.run(_run_direct())
+    assert res_direct["reply"] == "Your runway is 12.0 months."
+    assert res_direct["deliverable"]["deliverable_type"] == "financial_model"
+    assert res_direct["follow_up_suggestions"] == ["Simulate 20% burn cut?"]
+
+    t_roles = active_hired_roles_ctx.set({"cofounder_orchestrator", "financial_analyst"})
+    t_ctx = active_orchestrator_ctx.set({"workspace_id": str(ws.id), "brand_summary": "DAZ", "memories_summary": ""})
+    try:
+        async def _run_delegated():
+            with patch(
+                "app.ai.agents.finance.agent.run_finance_agent",
+                AsyncMock(return_value=fake_fin),
+            ):
+                return await delegate_to_specialist.ainvoke(
+                    {"specialist_role": "finance", "task_description": "Compute runway"}
+                )
+
+        res_del = asyncio.run(_run_delegated())
+        assert res_del["status"] == "delegated_success"
+        assert res_del["specialist_name"] == "Salma"
+        assert res_del["deliverable"]["title"] == "Runway Analysis"
+    finally:
+        active_orchestrator_ctx.reset(t_ctx)
+        active_hired_roles_ctx.reset(t_roles)
+
+
+def test_sales_numeric_guardrail_and_gated_salma_break_even():
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+    from app.ai.agents.sales.agent import audit_sales_commercial_numbers
+    from app.ai.agents.sales.tools import (
+        active_hired_roles_ctx,
+        check_deal_break_even_with_salma,
+    )
+
+    msgs = [
+        SystemMessage(content="Verified pricing tier: $500/month with max 15% annual discount."),
+        HumanMessage(content="Send follow-up email and plan a Day 14 cadence."),
+        AIMessage(content="Draft ready."),
+    ]
+
+    # Grounded prices & harmless cadence numbers pass cleanly
+    clean_bad = audit_sales_commercial_numbers(
+        "Day 14 follow-up: our plan is $500/mo with 15% discount.", msgs
+    )
+    assert clean_bad == []
+
+    # Invented discount or price is flagged
+    invented_bad = audit_sales_commercial_numbers(
+        "Special offer: only $999/mo with 40% discount!", msgs
+    )
+    assert 999.0 in invented_bad
+    assert 40.0 in invented_bad
+
+    # Break-even tool gates on Salma subscription
+    t1 = active_hired_roles_ctx.set({"sales_specialist"})
+    try:
+        gated = check_deal_break_even_with_salma.invoke(
+            {
+                "fixed_costs_monthly": 10000,
+                "price_per_unit_after_discount": 80,
+                "variable_cost_per_unit": 30,
+            }
+        )
+        assert gated["is_hired"] is False
+        assert gated["action"] == "marketplace_upsell"
+        assert gated["marketplace_card"]["agent_name"] == "Salma"
+    finally:
+        active_hired_roles_ctx.reset(t1)
+
+    t2 = active_hired_roles_ctx.set({"sales_specialist", "financial_analyst"})
+    try:
+        computed = check_deal_break_even_with_salma.invoke(
+            {
+                "fixed_costs_monthly": 10000,
+                "price_per_unit_after_discount": 80,
+                "variable_cost_per_unit": 30,
+            }
+        )
+        assert computed["status"] == "computed_via_salma"
+        assert computed["break_even_units"] == 200
+    finally:
+        active_hired_roles_ctx.reset(t2)
+
+
 
