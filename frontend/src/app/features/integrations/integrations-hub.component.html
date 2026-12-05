@@ -1,4 +1,4 @@
-<div class="p-6 lg:p-8 max-w-[1440px] mx-auto space-y-6 font-sans">
+<div class="p-4 sm:p-6 lg:p-8 max-w-[1440px] mx-auto space-y-6 font-sans">
 
   <!-- ==================== HEADER ==================== -->
   <section class="animate-fade-up flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -47,13 +47,13 @@
 
       <div class="card-hover bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between shadow-sm space-y-4">
         <div class="space-y-3">
-          <div class="flex items-start justify-between">
-            <div class="flex items-center gap-3">
-              <div class="w-10 h-10 rounded-xl font-bold text-sm flex items-center justify-center" [ngClass]="item.iconBg + ' ' + item.iconText">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-xl font-bold text-sm flex items-center justify-center flex-shrink-0" [ngClass]="item.iconBg + ' ' + item.iconText">
                 {{ item.label.slice(0, 1) }}
               </div>
-              <div>
-                <div class="flex items-center gap-1.5">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
                   <span class="text-sm font-bold text-slate-900">{{ item.label }}</span>
                   <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">
                     {{ item.tag }}
@@ -75,7 +75,7 @@
               {{ record?.account_name || 'Not connected yet' }}
             </div>
             <div class="text-[10px] font-mono text-slate-500">
-              {{ record?.last_synced ? ('Last synced: ' + (record?.last_synced | date:'short')) : 'Ready for activation' }}
+              {{ record?.last_synced ? ('Last synced: ' + (record?.last_synced | appDate:'datetime')) : 'Ready for activation' }}
             </div>
           </div>
         </div>
@@ -136,7 +136,7 @@
             <tr class="hover:bg-slate-50/60 transition-colors">
               <td class="py-3.5 px-5 font-mono font-bold text-slate-900 uppercase">{{ row.provider.replace('_', ' ') }}</td>
               <td class="py-3.5 px-4 text-slate-700">{{ row.account_name || '—' }}</td>
-              <td class="py-3.5 px-4 font-mono text-slate-500">{{ row.last_synced ? (row.last_synced | date:'medium') : 'Never' }}</td>
+              <td class="py-3.5 px-4 font-mono text-slate-500">{{ row.last_synced ? (row.last_synced | appDate:'datetime') : 'Never' }}</td>
               <td class="py-3.5 px-4">
                 <span
                   class="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase border"
@@ -230,7 +230,7 @@
           <h3 class="text-sm font-bold text-slate-900 uppercase">{{ rec.provider }} Connection Details</h3>
           <button type="button" (click)="inspectedIntegration.set(null)" class="text-slate-400 hover:text-slate-700 font-bold cursor-pointer">✕</button>
         </div>
-        <pre class="bg-slate-900 text-emerald-300 font-mono text-[11px] p-4 rounded-xl overflow-x-auto leading-relaxed">{{ rec | json }}</pre>
+        <pre class="bg-slate-900 text-emerald-300 font-mono text-[11px] p-4 rounded-xl overflow-x-auto whitespace-pre-wrap break-all sm:break-words leading-relaxed">{{ rec | json }}</pre>
       </div>
     </div>
   }

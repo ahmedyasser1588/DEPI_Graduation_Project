@@ -7,6 +7,7 @@ import { BillingService } from '../../core/services/billing.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 import { PlanTier } from '../../models/billing.model';
+import { AppDatePipe } from '../../shared/helper/date-utils';
 
 interface PlanOption {
   tier: PlanTier;
@@ -20,7 +21,7 @@ interface PlanOption {
 @Component({
   selector: 'app-billing',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [CommonModule, RouterModule, AppDatePipe],
   templateUrl: './billing.component.html',
   styleUrl: './billing.component.css'
 })

@@ -6,6 +6,8 @@ import { AuthService } from '../../../core/services/auth.service';
 import { ApprovalService } from '../../../core/services/approval.service';
 import { DeliverableService } from '../../../core/services/deliverable.service';
 import { NotificationService } from '../../../core/services/notification.service';
+import { WorkspaceService } from '../../../core/services/workspace.service';
+import { Workspace } from '../../../models';
 
 @Component({
   selector: 'app-navbar',
@@ -19,10 +21,15 @@ export class NavbarComponent {
   private approvalService = inject(ApprovalService);
   private deliverableService = inject(DeliverableService);
   private notificationService = inject(NotificationService);
+  private workspaceService = inject(WorkspaceService);
   private router = inject(Router);
 
   readonly currentUser = this.authService.currentUser;
   readonly userAvatarUrl = this.authService.userAvatarUrl;
+  readonly activeWorkspace = this.workspaceService.activeWorkspace;
+  readonly allWorkspaces = this.workspaceService.allWorkspaces;
+  readonly pendingApprovalsCount = this.approvalService.pendingCount;
+
   readonly isNotificationsOpen = signal<boolean>(false);
   readonly isProfileOpen = signal<boolean>(false);
   readonly isMobileNavOpen = signal<boolean>(false);
@@ -31,7 +38,7 @@ export class NavbarComponent {
   readonly mobileLinks = [
     { label: 'My Workforce', route: '/employees' },
     { label: '1-on-1 Chat Studio', route: '/chat' },
-    { label: 'Approval Center', route: '/approvals' },
+    { label: 'Approval Center', route: '/approvals', showBadge: true },
     { label: 'Knowledge Base', route: '/knowledge-base' },
     { label: 'Deliverables Hub', route: '/deliverables' },
     { label: 'Integrations', route: '/integrations' },
@@ -79,6 +86,11 @@ export class NavbarComponent {
     }
   }
 
+  selectWorkspaceMobile(ws: Workspace): void {
+    this.workspaceService.switchWorkspace(ws);
+    this.isMobileNavOpen.set(false);
+  }
+
   toggleNotifications(): void {
     this.isNotificationsOpen.update(v => !v);
     this.isProfileOpen.set(false);
@@ -104,6 +116,7 @@ export class NavbarComponent {
 
   logout(): void {
     this.isProfileOpen.set(false);
+    this.isMobileNavOpen.set(false);
     this.authService.logout();
     this.notificationService.showInfo('Signed Out', 'Workspace session closed securely.');
     this.router.navigate(['/auth/login']);

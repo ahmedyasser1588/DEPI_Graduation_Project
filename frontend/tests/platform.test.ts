@@ -21,6 +21,13 @@ import { NotificationService } from '../src/app/core/services/notification.servi
 import { adminGuard } from '../src/app/core/guards/admin.guard';
 import { userGuard } from '../src/app/core/guards/user.guard';
 import { authGuard } from '../src/app/core/guards/auth.guard';
+import {
+  AppDatePipe,
+  formatLocalDate,
+  formatLocalDateTime,
+  formatLocalTime,
+  parseUtcDate
+} from '../src/app/shared/helper/date-utils';
 
 type RecordedCall = { method: string; url: string; body: unknown };
 
@@ -379,4 +386,36 @@ test('5. Global Action Popup Service States', () => {
 
   notifications.dismiss();
   assert.equal(notifications.activePopup(), null);
+});
+
+test('6. UTC Date Parsing and Local Formatting Consistency', () => {
+  const naiveUtc = parseUtcDate('2026-12-05T23:24:32.123456');
+  const explicitUtc = parseUtcDate('2026-12-05T23:24:32.123456Z');
+  const spaceNaiveUtc = parseUtcDate('2026-12-05 23:24:32');
+  const expectedSpaceUtc = parseUtcDate('2026-12-05T23:24:32Z');
+
+  assert.ok(naiveUtc && explicitUtc);
+  assert.equal(naiveUtc.getTime(), explicitUtc.getTime());
+  assert.ok(spaceNaiveUtc && expectedSpaceUtc);
+  assert.equal(spaceNaiveUtc.getTime(), expectedSpaceUtc.getTime());
+
+  // Date-only strings stay local calendar dates without shifting day across offsets
+  const localCalendarDate = parseUtcDate('2026-12-05');
+  assert.ok(localCalendarDate);
+  assert.equal(localCalendarDate.getFullYear(), 2026);
+  assert.equal(localCalendarDate.getMonth(), 11);
+  assert.equal(localCalendarDate.getDate(), 5);
+
+  // Invalid or empty inputs return safe fallbacks
+  assert.equal(parseUtcDate(''), null);
+  assert.equal(parseUtcDate('not-a-date'), null);
+  assert.equal(formatLocalDate(undefined, 'N/A'), 'N/A');
+  assert.equal(formatLocalTime(undefined, 'Just now'), 'Just now');
+  assert.equal(formatLocalDateTime(undefined, 'Recent'), 'Recent');
+
+  const pipe = new AppDatePipe();
+  assert.equal(pipe.transform('2026-12-05T23:24:32', 'datetime'), formatLocalDateTime('2026-12-05T23:24:32Z'));
+  assert.equal(pipe.transform('2026-12-05T23:24:32', 'date'), formatLocalDate('2026-12-05T23:24:32Z'));
+  assert.equal(pipe.transform('2026-12-05T23:24:32', 'time'), formatLocalTime('2026-12-05T23:24:32Z'));
+  assert.equal(pipe.transform(null, 'datetime', 'Never'), 'Never');
 });

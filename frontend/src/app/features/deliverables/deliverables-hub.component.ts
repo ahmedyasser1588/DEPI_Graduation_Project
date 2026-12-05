@@ -10,6 +10,7 @@ import { NotificationService } from '../../core/services/notification.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 import { Deliverable, DeliverableStatus } from '../../models/deliverable.model';
 import { DeliverableCardComponent } from '../../shared/components/deliverable-card/deliverable-card.component';
+import { formatLocalDateTime } from '../../shared/helper/date-utils';
 import { copyTextToClipboard } from '../../shared/helper/helper';
 
 type CategoryTab = 'ALL' | 'SALES' | 'MARKETING' | 'FINANCIAL' | 'RESEARCH';
@@ -311,11 +312,7 @@ export class DeliverablesHubComponent {
   }
 
   formatDate(iso?: string): string {
-    if (!iso) return 'Just now';
-    const dt = new Date(iso);
-    if (isNaN(dt.getTime())) return 'Recent';
-    return dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }) + ' · ' +
-      dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return formatLocalDateTime(iso, 'Just now');
   }
 
   private notify(msg: string): void {

@@ -10,6 +10,7 @@ import { DeliverableService } from '../../core/services/deliverable.service';
 import { KnowledgeService } from '../../core/services/knowledge.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
+import { formatLocalTime } from '../../shared/helper/date-utils';
 import { HiredAgent } from '../../models/agent.model';
 import { ApprovalResponse } from '../../models/approval.model';
 import { ChatMarketplaceUpsell } from '../../models/chat.model';
@@ -44,6 +45,7 @@ export class ChatStudioComponent implements OnInit {
   showAttachmentPicker = signal(false);
   selectedAttachmentName = signal<string>('');
   canvasMode = signal<'document' | 'card'>('document');
+  mobilePane = signal<'chat' | 'canvas'>('chat');
   selectedDeliverableId = signal<string>('');
   actionFeedback = signal<string>('');
 
@@ -247,6 +249,7 @@ export class ChatStudioComponent implements OnInit {
 
   selectDeliverable(id: string): void {
     this.selectedDeliverableId.set(id);
+    this.mobilePane.set('canvas');
   }
 
   hireUpsellAgent(upsell: ChatMarketplaceUpsell): void {
@@ -396,10 +399,7 @@ export class ChatStudioComponent implements OnInit {
   }
 
   formatTimestamp(iso?: string): string {
-    if (!iso) return 'Just now';
-    const dt = new Date(iso);
-    if (isNaN(dt.getTime())) return 'Recent';
-    return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return formatLocalTime(iso, 'Just now');
   }
 
   notify(msg: string): void {

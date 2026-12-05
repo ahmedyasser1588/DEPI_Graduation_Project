@@ -118,7 +118,7 @@
                 </span>
               </td>
               <td class="px-4 py-3.5 font-mono font-bold text-slate-800">{{ user.sign_in_count ?? 0 }}</td>
-              <td class="px-4 py-3.5 font-mono text-slate-500">{{ user.last_sign_in_at ? (user.last_sign_in_at | date:'short') : 'Never' }}</td>
+              <td class="px-4 py-3.5 font-mono text-slate-500">{{ user.last_sign_in_at ? (user.last_sign_in_at | appDate:'datetime') : 'Never' }}</td>
               <td class="px-5 py-3.5 text-right">
                 <div *ngIf="user.email.toLowerCase() === activeEmail(); else normalUserActions" class="inline-flex items-center">
                   <span class="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[10px] font-mono font-bold text-[#4F46E5]">

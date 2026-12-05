@@ -7,6 +7,7 @@ import { KnowledgeService } from '../../core/services/knowledge.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 import { RAGAnswerResponse, SearchResultItem, UploadedDocument } from '../../models/knowledge.model';
+import { formatLocalDate, parseUtcDate } from '../../shared/helper/date-utils';
 
 @Component({
   selector: 'app-knowledge-base',
@@ -86,7 +87,7 @@ export class KnowledgeBaseComponent {
     return [...filtered].sort((a, b) => {
       if (sort === 'chunks') return (b.chunks_count || 0) - (a.chunks_count || 0);
       if (sort === 'name') return a.filename.localeCompare(b.filename);
-      return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+      return (parseUtcDate(b.created_at)?.getTime() ?? 0) - (parseUtcDate(a.created_at)?.getTime() ?? 0);
     });
   });
 
@@ -287,10 +288,7 @@ export class KnowledgeBaseComponent {
   }
 
   formatDate(iso?: string): string {
-    if (!iso) return 'Today';
-    const dt = new Date(iso);
-    if (isNaN(dt.getTime())) return 'Recent';
-    return dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
+    return formatLocalDate(iso, 'Today');
   }
 
   getShaPreview(id: string): string {

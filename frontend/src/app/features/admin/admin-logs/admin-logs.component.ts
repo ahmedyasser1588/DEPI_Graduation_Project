@@ -6,6 +6,7 @@ import { AdminService } from '../../../core/services/admin.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { AuthLogEventType } from '../../../models';
 import { copyTextToClipboard } from '../../../shared/helper/helper';
+import { formatLocalDateTime } from '../../../shared/helper/date-utils';
 
 type LogFilterTab = 'ALL' | 'SIGN_IN' | 'REGISTER' | 'BLOCKED' | 'SIGN_OUT';
 
@@ -105,10 +106,6 @@ export class AdminLogsComponent implements OnInit {
   }
 
   formatTimestamp(iso?: string): string {
-    if (!iso) return 'Recent';
-    const dt = new Date(iso);
-    if (isNaN(dt.getTime())) return 'Recent';
-    return dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }) + ' · ' +
-      dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    return formatLocalDateTime(iso, 'Recent', true);
   }
 }

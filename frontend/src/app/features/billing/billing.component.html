@@ -89,7 +89,7 @@
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
         <h3 class="text-sm font-bold text-slate-900">Active Seat Line Items</h3>
         <span class="text-[11px] font-mono text-slate-500">
-          Next Renewal: {{ subscription()?.next_billing_date ? (subscription()?.next_billing_date | date:'mediumDate') : 'Monthly Cycle' }}
+          Next Renewal: {{ subscription()?.next_billing_date ? (subscription()?.next_billing_date | appDate:'date') : 'Monthly Cycle' }}
         </span>
       </div>
       <div class="overflow-x-auto">

@@ -6,13 +6,14 @@ import { AdminService } from '../../../core/services/admin.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { copyTextToClipboard } from '../../../shared/helper/helper';
+import { AppDatePipe } from '../../../shared/helper/date-utils';
 
 export type AdminSettingsTab = 'account' | 'runtime' | 'security';
 
 @Component({
   selector: 'app-admin-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, AppDatePipe],
   templateUrl: './admin-settings.component.html',
   styleUrl: './admin-settings.component.css'
 })

@@ -6,6 +6,7 @@ import { AuthService } from '../../core/services/auth.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 import { IntegrationProvider, UserIntegration } from '../../models';
+import { AppDatePipe } from '../../shared/helper/date-utils';
 
 export interface ProviderMeta {
   provider: IntegrationProvider;
@@ -21,7 +22,7 @@ export interface ProviderMeta {
 @Component({
   selector: 'app-integrations-hub',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, AppDatePipe],
   templateUrl: './integrations-hub.component.html',
   styleUrl: './integrations-hub.component.css'
 })

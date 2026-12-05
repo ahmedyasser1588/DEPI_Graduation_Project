@@ -6,11 +6,12 @@ import { AdminService } from '../../../core/services/admin.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { AdminUser, UserRole } from '../../../models';
+import { AppDatePipe } from '../../../shared/helper/date-utils';
 
 @Component({
   selector: 'app-admin-users',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, AppDatePipe],
   templateUrl: './admin-users.component.html',
   styleUrl: './admin-users.component.css'
 })

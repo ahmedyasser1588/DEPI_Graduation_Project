@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 import { AdminService } from '../../../core/services/admin.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { AdminAgentCatalogItem, AdminAgentRagDoc } from '../../../models';
+import { formatLocalDateTime } from '../../../shared/helper/date-utils';
 
 @Component({
   selector: 'app-admin-agents',
@@ -175,10 +176,6 @@ export class AdminAgentsComponent implements OnInit {
   }
 
   formatTime(iso?: string): string {
-    if (!iso) return 'Just now';
-    const dt = new Date(iso);
-    if (isNaN(dt.getTime())) return 'Recent';
-    return dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }) + ' · ' +
-      dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return formatLocalDateTime(iso, 'Just now');
   }
 }

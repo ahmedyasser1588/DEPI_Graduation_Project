@@ -7,13 +7,14 @@ import { AuthService } from '../../core/services/auth.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 import { ApprovalResponse, ApprovalStatus } from '../../models';
+import { AppDatePipe } from '../../shared/helper/date-utils';
 
 type ApprovalFilter = 'all' | ApprovalStatus;
 
 @Component({
   selector: 'app-approval-center',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, AppDatePipe],
   templateUrl: './approval-center.component.html',
   styleUrl: './approval-center.component.css'
 })

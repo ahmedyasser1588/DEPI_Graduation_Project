@@ -123,11 +123,11 @@
         </button>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
         <select
           [ngModel]="statusFilter()"
           (ngModelChange)="statusFilter.set($event)"
-          class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#4F46E5]">
+          class="flex-1 sm:flex-initial rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#4F46E5]">
           <option value="ALL">Filter: All Statuses</option>
           <option value="draft">Draft / Needs Review</option>
           <option value="approved">Approved</option>
@@ -135,7 +135,7 @@
           <option value="synced_to_integration">Synced to Notion</option>
         </select>
 
-        <a routerLink="/chat" class="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-3 py-2 text-xs font-semibold text-[#4F46E5] transition-colors">
+        <a routerLink="/chat" class="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-3 py-2 text-xs font-semibold text-[#4F46E5] transition-colors whitespace-nowrap">
           Open Chat Studio →
         </a>
       </div>

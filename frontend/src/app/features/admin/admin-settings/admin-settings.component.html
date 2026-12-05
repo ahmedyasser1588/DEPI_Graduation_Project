@@ -159,7 +159,7 @@
       <div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex items-center justify-between gap-2 font-mono text-xs">
         <span class="truncate text-slate-800">{{ systemSettings().master_api_key_masked || 'mwz_live_••••••••••••' }}</span>
         <span class="text-[10px] text-slate-400">
-          {{ systemSettings().rotated_at ? ('Rotated: ' + (systemSettings().rotated_at | date:'short')) : 'Masked Key' }}
+          {{ systemSettings().rotated_at ? ('Rotated: ' + (systemSettings().rotated_at | appDate:'datetime')) : 'Masked Key' }}
         </span>
       </div>
 

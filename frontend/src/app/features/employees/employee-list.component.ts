@@ -10,6 +10,7 @@ import { WorkspaceService } from '../../core/services/workspace.service';
 import { AuthService } from '../../core/services/auth.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { AgentCatalogItem, HiredAgent } from '../../models';
+import { formatLocalDate } from '../../shared/helper/date-utils';
 
 type RosterTab = 'active' | 'on_hold' | 'marketplace';
 
@@ -123,7 +124,7 @@ export class EmployeeListComponent {
       m3Label: 'SEAT RATE',
       m3Value: agent.monthly_price === 0 ? '$0/mo' : `$${agent.monthly_price}/mo`,
       statusTag: agent.status === 'paused' ? 'PAUSED BY FOUNDER' : 'ACTIVE IN WORKSPACE',
-      statusTime: agent.created_at ? new Date(agent.created_at).toLocaleDateString() : 'Live',
+      statusTime: formatLocalDate(agent.created_at, 'Live'),
       statusNote: agent.custom_instructions || agent.title
     };
   }

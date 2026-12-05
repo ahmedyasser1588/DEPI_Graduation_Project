@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { AdminService } from '../../../core/services/admin.service';
 import { NotificationService } from '../../../core/services/notification.service';
+import { formatLocalDateTime } from '../../../shared/helper/date-utils';
 
 @Component({
   selector: 'app-admin-controls',
@@ -89,10 +90,6 @@ export class AdminControlsComponent implements OnInit {
   }
 
   formatTime(iso?: string): string {
-    if (!iso) return 'Recent';
-    const dt = new Date(iso);
-    if (isNaN(dt.getTime())) return 'Recent';
-    return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · ' +
-      dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+    return formatLocalDateTime(iso, 'Recent');
   }
 }
