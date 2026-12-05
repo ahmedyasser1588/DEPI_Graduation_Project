@@ -1,5 +1,581 @@
 """
-Finance Agent Node
-Defines Salma's LangGraph node execution logic.
+Finance Agent StateGraph (Salma - Financial Analyst)
+----------------------------------------------------
+Salma is a *workflow* with LLM steps, not a free tool-calling loop: her numbers
+must be reproducible, so the LLM never does arithmetic.
+
+    START
+      -> classify          (LLM structured output, keyword fallback)
+      -> gather_context    (workspace-scoped RAG, optional)
+      -> [concept?] ---------------------------------> answer_concept -> END
+      -> extract_inputs    (LLM structured output, then every number is verified against the founder's text)
+      -> validate          (code: are the required inputs present?)
+      -> [missing?] ---------------------------------> ask_for_inputs -> END   (status = needs_input)
+      -> compute           (engine.py: runway / unit economics / break-even / forecast + scenarios)
+      -> explain           (LLM explains the engine's JSON; any unknown number -> deterministic fallback)
+      -> package           (DeliverableDraft with the deterministic report)
+      -> END
+
+Public interfaces (same shape as Karim and Youssef):
+    run_finance_agent(...) -> FinanceAgentResponse
+    finance_node(state)    -> partial orchestrator state
 """
-# TODO: Implement Salma's agent execution node
+
+import json
+import logging
+import re
+from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
+
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel, Field
+
+from app.ai.agents.finance.config import FinanceAgentConfig, finance_config
+from app.ai.agents.finance.engine import EngineError, compute_analysis, missing_inputs
+from app.ai.agents.finance.guardrails import (
+    collect_numbers,
+    extract_numbers,
+    unsupported_numbers,
+    verify_extracted_inputs,
+)
+from app.ai.agents.finance.prompts import (
+    CLASSIFY_PROMPT,
+    CONCEPT_PROMPT,
+    EXPLAIN_PROMPT,
+    EXTRACT_PROMPT,
+    FOLLOW_UPS,
+    MISSING_INPUT_QUESTIONS,
+    NEEDS_INPUT_INTRO,
+    SALMA_SYSTEM_PROMPT,
+)
+from app.ai.agents.finance.report import fallback_summary, render_report, title_for
+from app.ai.agents.finance.schemas import (
+    FinanceAgentResponse,
+    FinanceTask,
+    FinancialAnalysis,
+    FinancialInputs,
+)
+from app.ai.agents.finance.tools import search_finance_knowledge
+from app.ai.llm_factory import get_llm
+from app.ai.schemas.common import DeliverableDraft
+from app.enums.deliverable_type import DeliverableType
+
+
+logger = logging.getLogger(__name__)
+
+_ARABIC = re.compile(r"[؀-ۿ]")
+
+
+# ==============================================================================
+# 1. State
+# ==============================================================================
+
+class FinanceState(TypedDict, total=False):
+    # inputs
+    user_message: str
+    workspace_id: str
+    business_context: str
+    history_text: str
+    explicit_inputs: Dict[str, Any]
+    forced_task: Optional[FinanceTask]
+    config: FinanceAgentConfig
+    language: Literal["en", "ar"]
+    # working data
+    task: FinanceTask
+    retrieved_context: str
+    inputs: FinancialInputs
+    dropped_fields: List[str]
+    missing: List[str]
+    analysis: FinancialAnalysis
+    explanation: str
+    explanation_source: Literal["llm", "fallback"]
+    # outputs
+    status: Literal["done", "needs_input", "failed"]
+    reply: str
+    questions: List[str]
+    deliverable: Optional[DeliverableDraft]
+
+
+def _cfg(state: FinanceState) -> FinanceAgentConfig:
+    return state.get("config") or finance_config
+
+
+def _language_name(state: FinanceState) -> str:
+    return "Egyptian Arabic" if state.get("language") == "ar" else "English"
+
+
+# ==============================================================================
+# 2. Classification
+# ==============================================================================
+
+class _FinanceIntent(BaseModel):
+    task: FinanceTask = Field(..., description="The single best analysis for the founder's request")
+
+
+_KEYWORDS: List[tuple] = [
+    ("break_even", ("break-even", "break even", "breakeven", "نقطة التعادل", "التعادل")),
+    ("unit_economics", ("cac", "ltv", "payback", "churn", "arpu", "unit economics", "تكلفة اكتساب", "قيمة العميل")),
+    ("forecast", ("forecast", "projection", "financial model", "scenario", "raise", "fundraising", "hire", "hiring",
+                  "توقعات", "سيناريو", "نموذج مالي", "تمويل", "نجمع", "تعيين")),
+    ("runway", ("runway", "burn", "cash left", "run out", "رن واي", "الكاش", "الحرق", "هيخلص")),
+    ("concept", ("what is", "what's", "explain", "difference between", "meaning of", "يعني ايه", "يعني إيه", "ما هو", "ما هي", "اشرح")),
+]
+
+
+def _keyword_task(message: str, explicit_inputs: Dict[str, Any]) -> FinanceTask:
+    """Keyword fallback when the LLM classifier is unavailable."""
+    text = message.lower()
+    for task, words in _KEYWORDS:
+        if any(w in text for w in words):
+            return task  # type: ignore[return-value]
+    # Infer from the shape of explicit form inputs.
+    if {"price_per_unit", "variable_cost_per_unit"} & explicit_inputs.keys():
+        return "break_even"
+    if {"arpu", "churn_rate_pct_monthly"} & explicit_inputs.keys():
+        return "unit_economics"
+    if "revenue_growth_pct_monthly" in explicit_inputs:
+        return "forecast"
+    return "runway"
+
+
+async def classify(state: FinanceState) -> Dict[str, Any]:
+    if state.get("forced_task"):
+        return {"task": state["forced_task"]}
+
+    cfg = _cfg(state)
+    message = state["user_message"]
+    try:
+        classifier = get_llm(
+            provider=cfg.provider,
+            model_name=cfg.model_name,
+            temperature=cfg.classify_temperature,
+            max_tokens=128,
+            with_fallback=False,
+        ).with_structured_output(_FinanceIntent)
+        result = await classifier.ainvoke([("system", CLASSIFY_PROMPT), ("human", message)])
+        intent = result if isinstance(result, _FinanceIntent) else _FinanceIntent.model_validate(result)
+        return {"task": intent.task}
+    except Exception:
+        logger.warning("Finance intent classification failed; using keyword fallback.", exc_info=True)
+        return {"task": _keyword_task(message, state.get("explicit_inputs") or {})}
+
+
+# ==============================================================================
+# 3. Context retrieval (workspace-scoped)
+# ==============================================================================
+
+async def gather_context(state: FinanceState) -> Dict[str, Any]:
+    cfg = _cfg(state)
+    if not cfg.enable_rag:
+        return {"retrieved_context": ""}
+    try:
+        # Lazy import: the RAG stack (Chroma, sentence-transformers) is heavy and optional.
+        from app.ai.tools.rag_tool import query_workspace_knowledge
+
+        text = query_workspace_knowledge(
+            query=state["user_message"],
+            workspace_id=state["workspace_id"],  # always the caller's workspace, never model-chosen
+            limit=cfg.rag_k,
+        )
+        return {"retrieved_context": text if isinstance(text, str) else str(text or "")}
+    except Exception:
+        logger.warning("Finance RAG retrieval skipped for workspace %s.", state.get("workspace_id"), exc_info=True)
+        return {"retrieved_context": ""}
+
+
+def route_after_context(state: FinanceState) -> Literal["answer_concept", "extract_inputs"]:
+    return "answer_concept" if state.get("task") == "concept" else "extract_inputs"
+
+
+# ==============================================================================
+# 4. Input extraction (LLM) + verification (code)
+# ==============================================================================
+
+def _source_text(state: FinanceState) -> str:
+    return "\n".join(
+        part for part in (
+            state.get("history_text", ""),
+            state.get("user_message", ""),
+            state.get("business_context", ""),
+            state.get("retrieved_context", ""),
+        ) if part
+    )
+
+
+async def extract_inputs(state: FinanceState) -> Dict[str, Any]:
+    cfg = _cfg(state)
+    explicit = state.get("explicit_inputs") or {}
+    source = _source_text(state)
+    extracted = FinancialInputs()
+    dropped: List[str] = []
+
+    if extract_numbers(source):  # skip the LLM call when there is nothing to extract
+        try:
+            extractor = get_llm(
+                provider=cfg.provider,
+                model_name=cfg.model_name,
+                temperature=cfg.extract_temperature,
+                max_tokens=1024,
+            ).with_structured_output(FinancialInputs)
+            prompt = EXTRACT_PROMPT.format(
+                user_message=state["user_message"],
+                business_context="\n".join(p for p in (state.get("history_text", ""), state.get("business_context", "")) if p) or "None",
+                retrieved_context=state.get("retrieved_context") or "None",
+            )
+            messages = [("system", SALMA_SYSTEM_PROMPT), ("human", prompt)]
+            try:
+                raw = await extractor.ainvoke(messages)
+            except Exception:
+                # Providers sometimes reject one malformed tool call (e.g. Groq 400 tool_use_failed); retry once.
+                logger.info("Finance extraction call rejected; retrying once.", exc_info=True)
+                raw = await extractor.ainvoke(messages)
+            extracted = raw if isinstance(raw, FinancialInputs) else FinancialInputs.model_validate(raw)
+            extracted, dropped = verify_extracted_inputs(extracted, source)
+            if dropped:
+                logger.info("Dropped unverified extracted inputs: %s", dropped)
+        except Exception:
+            logger.warning("Finance input extraction failed; relying on explicit inputs only.", exc_info=True)
+
+    # Explicit (form) inputs always win over text extraction.
+    merged = {**extracted.model_dump(exclude_none=True), **{k: v for k, v in explicit.items() if v is not None}}
+    inputs = FinancialInputs.model_validate(merged)
+    return {"inputs": inputs, "dropped_fields": dropped}
+
+
+def validate(state: FinanceState) -> Dict[str, Any]:
+    return {"missing": missing_inputs(state["task"], state["inputs"])}
+
+
+def route_after_validate(state: FinanceState) -> Literal["ask_for_inputs", "compute"]:
+    return "ask_for_inputs" if state.get("missing") else "compute"
+
+
+def ask_for_inputs(state: FinanceState) -> Dict[str, Any]:
+    lang = state.get("language", "en")
+    questions = [MISSING_INPUT_QUESTIONS.get(f, {}).get(lang, f) for f in state.get("missing", [])]
+    reply = NEEDS_INPUT_INTRO[lang] + "\n" + "\n".join(f"{i}. {q}" for i, q in enumerate(questions, start=1))
+    return {"status": "needs_input", "questions": questions, "reply": reply, "deliverable": None}
+
+
+# ==============================================================================
+# 5. Compute (engine) -> explain (LLM, number-checked) -> package
+# ==============================================================================
+
+def compute(state: FinanceState) -> Dict[str, Any]:
+    try:
+        analysis = compute_analysis(state["task"], state["inputs"], _cfg(state))
+    except EngineError as exc:
+        # The maths is undefined for these inputs (e.g. price below variable cost). That is a finding, not a crash.
+        lang = state.get("language", "en")
+        prefix = "مش هقدر أكمل الحساب بالأرقام دي: " if lang == "ar" else "I can't complete this calculation with these numbers: "
+        return {"status": "done", "reply": prefix + str(exc), "deliverable": None}
+
+    if state.get("dropped_fields"):
+        analysis.warnings.append(
+            "Some values could not be matched to your message and were ignored: " + ", ".join(state["dropped_fields"])
+        )
+    return {"analysis": analysis}
+
+
+def route_after_compute(state: FinanceState) -> Literal["explain", "__end__"]:
+    return "explain" if state.get("analysis") is not None else "__end__"
+
+
+def _analysis_for_prompt(analysis: FinancialAnalysis) -> Dict[str, Any]:
+    """Compact JSON for the explanation prompt (monthly rows summarised to save tokens)."""
+    data = analysis.model_dump(exclude={"scenarios"})
+    data["scenarios"] = [
+        {
+            "name": s.name,
+            "revenue_growth_pct_monthly": s.revenue_growth_pct_monthly,
+            "expense_multiplier": s.expense_multiplier,
+            "ending_cash": s.ending_cash,
+            "min_cash": s.min_cash,
+            "min_cash_month": s.min_cash_month,
+            "cash_out_month": s.cash_out_month,
+            "break_even_month": s.break_even_month,
+            "total_revenue": s.total_revenue,
+        }
+        for s in analysis.scenarios
+    ]
+    return data
+
+
+async def explain(state: FinanceState) -> Dict[str, Any]:
+    cfg = _cfg(state)
+    analysis = state["analysis"]
+    arabic = state.get("language") == "ar"
+    prompt_data = _analysis_for_prompt(analysis)
+
+    try:
+        llm = get_llm(
+            provider=cfg.provider,
+            model_name=cfg.model_name,
+            temperature=cfg.explain_temperature,
+            max_tokens=cfg.max_tokens,
+        )
+        result = await llm.ainvoke(
+            [
+                ("system", SALMA_SYSTEM_PROMPT),
+                ("human", EXPLAIN_PROMPT.format(
+                    user_message=state["user_message"],
+                    analysis_json=json.dumps(prompt_data, ensure_ascii=False, default=str),
+                    language=_language_name(state),
+                )),
+            ]
+        )
+        text = str(getattr(result, "content", result) or "").strip()
+        allowed = collect_numbers(analysis, state["user_message"])
+        bad = unsupported_numbers(text, allowed, cfg.number_check_tolerance)
+        if text and not bad:
+            return {"explanation": text, "explanation_source": "llm"}
+        logger.warning("Explanation rejected (empty or unsupported numbers %s); using deterministic summary.", bad[:5])
+    except Exception:
+        logger.warning("Finance explanation failed; using deterministic summary.", exc_info=True)
+
+    return {"explanation": fallback_summary(analysis, arabic=arabic), "explanation_source": "fallback"}
+
+
+def _first_point(summary: str) -> Optional[str]:
+    for line in summary.splitlines():
+        if line.startswith("- "):
+            return line[2:].strip()
+    return None
+
+
+def package(state: FinanceState) -> Dict[str, Any]:
+    analysis = state["analysis"]
+    report = render_report(analysis)
+    deliverable = DeliverableDraft(
+        title=title_for(analysis),
+        deliverable_type=DeliverableType.FINANCIAL_MODEL.value,
+        content=report,
+        summary=_first_point(fallback_summary(analysis)),
+        metadata={
+            "agent": "Salma",
+            "domain": "finance",
+            "task": analysis.task,
+            "currency": analysis.currency,
+            "data_status": analysis.data_status,
+            "metrics": analysis.metrics,
+            "explanation_source": state.get("explanation_source"),
+            "dropped_inputs": state.get("dropped_fields", []),
+            "structured_output": analysis.model_dump(),
+        },
+    )
+    return {"status": "done", "reply": state.get("explanation", ""), "deliverable": deliverable}
+
+
+# ==============================================================================
+# 6. Concept questions
+# ==============================================================================
+
+async def answer_concept(state: FinanceState) -> Dict[str, Any]:
+    cfg = _cfg(state)
+    hits = search_finance_knowledge(state["user_message"])
+    knowledge = "\n\n".join(h["text"] for h in hits) or "No matching notes."
+    try:
+        llm = get_llm(
+            provider=cfg.provider,
+            model_name=cfg.model_name,
+            temperature=cfg.explain_temperature,
+            max_tokens=cfg.max_tokens,
+        )
+        result = await llm.ainvoke(
+            [
+                ("system", SALMA_SYSTEM_PROMPT),
+                ("human", CONCEPT_PROMPT.format(
+                    user_message=state["user_message"],
+                    knowledge=knowledge,
+                    business_context=state.get("business_context") or "None",
+                    language=_language_name(state),
+                )),
+            ]
+        )
+        text = str(getattr(result, "content", result) or "").strip()
+    except Exception:
+        logger.warning("Finance concept answer failed; returning knowledge-base notes.", exc_info=True)
+        text = ""
+    if not text:
+        text = hits[0]["text"] if hits else (
+            "مش لاقية معلومة كفاية للإجابة دي." if state.get("language") == "ar"
+            else "I don't have enough information to answer that yet."
+        )
+    return {"status": "done", "reply": text, "deliverable": None}
+
+
+# ==============================================================================
+# 7. Graph assembly
+# ==============================================================================
+
+def create_finance_graph() -> Any:
+    workflow = StateGraph(FinanceState)
+
+    workflow.add_node("classify", classify)
+    workflow.add_node("gather_context", gather_context)
+    workflow.add_node("answer_concept", answer_concept)
+    workflow.add_node("extract_inputs", extract_inputs)
+    workflow.add_node("validate", validate)
+    workflow.add_node("ask_for_inputs", ask_for_inputs)
+    workflow.add_node("compute", compute)
+    workflow.add_node("explain", explain)
+    workflow.add_node("package", package)
+
+    workflow.add_edge(START, "classify")
+    workflow.add_edge("classify", "gather_context")
+    workflow.add_conditional_edges("gather_context", route_after_context, ["answer_concept", "extract_inputs"])
+    workflow.add_edge("answer_concept", END)
+    workflow.add_edge("extract_inputs", "validate")
+    workflow.add_conditional_edges("validate", route_after_validate, ["ask_for_inputs", "compute"])
+    workflow.add_edge("ask_for_inputs", END)
+    workflow.add_conditional_edges("compute", route_after_compute, {"explain": "explain", "__end__": END})
+    workflow.add_edge("explain", "package")
+    workflow.add_edge("package", END)
+
+    return workflow.compile()
+
+
+finance_agent_graph = create_finance_graph()
+
+
+# ==============================================================================
+# 8. Public interfaces
+# ==============================================================================
+
+def _history_text(history: Optional[List[BaseMessage]], limit: int = 6) -> str:
+    """Founder's recent messages, so numbers given earlier in the chat are not asked for again."""
+    if not history:
+        return ""
+    human = [str(m.content) for m in history if isinstance(m, HumanMessage) and m.content]
+    return "\n".join(human[-limit:])
+
+
+async def run_finance_agent(
+    user_message: str,
+    workspace_id: str,
+    business_context: str = "",
+    custom_instructions: Optional[str] = None,
+    financial_inputs: Optional[Union[Dict[str, Any], FinancialInputs]] = None,
+    task: Optional[FinanceTask] = None,
+    conversation_history: Optional[List[BaseMessage]] = None,
+    config: Optional[FinanceAgentConfig] = None,
+) -> FinanceAgentResponse:
+    """
+    Runs Salma's finance workflow.
+
+    Args:
+        user_message: The founder's request (Arabic or English).
+        workspace_id: Required tenant ID; RAG retrieval is scoped to it.
+        business_context: Known startup facts (profile, stage, market).
+        custom_instructions: Workspace-specific instructions for Salma.
+        financial_inputs: Structured inputs from a form; these override values extracted from text.
+        task: Force a task ("runway", "unit_economics", "break_even", "forecast", "concept").
+        conversation_history: Earlier messages; the founder's numbers there are reused.
+        config: Override FinanceAgentConfig (e.g. disable RAG in tests).
+    """
+    if not user_message or not user_message.strip():
+        raise ValueError("user_message must not be empty.")
+    if not workspace_id or not str(workspace_id).strip():
+        raise ValueError("workspace_id must not be empty.")
+
+    # Only fields the caller actually set, so form defaults never overwrite values stated in text.
+    explicit: Dict[str, Any] = {}
+    if isinstance(financial_inputs, FinancialInputs):
+        explicit = financial_inputs.model_dump(exclude_none=True, exclude_unset=True)
+    elif financial_inputs:
+        explicit = FinancialInputs.model_validate(financial_inputs).model_dump(exclude_none=True, exclude_unset=True)
+
+    context = business_context.strip()
+    if custom_instructions and custom_instructions.strip():
+        context = (context + "\n\nWorkspace instructions for Salma:\n" + custom_instructions.strip()).strip()
+
+    language: Literal["en", "ar"] = "ar" if _ARABIC.search(user_message) else "en"
+    state: FinanceState = {
+        "user_message": user_message.strip(),
+        "workspace_id": str(workspace_id).strip(),
+        "business_context": context,
+        "history_text": _history_text(conversation_history),
+        "explicit_inputs": explicit,
+        "forced_task": task,
+        "config": config or finance_config,
+        "language": language,
+    }
+
+    try:
+        out: FinanceState = await finance_agent_graph.ainvoke(state)
+    except Exception:
+        logger.error("Finance agent failed for workspace %s.", workspace_id, exc_info=True)
+        return FinanceAgentResponse(
+            reply=("حصلت مشكلة وأنا بحسب. جرّب تاني بعد شوية." if language == "ar"
+                   else "Something went wrong while running the analysis. Please try again."),
+            status="failed",
+            follow_up_suggestions=[],
+        )
+
+    analysis = out.get("analysis")
+    return FinanceAgentResponse(
+        reply=out.get("reply", ""),
+        status=out.get("status", "done"),
+        task=out.get("task"),
+        missing_inputs=out.get("missing", []) if out.get("status") == "needs_input" else [],
+        questions=out.get("questions", []),
+        metrics=analysis.metrics if analysis else {},
+        analysis=analysis,
+        deliverable=out.get("deliverable"),
+        follow_up_suggestions=FOLLOW_UPS[language] if out.get("status") == "done" and analysis else [],
+    )
+
+
+async def finance_node(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Standard LangGraph node interface for the orchestrator (same contract as sales_node)."""
+    raw_messages = state.get("messages", [])
+    workspace_id = state.get("workspace_id")
+
+    last_user_message = ""
+    last_index = -1
+    for index in range(len(raw_messages) - 1, -1, -1):
+        msg = raw_messages[index]
+        if isinstance(msg, HumanMessage) or (isinstance(msg, dict) and msg.get("role") == "user"):
+            last_user_message = msg.content if hasattr(msg, "content") else msg.get("content", "")
+            last_index = index
+            break
+
+    history: List[BaseMessage] = []
+    for m in raw_messages[:last_index] if last_index >= 0 else raw_messages:
+        if isinstance(m, BaseMessage):
+            history.append(m)
+        elif isinstance(m, dict):
+            if m.get("role") == "user":
+                history.append(HumanMessage(content=m.get("content", "")))
+            elif m.get("role") == "assistant":
+                history.append(AIMessage(content=m.get("content", "")))
+
+    output = await run_finance_agent(
+        user_message=last_user_message or "Help me understand my startup's finances.",
+        workspace_id=workspace_id or "",
+        business_context=state.get("business_context", ""),
+        financial_inputs=state.get("financial_inputs"),
+        conversation_history=history,
+    )
+
+    new_message = AIMessage(
+        content=output.reply,
+        name="Salma",
+        additional_kwargs={
+            "agent_name": "Salma",
+            "role": "Financial Analyst",
+            "status": output.status,
+            "questions": output.questions,
+            "metrics": output.metrics,
+            "follow_up_suggestions": output.follow_up_suggestions,
+        },
+    )
+    deliverables = list(state.get("deliverables", []))
+    if output.deliverable:
+        deliverables.append(output.deliverable)
+
+    return {
+        "messages": [new_message],
+        "active_agent": "finance",
+        "deliverables": deliverables,
+    }
