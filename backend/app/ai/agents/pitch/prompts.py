@@ -15,7 +15,7 @@ Context placeholders are supplied by agent.py after retrieval and intent detecti
 from typing import Final, Literal
 
 
-PitchTask = Literal["deck", "review", "qna"]
+PitchTask = Literal["deck", "review", "qna", "chat"]
 
 
 PITCH_SYSTEM_PROMPT: Final[str] = """
@@ -41,9 +41,8 @@ Your working principles:
   supplied context.
 - Keep slide copy concise and spoken answers natural. Prefer specific language
   over generic startup jargon.
-- Follow the requested task and return only the structured result requested by
-  its task prompt. Do not include preambles, Markdown code fences, or extra
-  commentary outside that result.
+- Follow the requested task and its output format. Do not include a preamble or
+  extra commentary outside the requested result.
 """
 
 
@@ -160,19 +159,46 @@ BRAND MEMORY:
 """
 
 
+CHAT_PROMPT_TEMPLATE: Final[str] = """
+TASK: Give concise, conversational advice about pitching to investors.
+
+Answer the founder's current question directly. Keep the response practical and
+natural, and use the supplied context when relevant. Do not force the answer
+into a pitch deck, review, or Q&A format. Do not invent company facts, metrics,
+research, credentials, partnerships, projections, or fundraising terms. Flag
+important missing information when it affects the advice.
+
+If the question is outside pitch advising, briefly explain the relevant
+specialist help available when that information is supplied in context.
+
+FOUNDER REQUEST:
+{user_request}
+
+BUSINESS CONTEXT:
+{business_context}
+
+RETRIEVED CONTEXT:
+{retrieved_context}
+
+BRAND MEMORY:
+{brand_memory_context}
+"""
+
+
 PITCH_TASK_PROMPTS: Final[dict[PitchTask, str]] = {
     "deck": DECK_PROMPT_TEMPLATE,
     "review": REVIEW_PROMPT_TEMPLATE,
     "qna": QNA_PROMPT_TEMPLATE,
+    "chat": CHAT_PROMPT_TEMPLATE,
 }
 
 
 def get_pitch_task_prompt(task: PitchTask) -> str:
     """
-    Returns the task prompt template for the requested pitch task.
+    Returns the prompt template for the requested pitch task.
 
     Args:
-        task: One of "deck", "review", or "qna".
+        task: One of "deck", "review", "qna", or "chat".
 
     Returns:
         The corresponding prompt template containing context placeholders.
