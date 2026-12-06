@@ -497,3 +497,69 @@ async def test_karim_error_fallback_orchestrator_node_and_rag_defense_filter(mon
     assert node_out["marketplace_upsell"]["target_role"] == "marketing"
     assert captured_call["callbacks"] == ["cb_1"]
     assert "Acme B2B SaaS" in captured_call["conversation_history"][0].content
+
+
+@pytest.mark.asyncio
+async def test_llm_factory_resilient_priority_bind_tools_and_failover(monkeypatch):
+    from langchain_core.messages import AIMessage, HumanMessage
+    from langchain_core.runnables import RunnableLambda
+    from langchain_core.tools import tool
+    from pydantic import BaseModel
+    from app.ai import llm_factory as lf
+
+    # 1. Provider priority prefers GOOGLE when both GOOGLE and GROQ keys are set
+    monkeypatch.setattr(lf.settings, "GOOGLE_API_KEY", "test_google_key")
+    monkeypatch.setattr(lf.settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(lf.settings, "GROQ_API_KEY", "test_groq_key")
+    assert lf.LLMFactory.detect_available_provider() == lf.LLMProvider.GOOGLE
+
+    # 2. create_resilient("auto") fixes previous "auto" bug and builds 4-model chain
+    resilient = lf.get_llm(provider="auto", with_fallback=True)
+    assert isinstance(resilient, lf.ResilientChatModel)
+    assert len(resilient._models) == 4
+
+    # 3. ResilientChatModel preserves bind_tools and actually fails over on 413 / 429
+    @tool
+    def dummy_tool(x: str) -> str:
+        """Echo x."""
+        return x
+
+    class FakeModel:
+        def __init__(self, should_fail: bool):
+            self.should_fail = should_fail
+            self.bound = False
+
+        def bind_tools(self, tools, **kwargs):
+            def _fn(inp):
+                if self.should_fail:
+                    raise RuntimeError("Error code: 413 - rate_limit_exceeded TPM Limit 8000")
+                return AIMessage(content="Recovered via fallback")
+
+            return RunnableLambda(_fn)
+
+        def with_structured_output(self, schema, **kwargs):
+            def _fn(inp):
+                if self.should_fail:
+                    raise RuntimeError("429 rate limit")
+                return schema(ok=True)
+
+            return RunnableLambda(_fn)
+
+    class SimpleSchema(BaseModel):
+        ok: bool
+
+    chain = lf.ResilientChatModel([FakeModel(should_fail=True), FakeModel(should_fail=False)])
+    bound_res = chain.bind_tools([dummy_tool]).invoke([HumanMessage(content="hi")])
+    assert bound_res.content == "Recovered via fallback"
+    struct_res = chain.with_structured_output(SimpleSchema).invoke([HumanMessage(content="hi")])
+    assert struct_res.ok is True
+
+    # 4. Token trimming helpers cap oversized prompts and history
+    trimmed = lf.trim_context_block("A" * 5000, max_chars=200)
+    assert len(trimmed) < 300
+    hist = lf.trim_history_messages(
+        [HumanMessage(content="X" * 2000) for _ in range(8)],
+        max_messages=6,
+        max_total_chars=4500,
+    )
+    assert len(hist) == 2

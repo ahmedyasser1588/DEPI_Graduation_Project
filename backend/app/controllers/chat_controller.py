@@ -16,6 +16,7 @@ from beanie import PydanticObjectId
 from fastapi import HTTPException, status
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
+from app.ai.llm_factory import trim_context_block, trim_history_messages
 from app.ai.orchestration.routing import active_hired_roles_ctx
 from app.ai.tools.rag_tool import (
     active_agent_catalog_id_ctx,
@@ -206,6 +207,7 @@ async def _build_specialist_runtime_inputs(
             lc_history.append(HumanMessage(content=msg.content))
         elif msg.sender == MessageSender.AGENT:
             lc_history.append(AIMessage(content=msg.content))
+    lc_history = trim_history_messages(lc_history, max_messages=10, max_total_chars=5500)
 
     return {
         "callbacks": callbacks,
@@ -231,10 +233,13 @@ async def _prepare_specialist_messages(
         if catalog_entry
         else f"You are {hired_agent.name}, {hired_agent.title}."
     )
-    rag_context = query_workspace_knowledge(
-        query=user_text,
-        workspace_id=str(ws.id),
-        catalog_id=str(hired_agent.catalog_id),
+    rag_context = trim_context_block(
+        query_workspace_knowledge(
+            query=user_text,
+            workspace_id=str(ws.id),
+            catalog_id=str(hired_agent.catalog_id),
+        ),
+        max_chars=3500,
     )
 
     system_prompt = (

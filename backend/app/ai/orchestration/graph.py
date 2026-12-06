@@ -16,7 +16,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
-from app.ai.llm_factory import get_llm
+from app.ai.llm_factory import get_llm, trim_context_block, trim_history_messages
 from app.ai.orchestration.state import OrchestratorState
 from app.ai.orchestration.supervisor import (
     ALEX_SUPERVISOR_TOOLS,
@@ -76,10 +76,13 @@ def _build_orchestrator_input(
     custom_instructions: Optional[str] = None,
     history: Optional[List[BaseMessage]] = None,
 ) -> OrchestratorState:
-    rag_ctx = query_workspace_knowledge(
-        query=user_text,
-        workspace_id=workspace_id,
-        catalog_id=catalog_id,
+    rag_ctx = trim_context_block(
+        query_workspace_knowledge(
+            query=user_text,
+            workspace_id=workspace_id,
+            catalog_id=catalog_id,
+        ),
+        max_chars=3500,
     )
     hired_label = ", ".join(sorted(active_hired_roles)) if active_hired_roles else "cofounder_orchestrator only"
     system_prompt = (
@@ -93,7 +96,7 @@ def _build_orchestrator_input(
 
     messages: List[BaseMessage] = [SystemMessage(content=system_prompt)]
     if history:
-        messages.extend(history)
+        messages.extend(trim_history_messages(history, max_messages=10, max_total_chars=5500))
     messages.append(HumanMessage(content=user_text))
 
     return {

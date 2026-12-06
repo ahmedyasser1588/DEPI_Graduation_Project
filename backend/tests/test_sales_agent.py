@@ -36,9 +36,14 @@ from app.ai.llm_factory import LLMFactory, LLMProvider, get_llm
 # ==============================================================================
 
 def test_llm_factory_detect_provider():
-    with patch("app.core.config.settings.GROQ_API_KEY", "gsk_dummy_test_key"):
-        provider = LLMFactory.detect_available_provider()
-        assert provider == LLMProvider.GROQ
+    with patch("app.core.config.settings.GOOGLE_API_KEY", "gza_dummy_google_key"), \
+         patch("app.core.config.settings.GROQ_API_KEY", "gsk_dummy_test_key"):
+        assert LLMFactory.detect_available_provider() == LLMProvider.GOOGLE
+
+    with patch("app.core.config.settings.GOOGLE_API_KEY", ""), \
+         patch("app.core.config.settings.OPENAI_API_KEY", ""), \
+         patch("app.core.config.settings.GROQ_API_KEY", "gsk_dummy_test_key"):
+        assert LLMFactory.detect_available_provider() == LLMProvider.GROQ
 
 
 def test_llm_factory_create_groq():

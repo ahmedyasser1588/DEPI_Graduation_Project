@@ -44,7 +44,7 @@ from app.ai.tools import ALL_SHARED_TOOLS
 from app.ai.tools.rag_tool import active_workspace_id_ctx
 from app.ai.schemas.common import DeliverableDraft
 from app.enums.deliverable_type import DeliverableType
-from app.ai.llm_factory import get_llm
+from app.ai.llm_factory import get_llm, trim_context_block, trim_history_messages
 
 logger = logging.getLogger(__name__)
 
@@ -370,7 +370,7 @@ def _prepare_sales_invocation(
                 limit=cfg.rag_k,
             )
             if retrieved and retrieved.strip():
-                brand_context = retrieved
+                brand_context = trim_context_block(retrieved, max_chars=3500)
         except Exception as e:
             logger.warning(f"RAG retrieval skipped for sales agent: {e}")
 
@@ -383,7 +383,10 @@ def _prepare_sales_invocation(
 
     initial_messages: List[BaseMessage] = [SystemMessage(content=full_system_prompt)]
     if conversation_history:
-        initial_messages.extend(conversation_history)
+        sys_prefix = [m for m in conversation_history if isinstance(m, SystemMessage)]
+        chat_turns = [m for m in conversation_history if not isinstance(m, SystemMessage)]
+        initial_messages.extend(sys_prefix)
+        initial_messages.extend(trim_history_messages(chat_turns, max_messages=10, max_total_chars=5500))
     initial_messages.append(HumanMessage(content=user_message))
 
     graph_input: SalesAgentState = {
