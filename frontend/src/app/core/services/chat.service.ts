@@ -186,13 +186,25 @@ export class ChatService {
           if (res.pending_approval) {
             this.approvalService.prependApproval(res.pending_approval);
           }
+          const upsells =
+            res.marketplace_upsells?.length
+              ? res.marketplace_upsells
+              : res.agent_message.metadata?.marketplace_upsells?.length
+                ? res.agent_message.metadata.marketplace_upsells
+                : res.marketplace_upsell
+                  ? [res.marketplace_upsell]
+                  : res.agent_message.metadata?.marketplace_upsell
+                    ? [res.agent_message.metadata.marketplace_upsell]
+                    : undefined;
           const agentMsg: ChatMessage = {
             ...res.agent_message,
             deliverables: res.deliverables || res.agent_message.deliverables,
             metadata: {
               ...(res.agent_message.metadata || {}),
               pending_approval: res.pending_approval || res.agent_message.metadata?.pending_approval,
-              marketplace_upsell: res.marketplace_upsell || res.agent_message.metadata?.marketplace_upsell,
+              marketplace_upsell:
+                res.marketplace_upsell || res.agent_message.metadata?.marketplace_upsell || upsells?.[0],
+              ...(upsells ? { marketplace_upsells: upsells } : {}),
               follow_up_suggestions:
                 res.follow_up_suggestions || res.agent_message.metadata?.follow_up_suggestions
             }
@@ -354,24 +366,69 @@ export class ChatService {
       }
     } else if (eventName === 'upsell') {
       const upsell = (payload.upsell || payload) as ChatMarketplaceUpsell;
-      this.patchMessage(conversationId, agentMsgId, msg => ({
-        ...msg,
-        metadata: { ...(msg.metadata || {}), marketplace_upsell: upsell }
-      }));
+      this.patchMessage(conversationId, agentMsgId, msg => {
+        const existing = [...(msg.metadata?.marketplace_upsells || [])];
+        if (!existing.length && msg.metadata?.marketplace_upsell) {
+          existing.push(msg.metadata.marketplace_upsell);
+        }
+        const key = (
+          upsell.specialist_role ||
+          upsell.agent_name ||
+          upsell.recommended_agent_id ||
+          upsell.agent_id ||
+          ''
+        )
+          .toString()
+          .toLowerCase();
+        const alreadyPresent = existing.some(
+          item =>
+            (
+              item.specialist_role ||
+              item.agent_name ||
+              item.recommended_agent_id ||
+              item.agent_id ||
+              ''
+            )
+              .toString()
+              .toLowerCase() === key && key !== ''
+        );
+        if (!alreadyPresent) {
+          existing.push(upsell);
+        }
+        return {
+          ...msg,
+          metadata: {
+            ...(msg.metadata || {}),
+            marketplace_upsell: msg.metadata?.marketplace_upsell || upsell,
+            marketplace_upsells: existing
+          }
+        };
+      });
     } else if (eventName === 'done') {
+      const doneMeta = payload.metadata || payload.assistant_message?.metadata || {};
+      const doneUpsells: ChatMarketplaceUpsell[] | undefined =
+        payload.marketplace_upsells?.length
+          ? payload.marketplace_upsells
+          : doneMeta.marketplace_upsells?.length
+            ? doneMeta.marketplace_upsells
+            : undefined;
       this.patchMessage(conversationId, agentMsgId, msg => ({
         ...msg,
-        id: payload.message_id || payload.id || msg.id,
+        id: payload.message_id || payload.id || payload.assistant_message?.id || msg.id,
         thought_process: payload.thought_process || msg.thought_process,
-        content: payload.content || msg.content,
+        content: payload.content || payload.assistant_message?.content || msg.content,
         is_streaming: false,
         live_status: undefined,
         metadata: {
           ...(msg.metadata || {}),
-          ...(payload.metadata || {}),
+          ...doneMeta,
+          ...(doneUpsells ? { marketplace_upsells: doneUpsells } : {}),
+          ...(payload.marketplace_upsell && !msg.metadata?.marketplace_upsell
+            ? { marketplace_upsell: payload.marketplace_upsell }
+            : {}),
           follow_up_suggestions:
             payload.follow_up_suggestions ||
-            payload.metadata?.follow_up_suggestions ||
+            doneMeta.follow_up_suggestions ||
             msg.metadata?.follow_up_suggestions
         }
       }));

@@ -139,6 +139,7 @@ def _sales_response_to_dict(sales_res: Any) -> Dict[str, Any]:
         "pending_approval": sales_res.pending_approval.model_dump() if sales_res.pending_approval else None,
         "sentiment_analysis": sales_res.sentiment_analysis.model_dump() if sales_res.sentiment_analysis else None,
         "marketplace_upsell": sales_res.marketplace_upsell,
+        "marketplace_upsells": [sales_res.marketplace_upsell] if sales_res.marketplace_upsell else [],
         "follow_up_suggestions": sales_res.follow_up_suggestions,
     }
 
@@ -151,6 +152,7 @@ def _pitch_draft_to_dict(draft: Any) -> Dict[str, Any]:
         "pending_approval": None,
         "sentiment_analysis": None,
         "marketplace_upsell": None,
+        "marketplace_upsells": [],
         "follow_up_suggestions": [
             "Would you like me to score and audit a specific slide?",
             "Should we rehearse tough VC Q&A objections next?",
@@ -165,6 +167,7 @@ def _finance_response_to_dict(fin_res: Any) -> Dict[str, Any]:
         "pending_approval": None,
         "sentiment_analysis": None,
         "marketplace_upsell": None,
+        "marketplace_upsells": [],
         "follow_up_suggestions": list(getattr(fin_res, "follow_up_suggestions", []) or []),
     }
 
@@ -713,11 +716,18 @@ class ChatController:
             approval_payload["id"] = str(approval_doc.id)
             approval_payload["status"] = ApprovalStatus.PENDING.value
 
+        upsells = [u for u in (agent_result.get("marketplace_upsells") or []) if isinstance(u, dict)]
+        primary_upsell = agent_result.get("marketplace_upsell") or (upsells[0] if upsells else None)
+        if primary_upsell and not upsells:
+            upsells = [primary_upsell]
+
         ai_metadata: Dict[str, Any] = {}
         if agent_result.get("sentiment_analysis"):
             ai_metadata["sentiment_analysis"] = agent_result["sentiment_analysis"]
-        if agent_result.get("marketplace_upsell"):
-            ai_metadata["marketplace_upsell"] = agent_result["marketplace_upsell"]
+        if primary_upsell:
+            ai_metadata["marketplace_upsell"] = primary_upsell
+        if upsells:
+            ai_metadata["marketplace_upsells"] = upsells
         if approval_payload:
             ai_metadata["pending_approval"] = approval_payload
         if agent_result.get("follow_up_suggestions"):
@@ -741,7 +751,8 @@ class ChatController:
             deliverable=deliverable_payload,
             pending_approval=approval_payload,
             sentiment_analysis=agent_result.get("sentiment_analysis"),
-            marketplace_upsell=agent_result.get("marketplace_upsell"),
+            marketplace_upsell=primary_upsell,
+            marketplace_upsells=upsells,
             follow_up_suggestions=agent_result.get("follow_up_suggestions", []),
         )
 
@@ -814,6 +825,7 @@ class ChatController:
                     "pending_approval": None,
                     "sentiment_analysis": None,
                     "marketplace_upsell": None,
+                    "marketplace_upsells": [],
                     "follow_up_suggestions": [],
                 }
 
@@ -830,8 +842,11 @@ class ChatController:
                 yield _format_sse("deliverable", turn.deliverable)
             if turn.pending_approval:
                 yield _format_sse("approval", turn.pending_approval)
-            if turn.marketplace_upsell:
-                yield _format_sse("upsell", turn.marketplace_upsell)
+            upsell_cards = list(turn.marketplace_upsells or [])
+            if not upsell_cards and turn.marketplace_upsell:
+                upsell_cards = [turn.marketplace_upsell]
+            for upsell_card in upsell_cards:
+                yield _format_sse("upsell", upsell_card)
 
             yield _format_sse("done", turn.model_dump(mode="json"))
         except HTTPException as http_exc:

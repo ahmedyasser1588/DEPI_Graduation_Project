@@ -43,4 +43,5 @@ class ChatTurnResponse(BaseModel):
     pending_approval: Optional[Dict[str, Any]] = None
     sentiment_analysis: Optional[Dict[str, Any]] = None
     marketplace_upsell: Optional[Dict[str, Any]] = None
+    marketplace_upsells: List[Dict[str, Any]] = Field(default_factory=list)
     follow_up_suggestions: List[str] = Field(default_factory=list)

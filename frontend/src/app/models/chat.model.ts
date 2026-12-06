@@ -36,6 +36,7 @@ export interface ChatMessageMetadata {
   sentiment_analysis?: ChatSentimentAnalysis;
   pending_approval?: ApprovalResponse | any;
   marketplace_upsell?: ChatMarketplaceUpsell;
+  marketplace_upsells?: ChatMarketplaceUpsell[];
   follow_up_suggestions?: string[];
   [key: string]: any;
 }
@@ -67,5 +68,6 @@ export interface ChatTurnResponse {
   deliverables?: Deliverable[];
   pending_approval?: ApprovalResponse;
   marketplace_upsell?: ChatMarketplaceUpsell;
+  marketplace_upsells?: ChatMarketplaceUpsell[];
   follow_up_suggestions?: string[];
 }

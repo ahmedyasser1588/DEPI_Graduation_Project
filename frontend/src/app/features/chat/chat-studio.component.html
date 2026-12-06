@@ -220,8 +220,8 @@
                     </div>
                   </div>
 
-                  <!-- Marketplace Specialist Upsell Card -->
-                  <div *ngIf="msg.metadata?.marketplace_upsell as upsell" class="rounded-xl border border-indigo-200 bg-gradient-to-r from-indigo-50 to-slate-50 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <!-- Marketplace Specialist Upsell Cards -->
+                  <div *ngFor="let upsell of getMarketplaceUpsells(msg)" class="rounded-xl border border-indigo-200 bg-gradient-to-r from-indigo-50 to-slate-50 p-3.5 flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <div class="text-[10px] font-mono font-bold uppercase text-indigo-700">RECOMMENDED SPECIALIST</div>
                       <div class="text-xs font-bold text-slate-900">

@@ -252,6 +252,14 @@ export class ChatStudioComponent implements OnInit {
     this.mobilePane.set('canvas');
   }
 
+  getMarketplaceUpsells(msg: ChatMessage): ChatMarketplaceUpsell[] {
+    const list = msg.metadata?.marketplace_upsells;
+    if (Array.isArray(list) && list.length > 0) {
+      return list;
+    }
+    return msg.metadata?.marketplace_upsell ? [msg.metadata.marketplace_upsell] : [];
+  }
+
   hireUpsellAgent(upsell: ChatMarketplaceUpsell): void {
     const catalogId = upsell.recommended_agent_id || upsell.catalog_id || upsell.agent_id;
     const wsId = this.wsId;

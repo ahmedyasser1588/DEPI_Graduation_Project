@@ -108,6 +108,7 @@ def _build_orchestrator_input(
         "deliverable": None,
         "pending_approval": None,
         "marketplace_upsell": None,
+        "marketplace_upsells": [],
         "delegated_agents": [],
     }
 
@@ -123,12 +124,16 @@ def _extract_orchestrator_result(
             reply_text = str(msg.content)
             break
 
+    upsells = list(graph_output.get("marketplace_upsells") or [])
+    primary_upsell = graph_output.get("marketplace_upsell") or (upsells[0] if upsells else None)
+
     return {
         "reply": reply_text or fallback_reply,
         "deliverable": graph_output.get("deliverable"),
         "pending_approval": graph_output.get("pending_approval"),
         "sentiment_analysis": None,
-        "marketplace_upsell": graph_output.get("marketplace_upsell"),
+        "marketplace_upsell": primary_upsell,
+        "marketplace_upsells": upsells,
         "follow_up_suggestions": [
             "Would you like me to coordinate another department on this milestone?",
             "Should I store key decisions from this session into Brand Memory?",
@@ -307,6 +312,7 @@ def _specialist_output_to_dict(messages: Sequence[BaseMessage], fallback_reply: 
         "pending_approval": artifacts["pending_approval"],
         "sentiment_analysis": None,
         "marketplace_upsell": artifacts["marketplace_upsell"],
+        "marketplace_upsells": artifacts["marketplace_upsells"],
         "follow_up_suggestions": [],
     }
 
@@ -326,6 +332,7 @@ async def run_specialist_with_tools(
         "deliverable": None,
         "pending_approval": None,
         "marketplace_upsell": None,
+        "marketplace_upsells": [],
         "delegated_agents": [],
     }
     run_cfg = {"callbacks": callbacks} if callbacks else None
@@ -364,6 +371,7 @@ async def stream_specialist_with_tools(
                 "pending_approval": None,
                 "sentiment_analysis": None,
                 "marketplace_upsell": None,
+                "marketplace_upsells": [],
                 "follow_up_suggestions": [],
             },
         }
@@ -378,6 +386,7 @@ async def stream_specialist_with_tools(
         "deliverable": None,
         "pending_approval": None,
         "marketplace_upsell": None,
+        "marketplace_upsells": [],
         "delegated_agents": [],
     }
     streamed_chunks: List[str] = []

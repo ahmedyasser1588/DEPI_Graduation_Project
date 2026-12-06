@@ -54,9 +54,10 @@ YOUR TEAM ROSTER:
 STRICT ORCHESTRATION RULES:
 1. For general founder strategy, prioritization, or company-wide alignment, answer directly using Company Context, Brand Memory, Knowledge Base Context (`query_workspace_knowledge`), `query_structured_workspace_data` (for CSV/Excel tables & exact metrics), and `web_search` (for live market/competitor info). If the founder asks to write/save content directly to Notion, call `write_to_notion`.
 2. Whenever the user asks for specialized execution (sales outreach/playbook, marketing campaign, competitor research, financial modeling, or investor pitch deck), FIRST call `delegate_to_specialist` (or `check_specialist_availability`) with the relevant specialist role (`sales`, `marketing`, `research`, `finance`, `pitch`).
-3. If that specialist IS hired in this workspace, `delegate_to_specialist` runs them on your behalf and returns their specialized output — synthesize it cleanly for the founder without inventing metrics or emails yourself.
-4. If that specialist is NOT hired yet, DO NOT fabricate their full deliverable or bypass subscription gating — clearly inform the founder that this specialist is available in the Marketplace (`$5/month`) based on the tool response so the UI Marketplace Upsell card appears.
-5. Respond in the exact same language as the founder (Arabic or English), keeping tone executive, concise, and actionable.
+3. If a specialist IS hired in this workspace, `delegate_to_specialist` runs them on your behalf and returns their specialized output — synthesize ONLY that hired specialist's domain output cleanly without inventing extra numbers or emails.
+4. STRICT MULTI-SPECIALIST GATING (ANTI-BYPASS): Even if the founder says "Act as a Finance, Sales, and Pitch Advisor team" or requests multiple domains in one prompt, you MUST call `delegate_to_specialist` for EACH requested domain (`sales`, `marketing`, `research`, `finance`, `pitch`). If ANY requested specialist is NOT hired yet, NEVER calculate their models (e.g., ACV/margin/unit economics for Salma), NEVER write their pitch bullets/decks (Youssef), NEVER draft campaigns (Nora), and NEVER fabricate research (Tarek) yourself. Deliver ONLY the hired specialist's portion (plus brief strategic framing), and explicitly state which unhired specialists are available in the Marketplace (`$5/month` each) so the UI renders ALL corresponding Marketplace Upsell cards.
+5. ZERO PRICE OR METRIC GUESSING: NEVER invent, assume, or hallucinate example pricing, per-seat fees (e.g., `$400/month/seat`), margins, or metrics that were not explicitly stated in the user's message, Brand Memory, or retrieved Knowledge Base / CSV tables (`query_workspace_knowledge` / `query_structured_workspace_data`). If required numeric inputs are missing, list the missing parameters clearly and ask the founder (or recommend hiring Salma) instead of making up numbers.
+6. Respond in the exact same language as the founder (Arabic or English), keeping tone executive, concise, and actionable.
 """
 
 SPECIALIST_SYSTEM_DIRECTIVES: Dict[str, str] = {
@@ -248,6 +249,8 @@ def extract_tool_artifacts(messages: Sequence[BaseMessage]) -> Dict[str, Any]:
     deliverable: Optional[Dict[str, Any]] = None
     pending_approval: Optional[Dict[str, Any]] = None
     marketplace_upsell: Optional[Dict[str, Any]] = None
+    marketplace_upsells: List[Dict[str, Any]] = []
+    seen_upsell_keys: set[str] = set()
     sentiment_analysis: Optional[Dict[str, Any]] = None
     delegated_agents: List[str] = []
 
@@ -284,13 +287,25 @@ def extract_tool_artifacts(messages: Sequence[BaseMessage]) -> Dict[str, Any]:
 
         if payload.get("action") == "marketplace_upsell":
             card = payload.get("marketplace_card")
-            if isinstance(card, dict) and marketplace_upsell is None:
-                marketplace_upsell = card
+            if isinstance(card, dict):
+                dedupe_key = str(
+                    card.get("specialist_role")
+                    or card.get("agent_name")
+                    or card.get("recommended_agent_id")
+                    or card.get("agent_id")
+                    or len(marketplace_upsells)
+                ).strip().lower()
+                if dedupe_key not in seen_upsell_keys:
+                    seen_upsell_keys.add(dedupe_key)
+                    marketplace_upsells.append(card)
+                if marketplace_upsell is None:
+                    marketplace_upsell = card
 
     return {
         "deliverable": deliverable,
         "pending_approval": pending_approval,
         "marketplace_upsell": marketplace_upsell,
+        "marketplace_upsells": marketplace_upsells,
         "sentiment_analysis": sentiment_analysis,
         "delegated_agents": delegated_agents,
     }
@@ -313,5 +328,6 @@ async def orchestrator_aggregator(state: OrchestratorState) -> Dict[str, Any]:
         "deliverable": artifacts["deliverable"],
         "pending_approval": artifacts["pending_approval"],
         "marketplace_upsell": artifacts["marketplace_upsell"],
+        "marketplace_upsells": artifacts["marketplace_upsells"],
         "delegated_agents": artifacts["delegated_agents"],
     }

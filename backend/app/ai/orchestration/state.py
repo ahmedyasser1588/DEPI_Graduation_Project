@@ -19,4 +19,5 @@ class OrchestratorState(TypedDict):
     deliverable: Optional[Dict[str, Any]]
     pending_approval: Optional[Dict[str, Any]]
     marketplace_upsell: Optional[Dict[str, Any]]
+    marketplace_upsells: List[Dict[str, Any]]
     delegated_agents: List[str]

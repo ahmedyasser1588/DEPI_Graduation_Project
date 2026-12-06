@@ -683,3 +683,82 @@ async def test_karim_no_false_nora_or_approval_cards_and_notion_write_tool(monke
     assert healed["url"] == "https://notion.so/created_pg_1"
     assert calls == [("bad_people_id", "database_id"), ("good_page_id", "page_id")]
     assert saved_cfgs[-1] == {"parent_page_id": "good_page_id"}
+
+
+def test_multi_upsell_cards_and_anti_bypass_rules():
+    import json
+    from datetime import datetime, timezone
+    from langchain_core.messages import AIMessage, ToolMessage
+    from app.ai.orchestration.graph import _extract_orchestrator_result
+    from app.ai.orchestration.supervisor import SUPERVISOR_SYSTEM_PROMPT, extract_tool_artifacts
+    from app.routes.schemas.chat_schema import ChatMessageResponse, ChatTurnResponse
+    from app.enums import MessageSender
+
+    salma_card = {
+        "agent_id": "agent_fin_1",
+        "agent_name": "Salma",
+        "specialist_role": "finance",
+        "title": "Financial Analyst",
+        "monthly_price": 5,
+    }
+    youssef_card = {
+        "agent_id": "agent_pitch_1",
+        "agent_name": "Youssef",
+        "specialist_role": "pitch",
+        "title": "Pitch Advisor",
+        "monthly_price": 5,
+    }
+
+    msgs = [
+        ToolMessage(
+            content=json.dumps({"action": "marketplace_upsell", "marketplace_card": salma_card}),
+            tool_call_id="tc_1",
+        ),
+        ToolMessage(
+            content=json.dumps({"action": "marketplace_upsell", "marketplace_card": salma_card}),
+            tool_call_id="tc_dup",
+        ),
+        ToolMessage(
+            content=json.dumps({"action": "marketplace_upsell", "marketplace_card": youssef_card}),
+            tool_call_id="tc_2",
+        ),
+        AIMessage(content="Karim prepared the negotiation strategy; hire Salma and Youssef for Finance & Pitch."),
+    ]
+
+    artifacts = extract_tool_artifacts(msgs)
+    assert artifacts["marketplace_upsell"]["agent_name"] == "Salma"
+    assert [c["agent_name"] for c in artifacts["marketplace_upsells"]] == ["Salma", "Youssef"]
+
+    orchestrator_res = _extract_orchestrator_result(
+        {
+            "messages": msgs,
+            "deliverable": None,
+            "pending_approval": None,
+            "marketplace_upsell": artifacts["marketplace_upsell"],
+            "marketplace_upsells": artifacts["marketplace_upsells"],
+        }
+    )
+    assert orchestrator_res["marketplace_upsell"]["agent_name"] == "Salma"
+    assert [c["agent_name"] for c in orchestrator_res["marketplace_upsells"]] == ["Salma", "Youssef"]
+
+    stub_msg = ChatMessageResponse(
+        id="m1",
+        conversation_id="c1",
+        workspace_id="w1",
+        sender=MessageSender.AGENT,
+        sender_name="Alex",
+        content="Test",
+        created_at=datetime.now(timezone.utc),
+    )
+    turn = ChatTurnResponse(
+        user_message=stub_msg,
+        assistant_message=stub_msg,
+        marketplace_upsell=salma_card,
+        marketplace_upsells=[salma_card, youssef_card],
+    )
+    assert len(turn.marketplace_upsells) == 2
+
+    # Verify Alex prompt explicitly prohibits bypassing unhired specialists or guessing prices
+    assert "ANTI-BYPASS" in SUPERVISOR_SYSTEM_PROMPT
+    assert "ZERO PRICE OR METRIC GUESSING" in SUPERVISOR_SYSTEM_PROMPT
+    assert "NEVER calculate their models" in SUPERVISOR_SYSTEM_PROMPT
