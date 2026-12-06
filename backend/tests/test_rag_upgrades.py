@@ -563,3 +563,68 @@ async def test_llm_factory_resilient_priority_bind_tools_and_failover(monkeypatc
         max_total_chars=4500,
     )
     assert len(hist) == 2
+
+
+@pytest.mark.asyncio
+async def test_karim_no_false_nora_or_approval_cards_and_notion_write_tool(monkeypatch):
+    import importlib
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+    from app.ai.agents.sales import agent as sales_agent_mod
+    from app.ai.agents.sales.prompts import SALES_SYSTEM_PROMPT
+    from app.ai.tools import ALL_SHARED_TOOLS, write_to_notion_tool
+
+    rt = importlib.import_module("app.ai.tools.rag_tool")
+
+    # 1. Regression: System prompt contains "Approval Center", "Marketplace", and "Nora",
+    #    so normal chat turns MUST NOT trigger fake pending_approval or Nora upsell cards!
+    out = await sales_agent_mod.evaluate_deliverable(
+        {
+            "messages": [
+                SystemMessage(content=SALES_SYSTEM_PROMPT),
+                HumanMessage(content="السلام عليكم عايز اتكلم عن مبيعات شركتي"),
+                AIMessage(content="أهلاً بك! قولي حابب نبدأ بأنهي جزئية بالظبط؟"),
+            ],
+            "workspace_id": "ws_clean",
+        }
+    )
+    assert out["pending_approval"] is None
+    assert out["marketplace_upsell"] is None
+    assert out["deliverable"] is None
+
+    # 2. Historical ToolMessage from an earlier turn must NOT replay on a new turn
+    old_upsell = json.dumps({"action": "marketplace_upsell", "marketplace_card": {"agent_name": "Nora"}})
+    out2 = await sales_agent_mod.evaluate_deliverable(
+        {
+            "messages": [
+                SystemMessage(content=SALES_SYSTEM_PROMPT),
+                HumanMessage(content="عايز خطة تسويق"),
+                ToolMessage(content=old_upsell, tool_call_id="tc_old"),
+                AIMessage(content="رشحتلك نورا."),
+                HumanMessage(content="طيب قولي سكريبت اتصال"),
+                AIMessage(content="ده سكريبت الاتصال."),
+            ],
+            "workspace_id": "ws_clean",
+        }
+    )
+    assert out2["marketplace_upsell"] is None
+    assert out2["pending_approval"] is None
+
+    # 3. Direct Notion export tool works inside chat via workspace context
+    assert "write_to_notion" in {t.name for t in ALL_SHARED_TOOLS}
+    no_scope = await write_to_notion_tool.ainvoke({"title": "Note", "content_markdown": "Hello"})
+    assert no_scope["synced"] is False
+    assert no_scope["mode"] == "no_workspace_scope"
+
+    monkeypatch.setattr(
+        "app.ai.tools.notion_tool.ExternalExecutionService.write_markdown_page_to_notion",
+        AsyncMock(return_value={"synced": True, "mode": "live_notion", "url": "https://notion.so/page-123"}),
+    )
+    ws_tok = rt.active_workspace_id_ctx.set(str(PydanticObjectId()))
+    try:
+        synced = await write_to_notion_tool.ainvoke(
+            {"title": "Q4 Plan", "content_markdown": "## Steps\n- Step 1"}
+        )
+        assert synced["synced"] is True
+        assert synced["url"] == "https://notion.so/page-123"
+    finally:
+        rt.active_workspace_id_ctx.reset(ws_tok)

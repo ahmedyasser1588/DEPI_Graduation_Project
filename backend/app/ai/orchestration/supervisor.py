@@ -30,6 +30,7 @@ from app.ai.tools.rag_tool import (
     query_workspace_knowledge,
     rag_tool,
 )
+from app.ai.tools.notion_tool import write_to_notion_tool
 from app.ai.tools.structured_data_tool import query_structured_workspace_data
 from app.ai.tools.web_search import web_search_tool
 
@@ -51,7 +52,7 @@ YOUR TEAM ROSTER:
 - Youssef (Pitch Advisor, $5/mo): Investor pitch decks, slide audits, VC Q&A prep.
 
 STRICT ORCHESTRATION RULES:
-1. For general founder strategy, prioritization, or company-wide alignment, answer directly using Company Context, Brand Memory, Knowledge Base Context (`query_workspace_knowledge`), `query_structured_workspace_data` (for CSV/Excel tables & exact metrics), and `web_search` (for live market/competitor info).
+1. For general founder strategy, prioritization, or company-wide alignment, answer directly using Company Context, Brand Memory, Knowledge Base Context (`query_workspace_knowledge`), `query_structured_workspace_data` (for CSV/Excel tables & exact metrics), and `web_search` (for live market/competitor info). If the founder asks to write/save content directly to Notion, call `write_to_notion`.
 2. Whenever the user asks for specialized execution (sales outreach/playbook, marketing campaign, competitor research, financial modeling, or investor pitch deck), FIRST call `delegate_to_specialist` (or `check_specialist_availability`) with the relevant specialist role (`sales`, `marketing`, `research`, `finance`, `pitch`).
 3. If that specialist IS hired in this workspace, `delegate_to_specialist` runs them on your behalf and returns their specialized output — synthesize it cleanly for the founder without inventing metrics or emails yourself.
 4. If that specialist is NOT hired yet, DO NOT fabricate their full deliverable or bypass subscription gating — clearly inform the founder that this specialist is available in the Marketplace (`$5/month`) based on the tool response so the UI Marketplace Upsell card appears.
@@ -225,6 +226,7 @@ ALEX_SUPERVISOR_TOOLS = [
     rag_tool,
     query_structured_workspace_data,
     web_search_tool,
+    write_to_notion_tool,
     check_specialist_availability,
     delegate_to_specialist,
 ]
@@ -233,6 +235,7 @@ SPECIALIST_SHARED_TOOLS = [
     rag_tool,
     query_structured_workspace_data,
     web_search_tool,
+    write_to_notion_tool,
     check_specialist_availability,
 ]
 
@@ -240,7 +243,7 @@ SPECIALIST_SHARED_TOOLS = [
 def extract_tool_artifacts(messages: Sequence[BaseMessage]) -> Dict[str, Any]:
     """
     Extracts structured deliverables, pending approvals, marketplace upsell cards,
-    and delegated specialist names from LangGraph ToolMessages.
+    and delegated specialist names from current-turn LangGraph ToolMessages.
     """
     deliverable: Optional[Dict[str, Any]] = None
     pending_approval: Optional[Dict[str, Any]] = None
@@ -248,7 +251,14 @@ def extract_tool_artifacts(messages: Sequence[BaseMessage]) -> Dict[str, Any]:
     sentiment_analysis: Optional[Dict[str, Any]] = None
     delegated_agents: List[str] = []
 
-    for msg in messages:
+    last_human_idx = -1
+    for idx in range(len(messages) - 1, -1, -1):
+        if isinstance(messages[idx], HumanMessage):
+            last_human_idx = idx
+            break
+    turn_messages = messages[last_human_idx + 1 :] if last_human_idx >= 0 else messages
+
+    for msg in turn_messages:
         if not isinstance(msg, ToolMessage):
             continue
         raw = msg.content if isinstance(msg.content, str) else ""

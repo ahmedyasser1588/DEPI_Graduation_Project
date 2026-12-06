@@ -48,6 +48,8 @@ from app.ai.tools.calculator import (
 
 # Structured Tabular Data Tool
 from app.ai.tools.structured_data_tool import query_structured_workspace_data
+# Notion Write Tool
+from app.ai.tools.notion_tool import write_to_notion_tool
 
 # Combined registry of all shared agent tools
 ALL_SHARED_TOOLS = [
@@ -57,6 +59,7 @@ ALL_SHARED_TOOLS = [
     database_tool,
     calculator_tool,
     startup_financial_tool,
+    write_to_notion_tool,
 ]
 
 __all__ = [
@@ -82,6 +85,8 @@ __all__ = [
     "calculate_startup_metrics",
     # Structured Tabular Data
     "query_structured_workspace_data",
+    # Notion Export
+    "write_to_notion_tool",
     # All
     "ALL_SHARED_TOOLS",
 ]

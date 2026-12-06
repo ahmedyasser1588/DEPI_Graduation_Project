@@ -363,13 +363,12 @@ class ExternalExecutionService:
             }
 
     @staticmethod
-    async def sync_deliverable_to_notion(
+    async def write_markdown_page_to_notion(
         workspace_id: PydanticObjectId,
-        deliverable: Deliverable,
+        title: str,
+        content_markdown: str,
     ) -> Dict[str, Any]:
-        """
-        Exports a Deliverable as a formatted page in the customer's Notion workspace.
-        """
+        """Creates a formatted Notion page inside the workspace's connected Notion account."""
         token, target_id, parent_type, cred_source = await ExternalExecutionService._resolve_notion_credentials(
             workspace_id
         )
@@ -383,34 +382,18 @@ class ExternalExecutionService:
                 "note": "Connect Notion (API integration token + database_id or parent_page_id) in Integrations to export.",
             }
 
-        blocks = _markdown_to_notion_blocks(deliverable.content_markdown)
+        blocks = _markdown_to_notion_blocks(content_markdown or "")
         parent_obj = {parent_type: target_id}
+        safe_title = (title or "Mowuzzuf AI Export")[:180]
+        title_key = "Name" if parent_type == "database_id" else "title"
         properties_obj: Dict[str, Any] = {
-            "title": {
-                "title": [
-                    {
-                        "type": "text",
-                        "text": {"content": f"[{deliverable.tracking_code}] {deliverable.title}"[:180]},
-                    }
-                ]
-            }
+            title_key: {"title": [{"type": "text", "text": {"content": safe_title}}]}
         }
-        if parent_type == "database_id":
-            properties_obj = {
-                "Name": {
-                    "title": [
-                        {
-                            "type": "text",
-                            "text": {"content": f"[{deliverable.tracking_code}] {deliverable.title}"[:180]},
-                        }
-                    ]
-                }
-            }
 
         request_body = {
             "parent": parent_obj,
             "properties": properties_obj,
-            "children": blocks,
+            "children": blocks[:100],
         }
         headers = {
             "Authorization": f"Bearer {token}",
@@ -421,6 +404,21 @@ class ExternalExecutionService:
         try:
             async with httpx.AsyncClient(timeout=20.0) as client:
                 resp = await client.post("https://api.notion.com/v1/pages", json=request_body, headers=headers)
+                # Auto-discover actual database title property name if "Name" differs
+                if resp.status_code == 400 and parent_type == "database_id" and "property" in resp.text.lower():
+                    db_resp = await client.get(f"https://api.notion.com/v1/databases/{target_id}", headers=headers)
+                    if db_resp.status_code == 200:
+                        db_props = db_resp.json().get("properties", {})
+                        actual_title_prop = next(
+                            (k for k, v in db_props.items() if isinstance(v, dict) and v.get("type") == "title"),
+                            None,
+                        )
+                        if actual_title_prop and actual_title_prop != title_key:
+                            request_body["properties"] = {
+                                actual_title_prop: {"title": [{"type": "text", "text": {"content": safe_title}}]}
+                            }
+                            resp = await client.post("https://api.notion.com/v1/pages", json=request_body, headers=headers)
+
             if resp.status_code >= 400:
                 return {
                     "synced": False,
@@ -436,7 +434,7 @@ class ExternalExecutionService:
                 "credential_source": cred_source,
                 "page_id": data.get("id"),
                 "url": data.get("url"),
-                "note": "Deliverable synced to customer Notion workspace.",
+                "note": "Page created in connected Notion workspace.",
             }
         except Exception as exc:
             logger.error("Notion export failed: %s", exc, exc_info=True)
@@ -447,3 +445,15 @@ class ExternalExecutionService:
                 "error": str(exc),
                 "note": f"Notion sync error: {str(exc)}",
             }
+
+    @staticmethod
+    async def sync_deliverable_to_notion(
+        workspace_id: PydanticObjectId,
+        deliverable: Deliverable,
+    ) -> Dict[str, Any]:
+        """Exports a Deliverable as a formatted page in the customer's Notion workspace."""
+        return await ExternalExecutionService.write_markdown_page_to_notion(
+            workspace_id=workspace_id,
+            title=f"[{deliverable.tracking_code}] {deliverable.title}",
+            content_markdown=deliverable.content_markdown,
+        )

@@ -19,10 +19,11 @@ import re
 from typing import Annotated, AsyncGenerator, Sequence, TypedDict, Optional, List, Dict, Any, Literal
 
 from langchain_core.messages import (
+    AIMessage,
     BaseMessage,
     HumanMessage,
-    AIMessage,
     SystemMessage,
+    ToolMessage,
 )
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.runnables import RunnableConfig
@@ -209,17 +210,20 @@ async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
     last_message = messages[-1]
     final_text = last_message.content if hasattr(last_message, "content") else str(last_message)
 
-    # Check the initial human prompt for deliverable intent
-    initial_user_prompt = ""
-    for msg in messages:
-        if isinstance(msg, HumanMessage):
-            initial_user_prompt = str(msg.content)
+    # Check ONLY the latest human turn (avoid re-triggering old turn playbooks/tools/system prompt)
+    last_human_idx = -1
+    current_user_prompt = ""
+    for idx in range(len(messages) - 1, -1, -1):
+        if isinstance(messages[idx], HumanMessage):
+            last_human_idx = idx
+            current_user_prompt = str(messages[idx].content)
             break
 
+    turn_messages = messages[last_human_idx + 1 :] if last_human_idx >= 0 else messages
     ungrounded_figures = audit_sales_commercial_numbers(final_text, messages)
 
     deliverable_draft: Optional[DeliverableDraft] = None
-    if _is_playbook_requested(initial_user_prompt):
+    if _is_playbook_requested(current_user_prompt):
         deliv_meta: Dict[str, Any] = {"agent": "Karim", "domain": "sales"}
         if ungrounded_figures:
             deliv_meta["ungrounded_commercial_numbers"] = ungrounded_figures
@@ -234,25 +238,24 @@ async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
             metadata=deliv_meta,
         )
 
-    # Check for HITL tool outputs or Marketplace upsells
+    # Extract HITL approvals & Marketplace upsells ONLY from actual ToolMessages in this turn
     pending_approval: Optional[PendingApprovalAction] = None
     marketplace_upsell: Optional[Dict[str, Any]] = None
 
-    for msg in messages:
-        if not (hasattr(msg, "content") and isinstance(msg.content, str)):
+    for msg in turn_messages:
+        if not isinstance(msg, ToolMessage):
             continue
-        raw_content = msg.content.strip()
+        raw_content = msg.content.strip() if isinstance(msg.content, str) else ""
+        if not raw_content.startswith("{"):
+            continue
+        try:
+            parsed_tool_data = json.loads(raw_content)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(parsed_tool_data, dict):
+            continue
 
-        parsed_tool_data: Optional[Dict[str, Any]] = None
-        if raw_content.startswith("{") and raw_content.endswith("}"):
-            try:
-                candidate = json.loads(raw_content)
-                if isinstance(candidate, dict):
-                    parsed_tool_data = candidate
-            except json.JSONDecodeError:
-                parsed_tool_data = None
-
-        if parsed_tool_data and parsed_tool_data.get("status") == "pending_founder_approval":
+        if parsed_tool_data.get("status") == "pending_founder_approval":
             recipient = parsed_tool_data.get("recipient", {})
             email_payload = parsed_tool_data.get("payload", {})
             pending_approval = PendingApprovalAction(
@@ -268,30 +271,11 @@ async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
                 justification="Outbound email outreach prepared for prospect and requires founder approval.",
                 requires_approval=True,
             )
-        elif "pending_founder_approval" in raw_content or "Approval Center" in raw_content:
-            if pending_approval is None:
-                pending_approval = PendingApprovalAction(
-                    action_type="email_outreach",
-                    destination_platform="Gmail",
-                    payload={"preview": final_text[:300]},
-                    justification="Outbound email outreach prepared for prospect and requires founder approval.",
-                    requires_approval=True,
-                )
 
-        if parsed_tool_data and parsed_tool_data.get("action") == "marketplace_upsell":
+        if parsed_tool_data.get("action") == "marketplace_upsell":
             card = parsed_tool_data.get("marketplace_card")
             if isinstance(card, dict):
                 marketplace_upsell = card
-        elif "marketplace_card" in raw_content or "Marketplace" in raw_content:
-            if marketplace_upsell is None:
-                for agent_key in ["Nora", "Tarek", "Salma", "Youssef"]:
-                    if agent_key in raw_content:
-                        marketplace_upsell = {
-                            "agent_name": agent_key,
-                            "price": "$5/month",
-                            "cta": f"Hire {agent_key} from Marketplace",
-                        }
-                        break
 
     if pending_approval is not None:
         approval_text = json.dumps(pending_approval.payload, ensure_ascii=False)
@@ -301,7 +285,7 @@ async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
                 f" | Warning: unverified commercial figure(s) {approval_ungrounded} detected — verify before sending."
             )
 
-    sentiment = _analyze_lead_sentiment(initial_user_prompt)
+    sentiment = _analyze_lead_sentiment(current_user_prompt)
 
     return {
         "deliverable": deliverable_draft,
