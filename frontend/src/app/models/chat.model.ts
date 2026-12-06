@@ -1,6 +1,7 @@
 import { Deliverable } from './deliverable.model';
+import { ApprovalResponse } from './approval.model';
 
-export type MessageSender = 'USER' | 'AGENT' | 'SYSTEM';
+export type MessageSender = 'user' | 'agent' | 'system';
 
 export interface Conversation {
   id: string;
@@ -14,6 +15,31 @@ export interface Conversation {
   agent_avatar?: string;
 }
 
+export interface ChatSentimentAnalysis {
+  sentiment?: string;
+  confidence?: number;
+  reason?: string;
+}
+
+export interface ChatMarketplaceUpsell {
+  recommended_agent_id?: string;
+  agent_id?: string;
+  catalog_id?: string;
+  agent_name?: string;
+  title?: string;
+  monthly_price?: number;
+  reason?: string;
+  already_hired?: boolean;
+}
+
+export interface ChatMessageMetadata {
+  sentiment_analysis?: ChatSentimentAnalysis;
+  pending_approval?: ApprovalResponse | any;
+  marketplace_upsell?: ChatMarketplaceUpsell;
+  follow_up_suggestions?: string[];
+  [key: string]: any;
+}
+
 export interface ChatMessage {
   id?: string;
   workspace_id?: string;
@@ -24,10 +50,22 @@ export interface ChatMessage {
   thought_process?: string;
   deliverable_ids?: string[];
   deliverables?: Deliverable[];
+  metadata?: ChatMessageMetadata;
   created_at?: string;
   is_streaming?: boolean;
+  live_status?: string;
 }
 
 export interface SendMessageRequest {
   content: string;
+}
+
+export interface ChatTurnResponse {
+  conversation_id: string;
+  user_message?: ChatMessage;
+  agent_message: ChatMessage;
+  deliverables?: Deliverable[];
+  pending_approval?: ApprovalResponse;
+  marketplace_upsell?: ChatMarketplaceUpsell;
+  follow_up_suggestions?: string[];
 }

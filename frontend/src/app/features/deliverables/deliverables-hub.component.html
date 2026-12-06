@@ -123,19 +123,19 @@
         </button>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
         <select
           [ngModel]="statusFilter()"
           (ngModelChange)="statusFilter.set($event)"
-          class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#4F46E5]">
+          class="flex-1 sm:flex-initial rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#4F46E5]">
           <option value="ALL">Filter: All Statuses</option>
-          <option value="DRAFT">Draft / Needs Review</option>
-          <option value="APPROVED">Approved</option>
-          <option value="NEEDS_WORK">Needs Revision</option>
-          <option value="SYNCED_TO_INTEGRATION">Synced to Notion</option>
+          <option value="draft">Draft / Needs Review</option>
+          <option value="approved">Approved</option>
+          <option value="needs_work">Needs Revision</option>
+          <option value="synced_to_integration">Synced to Notion</option>
         </select>
 
-        <a routerLink="/chat" class="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-3 py-2 text-xs font-semibold text-[#4F46E5] transition-colors">
+        <a routerLink="/chat" class="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-3 py-2 text-xs font-semibold text-[#4F46E5] transition-colors whitespace-nowrap">
           Open Chat Studio →
         </a>
       </div>
@@ -168,7 +168,7 @@
                       {{ deliv.title }}
                     </span>
                   </div>
-                  <p class="text-[11px] text-slate-500 line-clamp-1 mt-1 max-w-md">{{ deliv.summary || deliv.content_markdown }}</p>
+                  <p class="text-[11px] text-slate-500 line-clamp-1 mt-1 max-w-md">{{ deliv.summary || deliv.content_markdown || deliv.content }}</p>
                 </button>
               </td>
               <td class="px-4 py-4">
@@ -199,16 +199,16 @@
                   type="button"
                   (click)="syncToNotion(deliv)"
                   class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-mono transition-colors"
-                  [ngClass]="deliv.status === 'SYNCED_TO_INTEGRATION'
+                  [ngClass]="deliv.status === 'synced_to_integration'
                     ? 'border-indigo-200 bg-indigo-50 text-indigo-700 font-semibold'
                     : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-[#4F46E5]'">
-                  {{ deliv.status === 'SYNCED_TO_INTEGRATION' ? 'Notion Synced' : 'Push to Notion' }}
+                  {{ deliv.status === 'synced_to_integration' ? 'Notion Synced' : 'Push to Notion' }}
                 </button>
               </td>
               <td class="px-5 py-4 text-right">
                 <div class="inline-flex items-center gap-1.5">
                   <button
-                    *ngIf="deliv.status === 'DRAFT' || deliv.status === 'NEEDS_WORK'"
+                    *ngIf="deliv.status === 'draft' || deliv.status === 'needs_work'"
                     type="button"
                     (click)="approveDeliverable(deliv.id)"
                     class="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors">
@@ -222,10 +222,17 @@
                   </button>
                   <button
                     type="button"
-                    (click)="openInChatStudio(deliv)"
-                    title="Continue in 1-on-1 Chat Studio"
+                    (click)="exportDeliverable(deliv)"
+                    title="Export Markdown File"
                     class="rounded-lg border border-slate-200 hover:border-indigo-300 px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-[#4F46E5]">
-                    Chat
+                    Export
+                  </button>
+                  <button
+                    type="button"
+                    (click)="deleteDeliverable(deliv)"
+                    title="Delete Deliverable"
+                    class="rounded-lg border border-rose-200 hover:bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-600">
+                    Delete
                   </button>
                 </div>
               </td>

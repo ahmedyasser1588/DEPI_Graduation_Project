@@ -13,7 +13,7 @@
           Transparent flat $5/seat pricing for {{ workspaceService.activeWorkspace().name || 'your workspace' }} ({{ authService.currentUser()?.email }}).
         </p>
       </div>
-      <a routerLink="/marketplace" class="inline-flex items-center gap-2 rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors">
+      <a routerLink="/marketplace" class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors w-full sm:w-auto flex-shrink-0">
         Hire Specialist ($5/mo) →
       </a>
     </div>
@@ -29,13 +29,13 @@
       <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-1">
         <span class="text-[11px] font-mono uppercase text-slate-500 font-semibold">CURRENT MONTHLY RUN-RATE</span>
         <p class="text-3xl font-bold text-slate-900">${{ calculatedBurn().toFixed(2) }}<span class="text-sm font-normal text-slate-500"> / mo</span></p>
-        <p class="text-xs text-slate-500">{{ paidAgentsCount() }} paid specialists + Alex Supervisor ($0)</p>
+        <p class="text-xs text-slate-500">{{ subscription()?.hired_agents_count ?? workforce().length }} active seats ({{ paidAgentsCount() }} paid)</p>
       </div>
 
       <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-1">
         <span class="text-[11px] font-mono uppercase text-slate-500 font-semibold">ACTIVE PLAN TIER</span>
-        <p class="text-xl font-bold text-[#4F46E5]">{{ subscription().plan.replace('_', ' ') }}</p>
-        <p class="text-xs text-slate-500">Status: <strong class="text-emerald-700">{{ subscription().is_active ? 'ACTIVE' : 'INACTIVE' }}</strong></p>
+        <p class="text-xl font-bold text-[#4F46E5] uppercase">{{ activePlanTier().replaceAll('_', ' ') }}</p>
+        <p class="text-xs text-slate-500">Status: <strong class="text-emerald-700">{{ isSubscriptionActive() ? 'ACTIVE' : 'INACTIVE' }}</strong></p>
       </div>
 
       <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-1">
@@ -50,11 +50,11 @@
       <div
         *ngFor="let plan of plans"
         class="card-hover rounded-2xl border bg-white p-6 flex flex-col justify-between space-y-5"
-        [ngClass]="subscription().plan === plan.tier ? 'border-[#4F46E5] ring-2 ring-indigo-100' : 'border-slate-200'">
+        [ngClass]="activePlanTier() === plan.tier ? 'border-[#4F46E5] ring-2 ring-indigo-100' : 'border-slate-200'">
         <div class="space-y-3">
           <div class="flex items-center justify-between">
             <h2 class="text-base font-bold text-slate-900">{{ plan.name }}</h2>
-            <span *ngIf="subscription().plan === plan.tier" class="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[10px] font-mono font-bold text-[#4F46E5]">
+            <span *ngIf="activePlanTier() === plan.tier" class="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[10px] font-mono font-bold text-[#4F46E5]">
               CURRENT
             </span>
           </div>
@@ -74,43 +74,48 @@
         <button
           type="button"
           (click)="selectPlan(plan.tier)"
-          [disabled]="subscription().plan === plan.tier"
-          class="w-full rounded-xl py-2.5 text-xs font-semibold transition-colors"
-          [ngClass]="subscription().plan === plan.tier
+          [disabled]="activePlanTier() === plan.tier"
+          class="w-full rounded-xl py-2.5 text-xs font-semibold transition-colors cursor-pointer"
+          [ngClass]="activePlanTier() === plan.tier
             ? 'bg-slate-100 text-slate-500 cursor-default'
             : 'bg-[#4F46E5] hover:bg-[#4338CA] text-white'">
-          {{ subscription().plan === plan.tier ? 'Active Plan' : 'Switch to ' + plan.name }}
+          {{ activePlanTier() === plan.tier ? 'Active Plan' : 'Switch to ' + plan.name }}
         </button>
       </div>
     </div>
 
-    <!-- Invoice History -->
+    <!-- Real Billing Line Items Breakdown -->
     <div class="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-        <h3 class="text-sm font-bold text-slate-900">Workspace Statement &amp; Invoices</h3>
-        <span class="text-[11px] font-mono text-slate-500">Monthly UTC Cycle</span>
+      <div class="px-4 sm:px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <h3 class="text-sm font-bold text-slate-900">Active Seat Line Items</h3>
+        <span class="text-[11px] font-mono text-slate-500">
+          Next Renewal: {{ subscription()?.next_billing_date ? (subscription()?.next_billing_date | appDate:'date') : 'Monthly Cycle' }}
+        </span>
       </div>
       <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs">
+        <table class="w-full min-w-[540px] text-left text-xs">
           <thead class="bg-slate-50 border-b border-slate-200 text-[10px] font-mono uppercase text-slate-500">
             <tr>
-              <th class="px-5 py-3">Invoice ID</th>
-              <th class="px-4 py-3">Date</th>
-              <th class="px-4 py-3">Allocation Details</th>
-              <th class="px-4 py-3">Amount</th>
+              <th class="px-5 py-3">Agent</th>
+              <th class="px-4 py-3">Role Title</th>
+              <th class="px-4 py-3">Monthly Seat Rate</th>
               <th class="px-5 py-3 text-right">Status</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            <tr *ngFor="let inv of invoices()">
-              <td class="px-5 py-3.5 font-mono font-semibold text-slate-900">{{ inv.id }}</td>
-              <td class="px-4 py-3.5 font-mono text-slate-500">{{ inv.date }}</td>
-              <td class="px-4 py-3.5 text-slate-700">{{ inv.description }}</td>
-              <td class="px-4 py-3.5 font-mono font-bold text-slate-900">{{ inv.amount }}</td>
+            <tr *ngFor="let item of lineItems()">
+              <td class="px-5 py-3.5 font-semibold text-slate-900">{{ item.name }}</td>
+              <td class="px-4 py-3.5 text-slate-600">{{ item.title }}</td>
+              <td class="px-4 py-3.5 font-mono font-bold text-slate-900">${{ item.monthly_price.toFixed(2) }}/mo</td>
               <td class="px-5 py-3.5 text-right">
                 <span class="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-mono font-semibold text-emerald-700">
-                  {{ inv.status }}
+                  ACTIVE SEAT
                 </span>
+              </td>
+            </tr>
+            <tr *ngIf="lineItems().length === 0">
+              <td colspan="4" class="px-5 py-8 text-center text-xs text-slate-500">
+                No line items returned yet for this workspace billing cycle.
               </td>
             </tr>
           </tbody>

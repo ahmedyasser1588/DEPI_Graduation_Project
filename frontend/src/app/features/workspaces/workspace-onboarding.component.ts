@@ -1,24 +1,19 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterModule } from '@angular/router';
-import { forkJoin, of } from 'rxjs';
+import { Router, RouterModule } from '@angular/router';
+import { forkJoin, Observable, of } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
 import { KnowledgeService } from '../../core/services/knowledge.service';
-import {
-  HELPER_COMPONENTS,
-  PasswordStrength,
-  calculatePasswordStrength,
-  clearAutofilledFields
-} from '../../shared/helper/helper';
+import { HELPER_COMPONENTS } from '../../shared/helper/helper';
 
 export interface StagedVaultFile {
   id: string;
   name: string;
   sizeLabel: string;
-  file?: File;
+  file: File;
 }
 
 @Component({
@@ -33,72 +28,50 @@ export class WorkspaceOnboardingComponent implements OnInit {
   private notificationService = inject(NotificationService);
   private workspaceService = inject(WorkspaceService);
   private knowledgeService = inject(KnowledgeService);
-  private route = inject(ActivatedRoute);
   private router = inject(Router);
 
-  fullName = '';
-  workEmail = '';
-  companyName = '';
-  marketSector = '';
-  password = '';
+  brandDescription = '';
+  targetAudience = '';
+  websiteUrl = '';
+  brandTone = 'Professional & Direct';
 
-  readonly showPassword = signal<boolean>(false);
+  readonly currentUser = this.authService.currentUser;
+  readonly activeWorkspaceId = computed(
+    () => this.currentUser()?.current_active_workspace_id || this.workspaceService.activeWorkspace()?.id || ''
+  );
+  readonly activeWorkspaceName = computed(
+    () => this.workspaceService.activeWorkspace()?.name || 'Your New Workspace'
+  );
+
   readonly isDragging = signal<boolean>(false);
   readonly isSubmitting = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
   readonly stagedFiles = signal<StagedVaultFile[]>([]);
 
-  readonly reservedAgent = signal({
-    name: 'Karim',
-    code: 'WRK-8092',
-    role: 'Sales Specialist & Deal Closer • Ready for Deployment',
-    price: '$5/mo RESERVED SEAT',
-    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=256&q=80'
-  });
-
-  readonly sectorOptions = [
-    'B2B SaaS / Enterprise Software',
-    'Fintech & Quantitative Trading',
-    'E-Commerce & Direct-to-Consumer',
-    'Healthcare & Biotechnology',
-    'AI & Autonomous Infrastructure',
-    'Professional Services & Agency'
+  readonly toneOptions = [
+    'Professional & Direct',
+    'Bold & Founder-Led',
+    'Consultative & Analytical',
+    'Friendly & Approachable',
+    'Executive Enterprise'
   ];
 
-  get passwordStrength(): PasswordStrength | null {
-    return calculatePasswordStrength(this.password);
-  }
-
   ngOnInit(): void {
-    clearAutofilledFields(() => {
-      this.fullName = '';
-      this.workEmail = '';
-      this.companyName = '';
-      this.password = '';
-    });
-
-    const agentParam = this.route.snapshot.queryParams['agent'];
-    if (agentParam === 'nora') {
-      this.reservedAgent.set({
-        name: 'Nora',
-        code: 'WRK-2041',
-        role: 'Growth Marketing & Acquisition • Ready for Deployment',
-        price: '$5/mo RESERVED SEAT',
-        avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=256&q=80'
-      });
-    } else if (agentParam === 'salma') {
-      this.reservedAgent.set({
-        name: 'Salma',
-        code: 'WRK-9012',
-        role: 'Financial Modeling & Unit Economics • Ready for Deployment',
-        price: '$5/mo RESERVED SEAT',
-        avatarUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=256&q=80'
+    const wsId = this.activeWorkspaceId();
+    if (wsId && typeof this.workspaceService.loadWorkspaces === 'function') {
+      this.workspaceService.loadWorkspaces().subscribe({
+        next: () => {
+          const ws = this.workspaceService.activeWorkspace();
+          if (ws) {
+            this.brandDescription = ws.brand_description || '';
+            this.targetAudience = ws.target_audience || '';
+            this.websiteUrl = ws.website_url || '';
+            this.brandTone = ws.brand_tone || ws.settings?.brand_tone || this.brandTone;
+          }
+        },
+        error: () => {}
       });
     }
-  }
-
-  togglePasswordVisibility(): void {
-    this.showPassword.update(v => !v);
   }
 
   onDragOver(event: DragEvent): void {
@@ -134,8 +107,8 @@ export class WorkspaceOnboardingComponent implements OnInit {
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      if (!/\.(pdf|docx|txt)$/i.test(file.name)) {
-        const msg = `Unsupported file type: ${file.name}. Please upload PDF, DOCX, or TXT.`;
+      if (!/\.(pdf|docx|txt|md)$/i.test(file.name)) {
+        const msg = `Unsupported file type: ${file.name}. Please upload PDF, DOCX, TXT, or MD.`;
         this.errorMessage.set(msg);
         this.notificationService.showError('Unsupported File Format', msg);
         continue;
@@ -174,63 +147,65 @@ export class WorkspaceOnboardingComponent implements OnInit {
   }
 
   skipForNow(): void {
-    if (!this.authService.isAuthenticated()) {
-      this.authService.setDevFallbackSession(
-        this.workEmail || 'founder@mowuzzuf.ai',
-        this.fullName || undefined
-      );
-    }
     this.notificationService.showInfo(
       'Workspace Opened',
-      'You can upload Knowledge Vault documents anytime from the Knowledge Base tab.'
+      'You can complete your brand profile and Knowledge Vault anytime.'
     );
     this.router.navigate(['/employees']);
   }
 
   onSubmit(): void {
-    if (!this.fullName || !this.workEmail || !this.companyName || !this.password) {
-      const msg = 'Please complete all required credentials & workspace fields.';
-      this.errorMessage.set(msg);
-      this.notificationService.showError('Setup Incomplete', msg);
+    const workspaceId = this.activeWorkspaceId();
+    if (!workspaceId) {
+      this.router.navigate(['/employees']);
       return;
     }
 
     this.isSubmitting.set(true);
     this.errorMessage.set(null);
 
-    this.workspaceService.updateActiveWorkspaceDetails({
-      name: this.companyName.trim(),
-      industry: this.marketSector || 'B2B SaaS / Enterprise Software'
-    });
+    const hasBrandDetails =
+      !!this.brandDescription.trim() ||
+      !!this.targetAudience.trim() ||
+      !!this.websiteUrl.trim() ||
+      !!this.brandTone.trim();
 
-    const workspaceId = this.workspaceService.activeWorkspace().id;
-    const filesToUpload = this.stagedFiles().filter(f => !!f.file).map(f => f.file!);
+    const filesToUpload = this.stagedFiles().map(f => f.file);
+    const operations: Observable<unknown>[] = [];
 
-    const upload$ = filesToUpload.length
-      ? forkJoin(filesToUpload.map(f => this.knowledgeService.uploadDocument(workspaceId, f)))
-      : of([]);
+    if (hasBrandDetails) {
+      operations.push(
+        this.workspaceService.updateWorkspace(workspaceId, {
+          brand_description: this.brandDescription.trim() || undefined,
+          target_audience: this.targetAudience.trim() || undefined,
+          website_url: this.websiteUrl.trim() || undefined,
+          brand_tone: this.brandTone || undefined
+        })
+      );
+    }
 
-    upload$.subscribe({
-      next: () => {
-        this.authService.setDevFallbackSession(this.workEmail, this.fullName, this.password);
-        this.isSubmitting.set(false);
-        this.notificationService.showSuccess(
-          'Workspace Launched',
-          `"${this.companyName.trim()}" is configured with your knowledge vault ready.`,
-          `OWNER • ${this.workEmail}`
-        );
-        this.router.navigate(['/employees']);
-      },
-      error: () => {
-        this.authService.setDevFallbackSession(this.workEmail, this.fullName, this.password);
-        this.isSubmitting.set(false);
-        this.notificationService.showSuccess(
-          'Workspace Launched',
-          `"${this.companyName.trim()}" is live and ready in your directory.`,
-          `OWNER • ${this.workEmail}`
-        );
-        this.router.navigate(['/employees']);
-      }
-    });
+    for (const file of filesToUpload) {
+      operations.push(this.knowledgeService.uploadDocument(workspaceId, file));
+    }
+
+    const run$: Observable<unknown> = operations.length > 0 ? forkJoin(operations) : of([]);
+
+    run$.subscribe({
+        next: () => {
+          this.isSubmitting.set(false);
+          this.notificationService.showSuccess(
+            'Brand Profile & Vault Saved',
+            'Your AI workforce now has your brand context and uploaded knowledge.',
+            `WORKSPACE • ${this.activeWorkspaceName()}`
+          );
+          this.router.navigate(['/employees']);
+        },
+        error: (err) => {
+          this.isSubmitting.set(false);
+          const msg = err?.error?.detail || 'Failed to save workspace details or upload files.';
+          this.errorMessage.set(msg);
+          this.notificationService.showError('Onboarding Update Failed', msg);
+        }
+      });
   }
 }

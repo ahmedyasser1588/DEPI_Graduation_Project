@@ -1,12 +1,12 @@
 export type AgentCategory =
-  | 'orchestrator'
+  | 'cofounder_orchestrator'
   | 'marketing_specialist'
   | 'sales_specialist'
-  | 'market_researcher'
+  | 'market_customer_researcher'
   | 'financial_analyst'
   | 'pitch_advisor';
 
-export type AgentStatus = 'ACTIVE' | 'PAUSED' | 'TERMINATED';
+export type AgentStatus = 'active' | 'paused' | 'terminated';
 
 export interface AgentCatalogItem {
   id: string;
@@ -20,6 +20,7 @@ export interface AgentCatalogItem {
   reviews_count: number;
   is_star_agent: boolean;
   is_official: boolean;
+  is_enabled: boolean;
   built_by: string;
   tags: string[];
   monthly_price: number;
@@ -28,6 +29,11 @@ export interface AgentCatalogItem {
 
 export interface AgentHireRequest {
   catalog_id: string;
+  custom_instructions?: string;
+}
+
+export interface HiredAgentUpdateRequest {
+  status?: AgentStatus;
   custom_instructions?: string;
 }
 

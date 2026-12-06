@@ -1,12 +1,12 @@
 <div class="deliverable-card card-hover border border-slate-200 bg-white rounded-2xl overflow-hidden shadow-sm my-4 text-slate-900">
   <!-- Card Header -->
-  <div class="card-header bg-slate-50 px-5 py-3.5 flex items-center justify-between border-b border-slate-200">
-    <div class="flex items-center gap-3">
+  <div class="card-header bg-slate-50 px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200">
+    <div class="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
       <span class="tracking-code px-2.5 py-0.5 rounded-md text-xs font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
         {{ deliverable.tracking_code }}
       </span>
-      <span class="type-badge px-2 py-0.5 rounded text-xs font-semibold" [ngClass]="getTypeClass(deliverable.deliverable_type)">
-        {{ deliverable.deliverable_type.replace('_', ' ') }}
+      <span class="type-badge px-2 py-0.5 rounded text-xs font-semibold uppercase" [ngClass]="getTypeClass(deliverable.deliverable_type)">
+        {{ deliverable.deliverable_type.replaceAll('_', ' ') }}
       </span>
     </div>
 
@@ -26,11 +26,11 @@
     <!-- Markdown Viewer Toggle -->
     @if (showFullContent()) {
       <div class="animate-fade-in full-content bg-slate-900 p-4 rounded-xl border border-slate-800 text-xs text-slate-200 font-mono whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto mb-4">
-        {{ deliverable.content_markdown }}
+        {{ deliverable.content_markdown || deliverable.content }}
       </div>
     }
 
-    <div class="flex items-center justify-between text-xs text-slate-500 border-t border-slate-100 pt-3">
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 border-t border-slate-100 pt-3">
       <button
         type="button"
         (click)="toggleFullContent()"
@@ -86,10 +86,10 @@
   }
 
   <!-- Action Footer (Human-In-The-Loop Approval Gates) -->
-  @if (deliverable.status !== 'APPROVED' && !isRequestingRevision()) {
-    <div class="card-footer bg-slate-50 px-5 py-3 border-t border-slate-200 flex items-center justify-between">
+  @if (deliverable.status !== 'approved' && deliverable.status !== 'synced_to_integration' && !isRequestingRevision()) {
+    <div class="card-footer bg-slate-50 px-4 sm:px-5 py-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
       <span class="text-xs text-slate-500 font-medium">Founder Approval Gate</span>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
         <button
           type="button"
           (click)="openRevisionForm()"

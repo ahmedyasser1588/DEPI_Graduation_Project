@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import {
@@ -7,6 +7,7 @@ import {
   HELPER_COMPONENTS,
   copyTextToClipboard
 } from '../../shared/helper/helper';
+import { AgentService } from '../../core/services/agent.service';
 
 @Component({
   selector: 'app-landing',
@@ -16,6 +17,8 @@ import {
   styleUrl: './landing.component.css'
 })
 export class LandingComponent {
+  private agentService = inject(AgentService);
+
   readonly isCopied = signal<boolean>(false);
   readonly isApproved = signal<boolean>(false);
 
@@ -27,81 +30,22 @@ export class LandingComponent {
     { name: 'PARAGON SYS', color: '#475569' }
   ];
 
-  readonly agents: AgentArchetype[] = [
-    {
-      id: 'karim',
-      name: 'Karim',
-      code: 'SLS-401',
-      role: 'Sales Specialist & Deal Closer',
-      price: '$5/mo',
-      rating: '4.98',
-      runs: '142 runs',
-      bio: 'Analyzes deal objections, crafts multi-touch hyper-personalized outbound cadences, and orchestrates CRM stages autonomously.',
-      skills: ['B2B Cold Outreach', 'Objection Handling', 'Enterprise CRM Sync'],
-      avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=256&q=80'
-    },
-    {
-      id: 'nora',
-      name: 'Nora',
-      code: 'MKT-204',
-      role: 'Growth Marketing & Acquisition',
-      price: '$5/mo',
-      rating: '4.95',
-      runs: '118 runs',
-      bio: 'Engineers viral conversion loops, crafts high-intent search and landing-page copy, and optimizes paid ad creative iterations.',
-      skills: ['CAC Optimization', 'Content Loops', 'Copywriting'],
-      avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=256&q=80'
-    },
-    {
-      id: 'salma',
-      name: 'Salma',
-      code: 'FIN-901',
-      role: 'Financial Modeling & Unit Economics',
-      price: '$5/mo',
-      rating: '4.99',
-      runs: '231 runs',
-      bio: 'Simulates dynamic cash burn scenarios, calculates cohort LTV/CAC ratios, and outputs audit-ready pro-forma spreadsheets.',
-      skills: ['Runway Forecasting', 'Cap Table', 'LTV/CAC Math'],
-      avatarUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=256&q=80'
-    },
-    {
-      id: 'tarek',
-      name: 'Tarek',
-      code: 'RES-105',
-      role: 'Market Sizing & Competitor Intelligence',
-      price: '$5/mo',
-      rating: '4.92',
-      runs: '89 runs',
-      bio: 'Monitors public SEC 10-K filings, parses competitor pricing changes, and formulates rigorous bottom-up TAM/SAM/SOM boundaries.',
-      skills: ['TAM/SAM/SOM', 'Moat Analysis', 'SEC Filings'],
-      avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=256&q=80'
-    },
-    {
-      id: 'youssef',
-      name: 'Youssef',
-      code: 'PITCH-012',
-      role: 'Pitch Advisor & Narrative Architect',
-      price: '$5/mo',
-      rating: '4.97',
-      runs: '174 runs',
-      bio: 'Stress-tests investor thesis decks, structures data room information architecture, and simulates partner-level memo-diligence Q&A.',
-      skills: ['Series A Pitch Deck', 'Data Room Prep', 'Investor Q&A'],
-      avatarUrl: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=256&q=80'
-    },
-    {
-      id: 'alex',
-      name: 'Alex',
-      code: 'SUPERVISOR',
-      role: 'Strategic Co-Founder & Supervisor',
-      price: 'Free',
-      rating: '5.00',
-      runs: 'Core Node',
-      bio: 'Coordinates multi-agent workflows, reviews deliverables against founder OKRs before delivery, and manages autonomous task handoffs.',
-      skills: ['Cross-Agent Orchestration', 'OKR Tracking', 'Autonomous QA'],
-      avatarUrl: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=256&q=80',
-      isSupervisor: true
-    }
-  ];
+  readonly agents = computed<AgentArchetype[]>(() => {
+    const list = this.agentService.catalog();
+    return list.map(item => ({
+      id: item.name.toLowerCase(),
+      name: item.name,
+      code: item.category.replace(/_/g, ' ').toUpperCase(),
+      role: item.title,
+      price: item.monthly_price === 0 ? 'Free' : `$${item.monthly_price}/mo`,
+      rating: (item.rating || 4.9).toFixed(2),
+      runs: `${item.reviews_count || 0} reviews`,
+      bio: item.short_bio,
+      skills: (item.tags?.length ? item.tags : item.capabilities || []).slice(0, 3),
+      avatarUrl: item.avatar_url || 'assets/agents/alex.jpg',
+      isSupervisor: item.category === 'cofounder_orchestrator'
+    }));
+  });
 
   readonly workflowSteps: WorkflowStep[] = [
     {

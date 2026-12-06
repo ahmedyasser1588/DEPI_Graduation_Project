@@ -6,3 +6,5 @@ export * from './deliverable.model';
 export * from './knowledge.model';
 export * from './integration.model';
 export * from './billing.model';
+export * from './approval.model';
+export * from './admin.model';

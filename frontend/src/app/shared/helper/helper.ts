@@ -6,6 +6,13 @@ import { PublicNavbarComponent } from './public-navbar/public-navbar.component';
 import { PublicFooterComponent } from './public-footer/public-footer.component';
 import { ScrollRevealDirective } from './scroll-reveal.directive';
 import { BackButtonComponent } from './back-button/back-button.component';
+import {
+  AppDatePipe,
+  parseUtcDate,
+  formatLocalDate,
+  formatLocalTime,
+  formatLocalDateTime
+} from './date-utils';
 
 export {
   BrandLogoComponent,
@@ -15,7 +22,12 @@ export {
   PublicNavbarComponent,
   PublicFooterComponent,
   ScrollRevealDirective,
-  BackButtonComponent
+  BackButtonComponent,
+  AppDatePipe,
+  parseUtcDate,
+  formatLocalDate,
+  formatLocalTime,
+  formatLocalDateTime
 };
 export type { AgentArchetype, WorkflowStep };
 

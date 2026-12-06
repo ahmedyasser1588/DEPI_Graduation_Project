@@ -3,29 +3,42 @@ import '@angular/compiler';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EnvironmentInjector, createEnvironmentInjector, runInInjectionContext } from '@angular/core';
-import { HttpClient, HttpHandler, HttpRequest, HttpEvent } from '@angular/common/http';
+import { HttpClient, HttpHandler, HttpRequest, HttpEvent, HttpResponse } from '@angular/common/http';
 import { Router, ActivatedRouteSnapshot, RouterStateSnapshot } from '@angular/router';
-import { Observable, throwError } from 'rxjs';
+import { Observable, of } from 'rxjs';
 
-import {
-  AuthService,
-  DEDICATED_ADMIN_EMAIL,
-  DEDICATED_ADMIN_PASSWORD,
-  getInitials
-} from '../src/app/core/services/auth.service';
+import { AuthService, getInitials } from '../src/app/core/services/auth.service';
 import { AdminService } from '../src/app/core/services/admin.service';
 import { AgentService } from '../src/app/core/services/agent.service';
+import { ApprovalService } from '../src/app/core/services/approval.service';
 import { ChatService } from '../src/app/core/services/chat.service';
 import { DeliverableService } from '../src/app/core/services/deliverable.service';
 import { BillingService } from '../src/app/core/services/billing.service';
+import { WorkspaceService } from '../src/app/core/services/workspace.service';
+import { KnowledgeService } from '../src/app/core/services/knowledge.service';
+import { IntegrationService } from '../src/app/core/services/integration.service';
 import { NotificationService } from '../src/app/core/services/notification.service';
 import { adminGuard } from '../src/app/core/guards/admin.guard';
 import { userGuard } from '../src/app/core/guards/user.guard';
 import { authGuard } from '../src/app/core/guards/auth.guard';
+import {
+  AppDatePipe,
+  formatLocalDate,
+  formatLocalDateTime,
+  formatLocalTime,
+  parseUtcDate
+} from '../src/app/shared/helper/date-utils';
 
-class OfflineHttpHandler extends HttpHandler {
-  override handle(_req: HttpRequest<unknown>): Observable<HttpEvent<unknown>> {
-    return throwError(() => ({ status: 0, message: 'Offline test environment' }));
+type RecordedCall = { method: string; url: string; body: unknown };
+
+class MockHttpHandler extends HttpHandler {
+  calls: RecordedCall[] = [];
+  responder: (req: HttpRequest<unknown>) => unknown = () => ({});
+
+  override handle(req: HttpRequest<unknown>): Observable<HttpEvent<unknown>> {
+    this.calls.push({ method: req.method, url: req.urlWithParams, body: req.body });
+    const body = this.responder(req);
+    return of(new HttpResponse({ status: 200, body }));
   }
 }
 
@@ -38,18 +51,24 @@ class MockRouter {
 }
 
 function setupContainer() {
+  const handler = new MockHttpHandler();
   const mockRouter = new MockRouter();
+
   const injector = createEnvironmentInjector(
     [
-      { provide: HttpHandler, useClass: OfflineHttpHandler },
+      { provide: HttpHandler, useValue: handler },
       {
         provide: HttpClient,
-        useFactory: (handler: HttpHandler) => new HttpClient(handler),
+        useFactory: (h: HttpHandler) => new HttpClient(h),
         deps: [HttpHandler]
       },
       { provide: Router, useValue: mockRouter },
-      { provide: AdminService, useFactory: () => new AdminService() },
       { provide: NotificationService, useFactory: () => new NotificationService() },
+      {
+        provide: AdminService,
+        useFactory: (http: HttpClient) => new AdminService(http),
+        deps: [HttpClient]
+      },
       {
         provide: AuthService,
         useFactory: (http: HttpClient) => new AuthService(http),
@@ -61,8 +80,18 @@ function setupContainer() {
         deps: [HttpClient]
       },
       {
+        provide: WorkspaceService,
+        useFactory: (http: HttpClient, auth: AuthService) => new WorkspaceService(http, auth),
+        deps: [HttpClient, AuthService]
+      },
+      {
         provide: AgentService,
         useFactory: (http: HttpClient) => new AgentService(http),
+        deps: [HttpClient]
+      },
+      {
+        provide: ApprovalService,
+        useFactory: (http: HttpClient) => new ApprovalService(http),
         deps: [HttpClient]
       },
       {
@@ -71,9 +100,19 @@ function setupContainer() {
         deps: [HttpClient, DeliverableService]
       },
       {
+        provide: KnowledgeService,
+        useFactory: (http: HttpClient) => new KnowledgeService(http),
+        deps: [HttpClient]
+      },
+      {
+        provide: IntegrationService,
+        useFactory: (http: HttpClient) => new IntegrationService(http),
+        deps: [HttpClient]
+      },
+      {
         provide: BillingService,
-        useFactory: (agents: AgentService) => new BillingService(agents),
-        deps: [AgentService]
+        useFactory: (http: HttpClient, agents: AgentService) => new BillingService(http, agents),
+        deps: [HttpClient, AgentService]
       }
     ],
     null as unknown as EnvironmentInjector
@@ -81,11 +120,17 @@ function setupContainer() {
 
   return {
     injector,
+    handler,
     mockRouter,
     auth: injector.get(AuthService),
     admin: injector.get(AdminService),
     agents: injector.get(AgentService),
+    approvals: injector.get(ApprovalService),
     chat: injector.get(ChatService),
+    deliverables: injector.get(DeliverableService),
+    workspaces: injector.get(WorkspaceService),
+    knowledge: injector.get(KnowledgeService),
+    integrations: injector.get(IntegrationService),
     billing: injector.get(BillingService),
     notifications: injector.get(NotificationService)
   };
@@ -94,54 +139,98 @@ function setupContainer() {
 const dummyRoute = {} as ActivatedRouteSnapshot;
 const dummyState = (url: string) => ({ url }) as RouterStateSnapshot;
 
-test('1. Dedicated Admin Credentials & Unregistered Sign-In Blocking', () => {
-  const { auth, admin } = setupContainer();
+test('1. AuthService API Contracts (Register, Login, Switch Workspace, Logout)', () => {
+  const { handler, auth } = setupContainer();
 
-  assert.equal(DEDICATED_ADMIN_EMAIL, 'admin');
-  assert.equal(DEDICATED_ADMIN_PASSWORD, 'Admin@123');
   assert.equal(auth.isAuthenticated(), false);
 
-  // Unregistered email must be rejected
-  const failUnreg = auth.attemptOfflineLogin('stranger@fake.com', 'Pass123');
-  assert.equal(failUnreg.ok, false);
-  if (!failUnreg.ok) assert.equal(failUnreg.reason, 'NOT_REGISTERED');
-  assert.equal(auth.isAuthenticated(), false);
-  assert.equal(admin.blockedLoginCount(), 1);
+  handler.responder = (req) => {
+    if (req.url.endsWith('/auth/register')) {
+      return {
+        access_token: 'jwt_real_reg',
+        token_type: 'bearer',
+        user: {
+          id: 'u_1',
+          email: 'layla@startup.io',
+          full_name: 'Layla Ahmed',
+          role: 'USER',
+          is_active: true,
+          current_active_workspace_id: 'ws_100'
+        }
+      };
+    }
+    if (req.url.endsWith('/auth/login')) {
+      return {
+        access_token: 'jwt_real_admin',
+        token_type: 'bearer',
+        user: {
+          id: 'u_admin',
+          email: 'admin@mowuzzuf.ai',
+          full_name: 'Root Admin',
+          role: 'ADMIN',
+          is_active: true,
+          current_active_workspace_id: 'ws_admin'
+        }
+      };
+    }
+    return {};
+  };
 
-  // Valid dedicated Admin login succeeds
-  const adminOk = auth.attemptOfflineLogin('admin', 'Admin@123');
-  assert.equal(adminOk.ok, true);
+  auth
+    .register({
+      email: 'layla@startup.io',
+      password: 'Password123!',
+      full_name: 'Layla Ahmed',
+      workspace_name: 'TechLabs'
+    })
+    .subscribe();
+
+  assert.equal(auth.isAuthenticated(), true);
+  assert.equal(auth.token(), 'jwt_real_reg');
+  assert.equal(auth.isAdmin(), false);
+  assert.equal(auth.userInitials(), 'LA');
+  assert.equal(getInitials('Layla Ahmed'), 'LA');
+  assert.equal(auth.currentUser()?.current_active_workspace_id, 'ws_100');
+  assert.ok(handler.calls.some(c => c.method === 'POST' && c.url.endsWith('/api/v1/auth/register')));
+
+  auth.logout();
+  assert.equal(auth.isAuthenticated(), false);
+  assert.ok(handler.calls.some(c => c.method === 'POST' && c.url.endsWith('/api/v1/auth/logout')));
+
+  auth.login({ email: 'admin@mowuzzuf.ai', password: 'AdminPassword' }).subscribe();
   assert.equal(auth.isAuthenticated(), true);
   assert.equal(auth.isAdmin(), true);
-  assert.equal(auth.currentUser()?.email, 'admin');
+  assert.ok(handler.calls.some(c => c.method === 'POST' && c.url.endsWith('/api/v1/auth/login')));
 });
 
-test('2. Guards Strictly Separate User Dashboard & Admin Dashboard', () => {
-  const { injector, mockRouter, auth, notifications } = setupContainer();
+test('2. Guards Enforce USER vs ADMIN Route Isolation', () => {
+  const { injector, handler, mockRouter, auth, notifications } = setupContainer();
 
-  // Guest blocked from authGuard, userGuard, adminGuard
   runInInjectionContext(injector, () => {
     assert.equal(authGuard(dummyRoute, dummyState('/employees')), false);
     assert.equal(userGuard(dummyRoute, dummyState('/employees')), false);
     assert.equal(adminGuard(dummyRoute, dummyState('/admin')), false);
   });
 
-  // Register a regular USER
-  auth.setDevFallbackSession('layla@startup.io', 'Layla Ahmed', 'Layla@2025', 'REGISTER', 'TechLabs');
-  assert.equal(auth.isAdmin(), false);
-  assert.equal(auth.userInitials(), 'LA');
-  assert.equal(getInitials('Layla Ahmed'), 'LA');
+  handler.responder = () => ({
+    access_token: 'jwt_user',
+    token_type: 'bearer',
+    user: { id: 'u1', email: 'u@x.io', full_name: 'User X', role: 'USER', is_active: true }
+  });
+  auth.login({ email: 'u@x.io', password: 'pw' }).subscribe();
 
-  // Regular USER allowed in User Dashboard, blocked from Admin Dashboard
   runInInjectionContext(injector, () => {
     assert.equal(userGuard(dummyRoute, dummyState('/employees')), true);
     assert.equal(adminGuard(dummyRoute, dummyState('/admin')), false);
   });
   assert.equal(notifications.activePopup()?.status, 'error');
 
-  // Admin login allowed in Admin Dashboard, redirected out of User Dashboard
-  auth.logout();
-  auth.attemptOfflineLogin('admin', 'Admin@123');
+  handler.responder = () => ({
+    access_token: 'jwt_admin',
+    token_type: 'bearer',
+    user: { id: 'a1', email: 'admin@x.io', full_name: 'Admin X', role: 'ADMIN', is_active: true }
+  });
+  auth.login({ email: 'admin@x.io', password: 'pw' }).subscribe();
   mockRouter.navigations = [];
 
   runInInjectionContext(injector, () => {
@@ -151,107 +240,136 @@ test('2. Guards Strictly Separate User Dashboard & Admin Dashboard', () => {
   assert.deepEqual(mockRouter.navigations[0].commands, ['/admin']);
 });
 
-test('3. Managed Users Registry, Suspension Enforcement & Password Update', () => {
-  const { auth, admin } = setupContainer();
+test('3. Core Workspace, Agent, Chat, Approvals, Deliverables, Billing APIs Use Guide Endpoints', () => {
+  const {
+    injector,
+    handler,
+    agents,
+    approvals,
+    chat,
+    deliverables,
+    workspaces,
+    integrations,
+    billing
+  } = setupContainer();
 
-  // Starts with ONLY Root Admin (no fake dummy users)
-  assert.equal(admin.managedUsers().length, 1);
-  assert.equal(admin.managedUsers()[0].email, 'admin');
+  handler.responder = (req) => {
+    if (req.url.includes('/agents/hire')) {
+      return {
+        id: 'h_karim',
+        workspace_id: 'ws_1',
+        catalog_id: 'cat_karim_03',
+        name: 'Karim',
+        title: 'Sales Closer',
+        category: 'sales_specialist',
+        avatar_url: '',
+        status: 'active',
+        monthly_price: 5
+      };
+    }
+    if (req.url.endsWith('/chat/ws_1/conversations')) {
+      return {
+        id: 'conv_1',
+        workspace_id: 'ws_1',
+        hired_agent_id: 'h_karim',
+        title: 'Chat with Karim',
+        is_pinned: false
+      };
+    }
+    if (req.url.includes('/ops/billing/ws_1')) {
+      return {
+        workspace_id: 'ws_1',
+        plan: 'pay_as_you_hire',
+        hired_agents_count: 2,
+        monthly_amount: 5,
+        is_active: true,
+        line_items: []
+      };
+    }
+    if (req.url.includes('/approvals/ws_1/apr_1/review')) {
+      return {
+        id: 'apr_1',
+        workspace_id: 'ws_1',
+        proposed_by_employee_id: 'h_karim',
+        proposed_by_name: 'Karim',
+        action_type: 'email_outreach',
+        destination_platform: 'gmail',
+        proposed_payload: {},
+        status: 'executed',
+        created_at: new Date().toISOString()
+      };
+    }
+    if (req.url.includes('/sync-notion')) {
+      return { synced: true, mode: 'live', url: 'https://notion.so/page1' };
+    }
+    return [];
+  };
 
-  // Registering Layla adds her automatically
-  auth.setDevFallbackSession('layla@startup.io', 'Layla Ahmed', 'Layla@2025', 'REGISTER', 'TechLabs');
-  assert.equal(admin.managedUsers().length, 2);
-
-  // Wrong password rejected
-  auth.logout();
-  const wrongPwd = auth.attemptOfflineLogin('layla@startup.io', 'WrongPass');
-  assert.equal(wrongPwd.ok, false);
-  if (!wrongPwd.ok) assert.equal(wrongPwd.reason, 'INVALID_PASSWORD');
-
-  // Admin suspends Layla -> sign-in is blocked even with right password
-  const laylaRec = admin.managedUsers().find(u => u.email === 'layla@startup.io')!;
-  admin.toggleUserStatus(laylaRec.id, 'admin');
-  const suspendedTry = auth.attemptOfflineLogin('layla@startup.io', 'Layla@2025');
-  assert.equal(suspendedTry.ok, false);
-  if (!suspendedTry.ok) assert.equal(suspendedTry.reason, 'SUSPENDED');
-
-  // Admin activates Layla -> sign-in works again
-  admin.toggleUserStatus(laylaRec.id, 'admin');
-  const restoredTry = auth.attemptOfflineLogin('layla@startup.io', 'Layla@2025');
-  assert.equal(restoredTry.ok, true);
-
-  // Root Admin account cannot be demoted to USER
-  const rootAttempt = admin.toggleUserRole('usr_admin_root', 'admin');
-  assert.equal(rootAttempt, null);
-  assert.equal(admin.managedUsers().find(u => u.email === 'admin')?.role, 'ADMIN');
-
-  // Admin password rotation in Admin Settings updates login credentials cleanly
-  auth.logout();
-  auth.attemptOfflineLogin('admin', 'Admin@123');
-  const badChange = auth.updateAdminAccountCredentials({
-    fullName: 'Root Ops',
-    email: 'admin',
-    currentPassword: 'Wrong',
-    newPassword: 'NewAdmin@456'
+  runInInjectionContext(injector, () => {
+    agents.hireAgent('ws_1', { catalog_id: 'cat_karim_03' }).subscribe();
+    billing.getBilling('ws_1').subscribe();
+    chat.createConversation('ws_1', { hired_agent_id: 'h_karim', title: 'Sales Sprint' }).subscribe();
+    approvals.reviewApproval('ws_1', 'apr_1', { decision: 'approve' }).subscribe();
+    deliverables.syncToNotion('ws_1', 'deliv_1').subscribe();
+    integrations.connect('ws_1', { provider: 'slack', account_name: '#ops' }).subscribe();
+    workspaces.updateWorkspace('ws_1', { brand_tone: 'Bold & Founder-Led' }).subscribe();
   });
-  assert.equal(badChange.ok, false);
 
-  const okChange = auth.updateAdminAccountCredentials({
-    fullName: 'Root Ops',
-    email: 'admin',
-    currentPassword: 'Admin@123',
-    newPassword: 'NewAdmin@456'
-  });
-  assert.equal(okChange.ok, true);
-  auth.logout();
-  assert.equal(auth.attemptOfflineLogin('admin', 'NewAdmin@456').ok, true);
+  const urls = handler.calls.map(c => `${c.method} ${c.url}`);
+  assert.ok(urls.some(u => u.includes('POST') && u.includes('/api/v1/agents/hire?workspace_id=ws_1')));
+  assert.ok(urls.some(u => u.includes('GET') && u.includes('/api/v1/ops/billing/ws_1')));
+  assert.ok(urls.some(u => u.includes('POST') && u.includes('/api/v1/chat/ws_1/conversations')));
+  assert.ok(urls.some(u => u.includes('POST') && u.includes('/api/v1/approvals/ws_1/apr_1/review')));
+  assert.ok(urls.some(u => u.includes('POST') && u.includes('/api/v1/deliverables/ws_1/deliv_1/sync-notion')));
+  assert.ok(urls.some(u => u.includes('POST') && u.includes('/api/v1/ops/integrations/ws_1/connect')));
+  assert.ok(urls.some(u => u.includes('PATCH') && u.includes('/api/v1/workspaces/ws_1')));
+  assert.equal(billing.calculatedBurn(), 5);
 });
 
-test('4. Non-Inflating Visitor Counter, 6 Agents Control, Per-Agent RAG & Real Usage Tracking', () => {
-  const { auth, admin, agents, chat, billing } = setupContainer();
+test('4. AdminService Hits Real Admin API Endpoints', () => {
+  const { handler, admin } = setupContainer();
 
-  // Visiting /marketplace twice and /admin routes must NOT inflate counts
-  admin.trackPageVisit('/');
-  admin.trackPageVisit('/marketplace');
-  admin.trackPageVisit('/marketplace');
-  admin.trackPageVisit('/');
-  admin.trackPageVisit('/admin');
-  admin.trackPageVisit('/admin/agents');
+  handler.responder = (req) => {
+    if (req.url.endsWith('/admin/settings/rotate-key')) {
+      return {
+        master_api_key: 'mwz_live_full_secret_once',
+        master_api_key_masked: 'mwz_live_••••once',
+        rotated_at: new Date().toISOString()
+      };
+    }
+    if (req.url.endsWith('/admin/logs')) {
+      return { auth_logs: [], page_traffic: [], audit_logs: [] };
+    }
+    return {};
+  };
 
-  assert.equal(admin.totalVisitors(), 1);
-  assert.equal(admin.totalPageViews(), 2); // Only '/' and '/marketplace' once each
-  assert.equal(admin.routeStats().some(r => r.route.startsWith('/admin')), false);
+  admin.loadOverview().subscribe();
+  admin.toggleAgentEnabled('cat_karim_03', false).subscribe();
+  admin.loadLogs().subscribe();
+  admin.updateControls({ maintenance_mode: true }).subscribe();
+  admin.rotateMasterApiKey().subscribe();
 
-  // 6 Agents exist in catalog
-  assert.equal(agents.catalog().length, 6);
-  assert.equal(billing.calculatedBurn(), 0); // Only default Alex
+  const urls = handler.calls.map(c => `${c.method} ${c.url}`);
+  assert.ok(urls.some(u => u.includes('GET') && u.endsWith('/api/v1/admin/overview')));
+  assert.ok(urls.some(u => u.includes('PATCH') && u.endsWith('/api/v1/admin/agents/cat_karim_03/toggle')));
+  assert.ok(urls.some(u => u.includes('GET') && u.endsWith('/api/v1/admin/logs')));
+  assert.ok(urls.some(u => u.includes('PUT') && u.endsWith('/api/v1/admin/controls')));
+  assert.ok(urls.some(u => u.includes('POST') && u.endsWith('/api/v1/admin/settings/rotate-key')));
+  assert.equal(admin.systemSettings().master_api_key_masked, 'mwz_live_••••once');
 
-  // Admin uploads RAG file for Karim only
-  const mockFile = { name: 'Karim_Playbook.pdf', size: 14000, type: 'application/pdf' } as File;
-  const ragEntry = admin.uploadRagFileForAgent('cat_karim_03', 'Karim', mockFile, 'admin');
-  assert.equal(admin.getRagFilesForAgent('cat_karim_03').length, 1);
-  assert.equal(admin.getRagFilesForAgent('cat_alex_01').length, 0);
-  assert.equal(admin.totalRagFilesCount(), 1);
-
-  // Admin removes RAG file
-  admin.removeAgentRagFile(ragEntry.id, 'admin');
-  assert.equal(admin.totalRagFilesCount(), 0);
-
-  // Real user registers, hires Karim & sends a chat message -> real usage updates
-  auth.setDevFallbackSession('founder@acme.io', 'Sara Ali', 'Pass@123', 'REGISTER', 'Acme');
-  assert.equal(admin.totalVisitors(), 1); // Anonymous session upgraded cleanly to founder@acme.io!
-
-  let hiredKarim: any;
-  agents.hireAgent('ws_1', { catalog_id: 'cat_karim_03' }).subscribe(h => (hiredKarim = h));
-  assert.equal(billing.calculatedBurn(), 5); // Alex ($0) + Karim ($5)
-
-  chat.sendMessage('Draft enterprise sales email', hiredKarim).subscribe();
-
-  const karimUsage = admin.getUsageForAgent('cat_karim_03');
-  assert.deepEqual(karimUsage.usedByEmails, ['founder@acme.io']);
-  assert.deepEqual(karimUsage.hiredByEmails, ['founder@acme.io']);
-  assert.equal(karimUsage.totalInteractions, 2); // 1 HIRE + 1 CHAT
-  assert.equal(admin.totalAgentUsersCount(), 1);
+  // Verify telemetry skips /admin routes and duplicate route visits in the same session
+  (globalThis as any).window = { localStorage: undefined };
+  try {
+    admin.trackPageVisit('/admin');
+    admin.trackPageVisit('/admin/logs');
+    admin.trackPageVisit('/marketplace');
+    admin.trackPageVisit('/marketplace');
+    admin.trackPageVisit('/');
+    const visitCalls = handler.calls.filter(c => c.url.endsWith('/api/v1/admin/telemetry/visit'));
+    assert.equal(visitCalls.length, 2);
+  } finally {
+    delete (globalThis as any).window;
+  }
 });
 
 test('5. Global Action Popup Service States', () => {
@@ -268,4 +386,36 @@ test('5. Global Action Popup Service States', () => {
 
   notifications.dismiss();
   assert.equal(notifications.activePopup(), null);
+});
+
+test('6. UTC Date Parsing and Local Formatting Consistency', () => {
+  const naiveUtc = parseUtcDate('2026-12-05T23:24:32.123456');
+  const explicitUtc = parseUtcDate('2026-12-05T23:24:32.123456Z');
+  const spaceNaiveUtc = parseUtcDate('2026-12-05 23:24:32');
+  const expectedSpaceUtc = parseUtcDate('2026-12-05T23:24:32Z');
+
+  assert.ok(naiveUtc && explicitUtc);
+  assert.equal(naiveUtc.getTime(), explicitUtc.getTime());
+  assert.ok(spaceNaiveUtc && expectedSpaceUtc);
+  assert.equal(spaceNaiveUtc.getTime(), expectedSpaceUtc.getTime());
+
+  // Date-only strings stay local calendar dates without shifting day across offsets
+  const localCalendarDate = parseUtcDate('2026-12-05');
+  assert.ok(localCalendarDate);
+  assert.equal(localCalendarDate.getFullYear(), 2026);
+  assert.equal(localCalendarDate.getMonth(), 11);
+  assert.equal(localCalendarDate.getDate(), 5);
+
+  // Invalid or empty inputs return safe fallbacks
+  assert.equal(parseUtcDate(''), null);
+  assert.equal(parseUtcDate('not-a-date'), null);
+  assert.equal(formatLocalDate(undefined, 'N/A'), 'N/A');
+  assert.equal(formatLocalTime(undefined, 'Just now'), 'Just now');
+  assert.equal(formatLocalDateTime(undefined, 'Recent'), 'Recent');
+
+  const pipe = new AppDatePipe();
+  assert.equal(pipe.transform('2026-12-05T23:24:32', 'datetime'), formatLocalDateTime('2026-12-05T23:24:32Z'));
+  assert.equal(pipe.transform('2026-12-05T23:24:32', 'date'), formatLocalDate('2026-12-05T23:24:32Z'));
+  assert.equal(pipe.transform('2026-12-05T23:24:32', 'time'), formatLocalTime('2026-12-05T23:24:32Z'));
+  assert.equal(pipe.transform(null, 'datetime', 'Never'), 'Never');
 });

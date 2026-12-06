@@ -1,6 +1,12 @@
-/* Sidebar Component Styles - Tokens imported from src/styles/theme.css */
+/* Sidebar Component Styles - Hidden on mobile (<768px) to avoid host override of Tailwind .hidden */
 :host {
-  display: block;
+  display: none;
+}
+
+@media (min-width: 768px) {
+  :host {
+    display: block;
+  }
 }
 
 .active-nav-item {

@@ -1,180 +1,407 @@
-import { Injectable, inject, signal, computed } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { Observable, of, delay, tap } from 'rxjs';
+import { Injectable, inject, signal, computed, effect } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable, of, tap, switchMap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { Conversation, ChatMessage, Deliverable, HiredAgent } from '../../models';
+import {
+  Conversation,
+  ChatMessage,
+  ChatTurnResponse,
+  Deliverable,
+  HiredAgent,
+  ApprovalResponse,
+  ChatMarketplaceUpsell
+} from '../../models';
 import { DeliverableService } from './deliverable.service';
-import { AdminService } from './admin.service';
+import { ApprovalService } from './approval.service';
 import { AuthService } from './auth.service';
 
 @Injectable({
   providedIn: 'root'
 })
 export class ChatService {
-  private readonly baseUrl = `${environment.apiBaseUrl}/chats`;
+  // Backend uses singular /chat prefix
+  private readonly baseUrl = `${environment.apiBaseUrl}/chat`;
 
-  private conversationsSignal = signal<Conversation[]>([
-    {
-      id: 'conv_alex_general',
-      workspace_id: '67493a1f9e2b1a001c234567',
-      hired_agent_id: 'hired_alex_core',
-      title: 'Company Strategy & Mission Roadmap',
-      is_pinned: true,
-      agent_name: 'Alex',
-      agent_avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-      created_at: new Date().toISOString()
-    }
-  ]);
-
-  private activeConversationIdSignal = signal<string>('conv_alex_general');
-
-  private messagesSignal = signal<Record<string, ChatMessage[]>>({
-    conv_alex_general: [
-      {
-        id: 'msg_1',
-        conversation_id: 'conv_alex_general',
-        sender: 'AGENT',
-        sender_name: 'Alex',
-        content:
-          "Welcome to Mowuzzuf.ai! I'm Alex, your AI Cofounder. I maintain your brand memory, coordinate our team, and help guide strategic decisions. What milestone should we tackle today?",
-        thought_process: 'Loaded workspace brand guidelines from ChromaDB collection: workspace_67493a1f9e2b1a001c234567.',
-        created_at: new Date(Date.now() - 3600000).toISOString()
-      }
-    ]
-  });
+  private conversationsSignal = signal<Conversation[]>([]);
+  private activeConversationIdSignal = signal<string>('');
+  private messagesSignal = signal<Record<string, ChatMessage[]>>({});
 
   readonly conversations = computed(() => this.conversationsSignal());
   readonly activeConversationId = computed(() => this.activeConversationIdSignal());
   readonly activeMessages = computed(() => {
     const id = this.activeConversationIdSignal();
-    return this.messagesSignal()[id] || [];
+    return id ? (this.messagesSignal()[id] || []) : [];
   });
+
+  private readonly authService = inject(AuthService);
+  private readonly approvalService = inject(ApprovalService);
 
   constructor(
     private http: HttpClient,
     private deliverableService: DeliverableService
-  ) {}
-
-  selectConversation(conversationId: string): void {
-    this.activeConversationIdSignal.set(conversationId);
+  ) {
+    if (typeof window !== 'undefined') {
+      effect(
+        () => {
+          const authed = this.authService.isAuthenticated();
+          const wsId = this.authService.currentUser()?.current_active_workspace_id;
+          if (authed && wsId && typeof this.http?.get === 'function') {
+            this.loadConversations(wsId).subscribe({ error: () => {} });
+          } else if (!authed) {
+            this.conversationsSignal.set([]);
+            this.activeConversationIdSignal.set('');
+            this.messagesSignal.set({});
+          }
+        },
+        { allowSignalWrites: true }
+      );
+    }
   }
 
-  getOrCreateConversationForAgent(agent: HiredAgent): Conversation {
+  selectConversation(workspaceId: string, conversationId: string): void {
+    this.activeConversationIdSignal.set(conversationId);
+    if (workspaceId && conversationId) {
+      this.loadMessages(workspaceId, conversationId).subscribe({ error: () => {} });
+    }
+  }
+
+  loadConversations(workspaceId: string, hiredAgentId?: string): Observable<Conversation[]> {
+    let params = new HttpParams();
+    if (hiredAgentId) params = params.set('hired_agent_id', hiredAgentId);
+
+    return this.http
+      .get<Conversation[]>(`${this.baseUrl}/${workspaceId}/conversations`, { params })
+      .pipe(
+        tap(list => {
+          const safeList = Array.isArray(list) ? list : [];
+          this.conversationsSignal.set(safeList);
+          const activeId = this.activeConversationIdSignal();
+          if (safeList.length > 0 && (!activeId || !safeList.some(c => c.id === activeId))) {
+            const firstId = safeList[0].id;
+            this.activeConversationIdSignal.set(firstId);
+            this.loadMessages(workspaceId, firstId).subscribe({ error: () => {} });
+          }
+        })
+      );
+  }
+
+  createConversation(
+    workspaceId: string,
+    payload: { hired_agent_id: string; title?: string }
+  ): Observable<Conversation> {
+    return this.http
+      .post<Conversation>(`${this.baseUrl}/${workspaceId}/conversations`, payload)
+      .pipe(
+        tap(conv => {
+          this.conversationsSignal.update(list => [conv, ...list.filter(c => c.id !== conv.id)]);
+          this.activeConversationIdSignal.set(conv.id);
+        })
+      );
+  }
+
+  loadMessages(workspaceId: string, conversationId: string): Observable<ChatMessage[]> {
+    return this.http
+      .get<ChatMessage[]>(
+        `${this.baseUrl}/${workspaceId}/conversations/${conversationId}/messages`
+      )
+      .pipe(
+        tap(msgs => {
+          const safeMsgs = Array.isArray(msgs) ? msgs : [];
+          this.messagesSignal.update(map => ({
+            ...map,
+            [conversationId]: safeMsgs
+          }));
+        })
+      );
+  }
+
+  deleteConversation(workspaceId: string, conversationId: string): Observable<{ message?: string }> {
+    return this.http
+      .delete<{ message?: string }>(`${this.baseUrl}/${workspaceId}/conversations/${conversationId}`)
+      .pipe(
+        tap(() => {
+          this.conversationsSignal.update(list => list.filter(c => c.id !== conversationId));
+          this.messagesSignal.update(map => {
+            const copy = { ...map };
+            delete copy[conversationId];
+            return copy;
+          });
+          if (this.activeConversationIdSignal() === conversationId) {
+            const next = this.conversationsSignal()[0];
+            this.activeConversationIdSignal.set(next?.id || '');
+            if (next) {
+              this.loadMessages(workspaceId, next.id).subscribe({ error: () => {} });
+            }
+          }
+        })
+      );
+  }
+
+  openChatWithAgent(agent: HiredAgent): Observable<Conversation> {
     const existing = this.conversationsSignal().find(c => c.hired_agent_id === agent.id);
     if (existing) {
-      this.activeConversationIdSignal.set(existing.id);
-      return existing;
+      this.selectConversation(agent.workspace_id, existing.id);
+      return of(existing);
     }
 
-    const newConv: Conversation = {
-      id: `conv_${agent.id}_${Date.now()}`,
-      workspace_id: agent.workspace_id,
+    return this.createConversation(agent.workspace_id, {
       hired_agent_id: agent.id,
-      title: `Workspace Channel (#dm-${agent.name.toLowerCase()})`,
-      is_pinned: false,
-      agent_name: agent.name,
-      agent_avatar: agent.avatar_url,
-      created_at: new Date().toISOString()
-    };
-
-    this.conversationsSignal.update(list => [newConv, ...list]);
-    this.activeConversationIdSignal.set(newConv.id);
-
-    const welcomeMsg: ChatMessage = {
-      id: `msg_welcome_${Date.now()}`,
-      conversation_id: newConv.id,
-      sender: 'AGENT',
-      sender_name: agent.name,
-      content: `Hello! I'm ${agent.name}, your ${agent.title}. I've synchronized with your brand context. How can I assist you right now?`,
-      thought_process: `Initializing dedicated workspace channel #dm-${agent.name.toLowerCase()}. Scoping RAG retriever to brand memory.`,
-      created_at: new Date().toISOString()
-    };
-
-    this.messagesSignal.update(map => ({
-      ...map,
-      [newConv.id]: [welcomeMsg]
-    }));
-
-    return newConv;
+      title: `Chat with ${agent.name}`
+    }).pipe(
+      switchMap(conv =>
+        this.loadMessages(agent.workspace_id, conv.id).pipe(
+          switchMap(() => of(conv))
+        )
+      )
+    );
   }
 
-  private readonly adminService = inject(AdminService);
-  private readonly authService = inject(AuthService);
-
-  sendMessage(content: string, hiredAgent?: HiredAgent): Observable<ChatMessage> {
-    const convId = this.activeConversationIdSignal();
+  sendMessageSync(
+    workspaceId: string,
+    conversationId: string,
+    content: string
+  ): Observable<ChatTurnResponse> {
     const senderName = this.authService.currentUser()?.full_name || 'Founder';
-    const userEmail = this.authService.currentUser()?.email || '';
-
-    if (hiredAgent && userEmail) {
-      this.adminService.recordAgentUsage(hiredAgent.catalog_id, userEmail, 'CHAT');
-    }
-
-    const userMsg: ChatMessage = {
-      id: `usr_${Date.now()}`,
-      conversation_id: convId,
-      sender: 'USER',
+    const optimisticUser: ChatMessage = {
+      id: `usr_tmp_${Date.now()}`,
+      conversation_id: conversationId,
+      sender: 'user',
       sender_name: senderName,
       content,
       created_at: new Date().toISOString()
     };
 
-    this.messagesSignal.update(map => ({
-      ...map,
-      [convId]: [...(map[convId] || []), userMsg]
-    }));
+    this.appendMessage(conversationId, optimisticUser);
 
-    const agentName = hiredAgent ? hiredAgent.name : 'AI Employee';
-    const ragCount = hiredAgent ? this.adminService.getRagFilesForAgent(hiredAgent.catalog_id).length : 0;
-    const responsePayload = this.generateAgentTurn(content, agentName, hiredAgent?.category, convId, ragCount);
-
-    return of(responsePayload).pipe(
-      delay(1200),
-      tap(agentReply => {
-        this.messagesSignal.update(map => ({
-          ...map,
-          [convId]: [...(map[convId] || []), agentReply]
-        }));
-      })
-    );
+    return this.http
+      .post<ChatTurnResponse>(
+        `${this.baseUrl}/${workspaceId}/conversations/${conversationId}/send`,
+        { content }
+      )
+      .pipe(
+        tap(res => {
+          if (res.deliverables?.length) {
+            res.deliverables.forEach(d => this.deliverableService.upsertLocalDeliverable(d));
+          }
+          if (res.pending_approval) {
+            this.approvalService.prependApproval(res.pending_approval);
+          }
+          const agentMsg: ChatMessage = {
+            ...res.agent_message,
+            deliverables: res.deliverables || res.agent_message.deliverables,
+            metadata: {
+              ...(res.agent_message.metadata || {}),
+              pending_approval: res.pending_approval || res.agent_message.metadata?.pending_approval,
+              marketplace_upsell: res.marketplace_upsell || res.agent_message.metadata?.marketplace_upsell,
+              follow_up_suggestions:
+                res.follow_up_suggestions || res.agent_message.metadata?.follow_up_suggestions
+            }
+          };
+          this.appendMessage(conversationId, agentMsg);
+        })
+      );
   }
 
-  private generateAgentTurn(
-    prompt: string,
-    agentName: string,
-    category?: string,
-    convId: string = '',
-    ragCount: number = 0
-  ): ChatMessage {
-    const ragNote = ragCount > 0 ? ` (${ragCount} Admin RAG document(s) active)` : '';
-    const lowerPrompt = prompt.toLowerCase();
-    let replyText = `I have analyzed your request regarding "${prompt}". Here is my comprehensive assessment based on your brand positioning.`;
-    let thoughtProcess = `Retrieved top-4 context chunks from ChromaDB${ragNote}. Reranked with Cross-Encoder. Applying custom instructions.`;
-    let createdDeliverable: Deliverable | undefined;
+  async streamMessage(
+    workspaceId: string,
+    conversationId: string,
+    content: string,
+    agentName: string
+  ): Promise<void> {
+    const senderName = this.authService.currentUser()?.full_name || 'Founder';
+    const userMsgId = `usr_${Date.now()}`;
+    const agentMsgId = `agent_stream_${Date.now()}`;
 
-    if (
-      lowerPrompt.includes('plan') ||
-      lowerPrompt.includes('sprint') ||
-      lowerPrompt.includes('model') ||
-      lowerPrompt.includes('script') ||
-      lowerPrompt.includes('deck') ||
-      lowerPrompt.includes('growth') ||
-      lowerPrompt.includes('strategy')
-    ) {
-      createdDeliverable = this.deliverableService.createMockDeliverable(agentName, category, convId, prompt);
-      replyText = `I have synthesized the strategic details and generated deliverable **[${createdDeliverable.tracking_code}]**: **${createdDeliverable.title}**.\n\nPlease review the structured plan in the interactive deliverable card below. You can directly request modifications, approve it, or sync it directly to Notion!`;
-    }
-
-    return {
-      id: `agent_${Date.now()}`,
-      conversation_id: convId,
-      sender: 'AGENT',
-      sender_name: agentName,
-      content: replyText,
-      thought_process: thoughtProcess,
-      deliverable_ids: createdDeliverable ? [createdDeliverable.id] : [],
-      deliverables: createdDeliverable ? [createdDeliverable] : [],
+    const userMsg: ChatMessage = {
+      id: userMsgId,
+      conversation_id: conversationId,
+      sender: 'user',
+      sender_name: senderName,
+      content,
       created_at: new Date().toISOString()
     };
+
+    const streamingMsg: ChatMessage = {
+      id: agentMsgId,
+      conversation_id: conversationId,
+      sender: 'agent',
+      sender_name: agentName,
+      content: '',
+      deliverables: [],
+      metadata: {},
+      created_at: new Date().toISOString(),
+      is_streaming: true,
+      live_status: 'Connecting to agent kernel...'
+    };
+
+    this.messagesSignal.update(map => ({
+      ...map,
+      [conversationId]: [...(map[conversationId] || []), userMsg, streamingMsg]
+    }));
+
+    const token = this.authService.token();
+    const response = await fetch(
+      `${this.baseUrl}/${workspaceId}/conversations/${conversationId}/stream`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ content })
+      }
+    );
+
+    if (!response.ok || !response.body) {
+      this.patchMessage(conversationId, agentMsgId, msg => ({
+        ...msg,
+        is_streaming: false,
+        live_status: undefined,
+        content: msg.content || `Error (${response.status}): Could not stream response from server.`
+      }));
+      throw new Error(`Stream failed with HTTP ${response.status}`);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop() || '';
+
+      for (const block of blocks) {
+        if (!block.trim()) continue;
+        this.processSseBlock(workspaceId, conversationId, agentMsgId, block);
+      }
+    }
+
+    if (buffer.trim()) {
+      this.processSseBlock(workspaceId, conversationId, agentMsgId, buffer);
+    }
+
+    // Ensure streaming flag cleared when stream ends
+    this.patchMessage(conversationId, agentMsgId, msg => ({
+      ...msg,
+      is_streaming: false,
+      live_status: undefined
+    }));
+  }
+
+  private processSseBlock(
+    _workspaceId: string,
+    conversationId: string,
+    agentMsgId: string,
+    rawBlock: string
+  ): void {
+    const lines = rawBlock.split(/\r?\n/);
+    let eventName = 'message';
+    const dataLines: string[] = [];
+
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+
+    const rawData = dataLines.join('\n');
+    if (!rawData) return;
+
+    let payload: any;
+    try {
+      payload = JSON.parse(rawData);
+    } catch {
+      payload = { text: rawData };
+    }
+
+    if (eventName === 'status') {
+      const statusText = payload.message || payload.status || payload.text || 'Thinking...';
+      this.patchMessage(conversationId, agentMsgId, msg => ({
+        ...msg,
+        live_status: statusText
+      }));
+    } else if (eventName === 'token') {
+      const chunk = payload.token ?? payload.delta ?? payload.text ?? payload.content ?? '';
+      if (chunk) {
+        this.patchMessage(conversationId, agentMsgId, msg => ({
+          ...msg,
+          content: (msg.content || '') + chunk
+        }));
+      }
+    } else if (eventName === 'deliverable') {
+      const deliv = (payload.deliverable || payload) as Deliverable;
+      if (deliv?.id) {
+        this.deliverableService.upsertLocalDeliverable(deliv);
+        this.patchMessage(conversationId, agentMsgId, msg => ({
+          ...msg,
+          deliverables: [...(msg.deliverables || []).filter(d => d.id !== deliv.id), deliv]
+        }));
+      }
+    } else if (eventName === 'approval') {
+      const approval = (payload.approval || payload) as ApprovalResponse;
+      if (approval?.id) {
+        this.approvalService.prependApproval(approval);
+        this.patchMessage(conversationId, agentMsgId, msg => ({
+          ...msg,
+          metadata: { ...(msg.metadata || {}), pending_approval: approval }
+        }));
+      }
+    } else if (eventName === 'upsell') {
+      const upsell = (payload.upsell || payload) as ChatMarketplaceUpsell;
+      this.patchMessage(conversationId, agentMsgId, msg => ({
+        ...msg,
+        metadata: { ...(msg.metadata || {}), marketplace_upsell: upsell }
+      }));
+    } else if (eventName === 'done') {
+      this.patchMessage(conversationId, agentMsgId, msg => ({
+        ...msg,
+        id: payload.message_id || payload.id || msg.id,
+        thought_process: payload.thought_process || msg.thought_process,
+        content: payload.content || msg.content,
+        is_streaming: false,
+        live_status: undefined,
+        metadata: {
+          ...(msg.metadata || {}),
+          ...(payload.metadata || {}),
+          follow_up_suggestions:
+            payload.follow_up_suggestions ||
+            payload.metadata?.follow_up_suggestions ||
+            msg.metadata?.follow_up_suggestions
+        }
+      }));
+    } else if (eventName === 'error') {
+      this.patchMessage(conversationId, agentMsgId, msg => ({
+        ...msg,
+        is_streaming: false,
+        live_status: undefined,
+        content: (msg.content ? msg.content + '\n\n' : '') + (payload.detail || payload.message || 'Streaming error occurred.')
+      }));
+    }
+  }
+
+  private appendMessage(conversationId: string, message: ChatMessage): void {
+    this.messagesSignal.update(map => ({
+      ...map,
+      [conversationId]: [...(map[conversationId] || []), message]
+    }));
+  }
+
+  private patchMessage(
+    conversationId: string,
+    messageId: string,
+    updater: (msg: ChatMessage) => ChatMessage
+  ): void {
+    this.messagesSignal.update(map => ({
+      ...map,
+      [conversationId]: (map[conversationId] || []).map(m =>
+        m.id === messageId ? updater(m) : m
+      )
+    }));
   }
 }
