@@ -14,12 +14,18 @@ from pydantic import BaseModel, Field
 class PitchAgentConfig(BaseModel):
     """Runtime configuration for the Pitch Advisor (Youssef) agent."""
 
-    model_name: str = Field(
-        default="llama3-70b-8192",
+    provider: str = Field(
+        default="auto",
         description=(
-            "LLM model identifier. Supported values: "
-            "'llama3-70b-8192' (Groq), 'gpt-4o' (OpenAI), 'gemini-1.5-pro' (Google). "
-            "Override via environment variable PITCH_AGENT_MODEL."
+            "LLM provider identifier ('auto', 'groq', 'openai', 'google'). "
+            "Defaults to 'auto' so LLMFactory dynamically resolves the active provider."
+        ),
+    )
+
+    model_name: str | None = Field(
+        default= None ,
+        description=(
+            "LLM model identifier. None = LLMFactory default for the active provider."
         ),
     )
 

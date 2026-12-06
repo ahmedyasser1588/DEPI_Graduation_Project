@@ -2,16 +2,17 @@
 Pitch Agent
 -----------
 Youssef's request pipeline:
-1. Detect the pitch task (deck, review, qna, or conversational chat).
-2. Retrieve workspace-scoped and global agent context via RAG.
-3. Generate conversational advice (with specialist upsell checks) or validate
-   structured deliverables (with conversation history & Langfuse callbacks).
-4. Map the result to a DeliverableDraft or LangGraph state update (`pitch_node`).
-
-A custom RAG retriever can be injected through ``rag_retriever``. It can accept
-``query``, ``workspace_id``, and ``top_k`` or ``limit`` keyword arguments. When no
-retriever is injected, the agent looks for a LangChain tool named ``rag_tool`` in
-``app.ai.tools.rag_tool`` and calls it with the same workspace-scoped inputs.
+1. Detect the pitch task (deck, review, qna, or conversational chat) in English or Arabic.
+2. Bind workspace tenant context (`active_workspace_id_ctx`) and retrieve workspace-scoped
+   plus global agent context via RAG.
+3. Extract verified financial inputs (`_extract_financial_snapshot`) and run Salma's
+   deterministic finance calculators (`calc_runway`, `calc_unit_economics`) when numeric
+   inputs are present, plus execute a bounded tool-calling loop (`bind_tools`) for live
+   market research (`web_search`), structured workspace data, and pitch rubrics.
+4. Generate conversational advice (with specialist upsell checks) or validate
+   structured deliverables (with conversation history & Langfuse callbacks), supporting
+   both batch (`run_pitch_agent`) and real-time SSE streaming (`stream_pitch_agent`).
+5. Map results to a `DeliverableDraft` or LangGraph state update (`pitch_node`).
 """
 
 import asyncio
@@ -19,10 +20,18 @@ import importlib
 import inspect
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+import re
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from typing import Any, Literal
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
+from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
 from app.ai.agents.pitch.config import pitch_agent_config
@@ -36,13 +45,19 @@ from app.ai.agents.pitch.schemas import (
     PitchScoreReport,
     VCQnADeliverable,
 )
-from app.ai.agents.pitch.tools import score_pitch_text
+from app.ai.agents.pitch.tools import (
+    pitch_score_rubric_tool,
+    score_pitch_text,
+    slide_outline_formatter_tool,
+)
 from app.ai.llm_factory import get_llm
 from app.ai.schemas.common import DeliverableDraft
 from app.enums.deliverable_type import DeliverableType
 
 
 logger = logging.getLogger(__name__)
+
+_ARABIC_CHAR_RE = re.compile(r"[\u0600-\u06FF]")
 
 
 class _PitchIntent(BaseModel):
@@ -61,8 +76,49 @@ _PITCH_OUTPUT_SCHEMAS: dict[PitchTask, type[BaseModel]] = {
 }
 
 
+def _is_arabic(text: str) -> bool:
+    """Returns True when the input text contains Arabic script."""
+    return bool(_ARABIC_CHAR_RE.search(text or ""))
+
+
+def _pitch_error_fallback_reply(user_request: str) -> str:
+    """Returns a polite localized fallback message when LLM generation fails."""
+    if _is_arabic(user_request):
+        return (
+            "عذراً، حدثت مشكلة مؤقتة أثناء معالجة طلبك. "
+            "يرجى المحاولة مرة أخرى بعد لحظات."
+        )
+    return (
+        "Sorry, a temporary issue occurred while processing your pitch request. "
+        "Please try again shortly."
+    )
+
+
+def _set_active_workspace_ctx(workspace_id: str) -> tuple[Any | None, Any | None]:
+    """Sets `active_workspace_id_ctx` safely if available in the tools package."""
+    for module_name in ("app.ai.tools.rag_tool", "app.ai.tools"):
+        try:
+            module = importlib.import_module(module_name)
+            ctx_var = getattr(module, "active_workspace_id_ctx", None)
+            if ctx_var is not None and hasattr(ctx_var, "set"):
+                token = ctx_var.set(workspace_id)
+                return ctx_var, token
+        except Exception:
+            continue
+    return None, None
+
+
+def _reset_context_var(ctx_var: Any | None, token: Any | None) -> None:
+    """Resets a ContextVar token safely without raising cleanup errors."""
+    if ctx_var is not None and token is not None:
+        try:
+            ctx_var.reset(token)
+        except Exception:
+            logger.debug("Could not reset ContextVar token.", exc_info=True)
+
+
 def _fallback_pitch_intent(user_request: str) -> PitchTask:
-    """Classifies a request with keywords when LLM classification is unavailable."""
+    """Classifies a request with English & Arabic keywords when LLM classification is unavailable."""
     request_lower = user_request.lower()
 
     review_keywords = (
@@ -73,6 +129,14 @@ def _fallback_pitch_intent(user_request: str) -> PitchTask:
         "feedback",
         "improve",
         "assess",
+        "قيم العرض",
+        "تقييم العرض",
+        "مراجعة العرض",
+        "راجع العرض",
+        "نقد العرض",
+        "تحليل العرض",
+        "قيم البيتش",
+        "تقييم",
     )
     qna_keywords = (
         "q&a",
@@ -82,6 +146,15 @@ def _fallback_pitch_intent(user_request: str) -> PitchTask:
         "mock interview",
         "investor meeting",
         "answer investors",
+        "أسئلة مستثمرين",
+        "أسئلة المستثمرين",
+        "اسئلة مستثمرين",
+        "اسئلة المستثمرين",
+        "مقابلة مستثمر",
+        "مقابلة مستثمرين",
+        "تدريب أسئلة",
+        "محاكاة مستثمر",
+        "سؤال وجواب",
     )
     deck_keywords = (
         "deck",
@@ -94,6 +167,17 @@ def _fallback_pitch_intent(user_request: str) -> PitchTask:
         "modify slide",
         "edit slide",
         "change slide",
+        "عرض استثماري",
+        "بيتش ديك",
+        "شرائح",
+        "سلايدات",
+        "عدل الشريحة",
+        "تعديل شريحة",
+        "أنشئ عرض",
+        "انشئ عرض",
+        "اعمل عرض",
+        "بناء عرض",
+        "عرض تقديمي للمستثمرين",
     )
 
     if any(keyword in request_lower for keyword in review_keywords):
@@ -170,27 +254,51 @@ async def _detect_pitch_intent(
     user_request: str,
     *,
     invoke_config: dict[str, Any],
+    conversation_history: Sequence[BaseMessage] | None = None,
 ) -> PitchTask:
-    """Uses a small structured LLM call and falls back to keyword detection."""
+    """Uses a small structured LLM call (supporting English & Arabic) with keyword fallback."""
     try:
         classifier = get_llm(
+            provider=pitch_agent_config.provider,
+            model_name=pitch_agent_config.model_name,
             temperature=0.0,
             max_tokens=128,
             with_fallback=False,
         ).with_structured_output(_PitchIntent)
 
+        history_snippet = ""
+        if conversation_history:
+            recent = list(conversation_history)[-4:]
+            formatted_turns = []
+            for msg in recent:
+                role = "Founder" if isinstance(msg, HumanMessage) else "Advisor"
+                text = _response_content(msg).strip()
+                if text:
+                    formatted_turns.append(f"{role}: {text[:240]}")
+            if formatted_turns:
+                history_snippet = (
+                    "\n\nRecent conversation context:\n"
+                    + "\n".join(formatted_turns)
+                )
+
+        classifier_input = f"{user_request}{history_snippet}"
+
         result = await classifier.ainvoke(
             [
                 (
                     "system",
-                    "Classify the user's request as exactly one of 'deck', "
-                    "'review', 'qna', or 'chat'. Choose review for critique or "
-                    "scoring, qna for investor-question practice, deck for "
-                    "creating or editing slides, and chat for greetings or "
-                    "general conversational investor advice. Return only the "
+                    "Classify the founder's request (in English or Arabic) as "
+                    "exactly one of 'deck', 'review', 'qna', or 'chat'. "
+                    "Choose 'review' for pitch critique, auditing, or scoring "
+                    "(e.g., 'قيم العرض', 'مراجعة العرض'); 'qna' for investor "
+                    "question practice or mock VC interviews (e.g., 'أسئلة مستثمرين', "
+                    "'مقابلة مستثمر'); 'deck' for creating or editing pitch slides "
+                    "(e.g., 'عرض استثماري', 'بيتش ديك', 'شرائح', 'عدل الشريحة'); "
+                    "and 'chat' for greetings, out-of-scope specialist questions, "
+                    "or general conversational investor advice. Return only the "
                     "structured classification.",
                 ),
-                ("human", user_request),
+                ("human", classifier_input),
             ],
             config=invoke_config,
         )
@@ -398,8 +506,7 @@ async def _retrieve_workspace_context(
         )
         return ""
     finally:
-        if ctx_var is not None and ctx_token is not None:
-            ctx_var.reset(ctx_token)
+        _reset_context_var(ctx_var, ctx_token)
 
 
 def _format_review_markdown(result: PitchScoreReport) -> str:
@@ -512,6 +619,7 @@ def _build_deliverable(
 
 
 _SPECIALIST_KEYWORDS = (
+    # English cross-domain keywords
     "cac",
     "customer acquisition cost",
     "burn rate",
@@ -525,11 +633,26 @@ _SPECIALIST_KEYWORDS = (
     "cold outreach",
     "outreach sequence",
     "sales prospecting",
+    # Arabic cross-domain keywords
+    "تسويق",
+    "مبيعات",
+    "تمويل",
+    "تكلفة العميل",
+    "تكلفة الاستحواذ",
+    "نموذج مالي",
+    "حرق الكاش",
+    "معدل الحرق",
+    "خطة تسويق",
+    "استراتيجية مبيعات",
+    "توقعات مالية",
+    "دراسة سوق",
+    "بحث سوق",
+    "حملة تسويقية",
 )
 
 
 def _asks_for_specialist(user_request: str) -> bool:
-    """Checks whether a chat request likely belongs to another specialist."""
+    """Checks whether a request in English or Arabic likely belongs to another specialist."""
     request_lower = user_request.lower()
     return any(keyword in request_lower for keyword in _SPECIALIST_KEYWORDS)
 
@@ -662,6 +785,434 @@ async def _check_specialist_availability(
         return None
 
 
+# ==============================================================================
+# Deterministic Finance Integration (Salma's Engine) & Bound Tools
+# ==============================================================================
+
+_CURRENCY_NUMBER = r"\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?:\s*(k|m|million|thousand)\b)?"
+
+_MARKET_CONTEXT_EXCLUSION_RE = re.compile(
+    r"\b(?:tam|sam|som|total\s+addressable\s+market|serviceable\s+(?:available|obtainable)\s+market|market\s+size)\b",
+    re.IGNORECASE,
+)
+
+_CASH_BALANCE_RE = re.compile(
+    rf"(?:"
+    rf"\bcash\s+(?:balance|on\s+hand|reserves|available|in\s+(?:the\s+)?bank)\b"
+    rf"|\bbank\s+balance\b"
+    rf"|\bcash(?!\s*(?:burn|flow|outflow|spend|expenses?|costs?|balance|on|reserves|available|in)\b)"
+    rf"|رصيد\s+الكاش|النقدية\s+المتاحة|السيولة\s+النقدية"
+    rf")(?:\s+(?:is|are|of|at|stands\s+at))?\s*[:=\-]?\s*{_CURRENCY_NUMBER}",
+    re.IGNORECASE,
+)
+
+_BURN_RATE_RE = re.compile(
+    rf"\b(?:monthly\s+(?:burn(?:\s+rate)?|expenses?|spend|costs?)|burn(?:\s+rate)?|net\s+burn|operating\s+(?:expenses?|costs?)|expenses?|spend|costs?|معدل\s+الحرق|حرق\s+شهري|المصروفات\s+الشهرية)\b(?:\s+(?:is|are|of|at))?\s*[:=\-]?\s*{_CURRENCY_NUMBER}",
+    re.IGNORECASE,
+)
+_MONTHLY_REVENUE_RE = re.compile(
+    rf"\b(?:mrr|monthly\s+(?:recurring\s+)?revenue|revenue|الإيرادات\s+الشهرية)\b(?:\s+(?:is|are|of|at))?\s*[:=\-]?\s*{_CURRENCY_NUMBER}",
+    re.IGNORECASE,
+)
+_CAC_RE = re.compile(
+    rf"\b(?:cac|customer\s+acquisition\s+cost|تكلفة\s+العميل|تكلفة\s+الاستحواذ)\b(?:\s+(?:is|are|of|at))?\s*[:=\-]?\s*{_CURRENCY_NUMBER}",
+    re.IGNORECASE,
+)
+_LTV_RE = re.compile(
+    rf"\b(?:ltv|lifetime\s+value|القيمة\s+الدائمة\s+للعميل)\b(?:\s+(?:is|are|of|at))?\s*[:=\-]?\s*{_CURRENCY_NUMBER}",
+    re.IGNORECASE,
+)
+_ARPU_RE = re.compile(
+    rf"\b(?:arpu|average\s+revenue\s+per\s+user|متوسط\s+العائد\s+لكل\s+مستخدم)\b(?:\s+(?:is|are|of|at))?\s*[:=\-]?\s*{_CURRENCY_NUMBER}",
+    re.IGNORECASE,
+)
+
+
+def _extract_labeled_amount(
+    pattern: re.Pattern[str],
+    text: str,
+) -> float | None:
+    """Finds the first labeled financial figure not directly modified by TAM/SAM/SOM terms."""
+    for match in pattern.finditer(text):
+        prefix_part = match.group(0).split(":")[0].split("=")[0]
+        if _MARKET_CONTEXT_EXCLUSION_RE.search(prefix_part):
+            continue
+        raw_num = match.group(1).replace(",", "")
+        suffix = (match.group(2) or "").lower()
+        try:
+            val = float(raw_num)
+        except ValueError:
+            continue
+        if suffix in {"k", "thousand"}:
+            val *= 1_000.0
+        elif suffix in {"m", "million"}:
+            val *= 1_000_000.0
+        return val
+    return None
+
+
+
+def _extract_financial_snapshot(combined_text: str) -> dict[str, float]:
+    """
+    Extracts strictly labeled financial metrics (`cash_balance`, `monthly_expenses`,
+    `monthly_revenue`, `cac`, `ltv`, `arpu`) while ignoring TAM/SAM/SOM market figures.
+    """
+    if not combined_text or not combined_text.strip():
+        return {}
+
+    snapshot: dict[str, float] = {}
+
+    cash_val = _extract_labeled_amount(_CASH_BALANCE_RE, combined_text)
+    if cash_val is not None:
+        snapshot["cash_balance"] = cash_val
+
+    burn_val = _extract_labeled_amount(_BURN_RATE_RE, combined_text)
+    if burn_val is not None:
+        snapshot["monthly_expenses"] = burn_val
+
+    mrr_val = _extract_labeled_amount(_MONTHLY_REVENUE_RE, combined_text)
+    if mrr_val is not None:
+        snapshot["monthly_revenue"] = mrr_val
+
+    cac_val = _extract_labeled_amount(_CAC_RE, combined_text)
+    if cac_val is not None:
+        snapshot["cac"] = cac_val
+
+    ltv_val = _extract_labeled_amount(_LTV_RE, combined_text)
+    if ltv_val is not None:
+        snapshot["ltv"] = ltv_val
+
+    arpu_val = _extract_labeled_amount(_ARPU_RE, combined_text)
+    if arpu_val is not None:
+        snapshot["arpu"] = arpu_val
+
+    return snapshot
+
+
+def _invoke_finance_engine_fn(fn: Callable[..., Any], kwargs: dict[str, Any]) -> Any:
+    """Calls a Salma finance engine function passing only accepted keyword args."""
+    sig = inspect.signature(fn)
+    accepts_kwargs = any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+    )
+    filtered = (
+        kwargs
+        if accepts_kwargs
+        else {k: v for k, v in kwargs.items() if k in sig.parameters}
+    )
+    return fn(**filtered)
+
+
+def _compute_deterministic_finance_notes(combined_text: str) -> str:
+    """
+    Extracts explicit numeric runway / unit-economics inputs from context and
+    computes verified metrics via Salma's deterministic engine (`calc_runway`,
+    `calc_unit_economics`) for the Financials slide or investor Q&A.
+    """
+    snapshot = _extract_financial_snapshot(combined_text)
+    if not snapshot:
+        return ""
+
+    cash_val = snapshot.get("cash_balance")
+    burn_val = snapshot.get("monthly_expenses")
+    mrr_val = snapshot.get("monthly_revenue", 0.0)
+    cac_val = snapshot.get("cac")
+    ltv_val = snapshot.get("ltv")
+    arpu_val = snapshot.get("arpu")
+
+    if cash_val is None and cac_val is None:
+        return ""
+
+    try:
+        engine_module = importlib.import_module("app.ai.agents.finance.engine")
+    except Exception:
+        return ""
+
+    notes: list[str] = []
+
+    if cash_val is not None and burn_val is not None and burn_val > 0:
+        calc_runway_fn = getattr(engine_module, "calc_runway", None)
+        if callable(calc_runway_fn):
+            try:
+                runway_res = _invoke_finance_engine_fn(
+                    calc_runway_fn,
+                    {
+                        "cash_balance": cash_val,
+                        "monthly_burn": burn_val,
+                        "monthly_expenses": burn_val,
+                        "monthly_revenue": mrr_val,
+                    },
+                )
+                notes.append(f"Deterministic Runway Calculation: {runway_res}")
+            except Exception:
+                logger.debug("calc_runway skipped on partial inputs.", exc_info=True)
+
+    if cac_val is not None and cac_val > 0 and (ltv_val is not None or arpu_val is not None):
+        calc_ue_fn = getattr(engine_module, "calc_unit_economics", None)
+        if callable(calc_ue_fn):
+            try:
+                ue_kwargs: dict[str, Any] = {"cac": cac_val}
+                if ltv_val is not None:
+                    ue_kwargs["ltv"] = ltv_val
+                if arpu_val is not None:
+                    ue_kwargs["arpu"] = arpu_val
+                    ue_kwargs["monthly_arpu"] = arpu_val
+                ue_res = _invoke_finance_engine_fn(calc_ue_fn, ue_kwargs)
+                notes.append(f"Deterministic Unit Economics Calculation: {ue_res}")
+            except Exception:
+                logger.debug(
+                    "calc_unit_economics skipped on partial inputs.", exc_info=True
+                )
+
+    return "\n".join(notes)
+
+
+def _wrap_finance_engine_tools() -> list[Any]:
+    """Loads Salma's `calc_runway` and `calc_unit_economics` as LangChain tools safely."""
+    wrapped_tools: list[Any] = []
+
+    for mod_name in ("app.ai.agents.finance.tools", "app.ai.agents.finance.agent"):
+        try:
+            mod = importlib.import_module(mod_name)
+            finance_tools = getattr(mod, "FINANCE_TOOLS", None) or ()
+            for item in finance_tools:
+                name = getattr(item, "name", "")
+                if name in {"calc_runway", "calc_unit_economics"}:
+                    wrapped_tools.append(item)
+            if wrapped_tools:
+                return wrapped_tools
+        except Exception:
+            continue
+
+    try:
+        engine_module = importlib.import_module("app.ai.agents.finance.engine")
+    except Exception:
+        return []
+
+    calc_runway_fn = getattr(engine_module, "calc_runway", None)
+    if callable(calc_runway_fn):
+
+        @tool("calc_runway")
+        def calc_runway_tool(
+            cash_balance: float,
+            monthly_burn: float,
+            monthly_revenue: float = 0.0,
+        ) -> str:
+            """Calculates deterministic cash runway in months from cash balance, monthly burn, and monthly revenue."""
+            res = _invoke_finance_engine_fn(
+                calc_runway_fn,
+                {
+                    "cash_balance": cash_balance,
+                    "monthly_burn": monthly_burn,
+                    "monthly_expenses": monthly_burn,
+                    "monthly_revenue": monthly_revenue,
+                },
+            )
+            return json.dumps(res, default=str) if not isinstance(res, str) else res
+
+        wrapped_tools.append(calc_runway_tool)
+
+    calc_ue_fn = getattr(engine_module, "calc_unit_economics", None)
+    if callable(calc_ue_fn):
+
+        @tool("calc_unit_economics")
+        def calc_unit_economics_tool(
+            cac: float,
+            arpu: float = 0.0,
+            gross_margin: float = 0.8,
+            monthly_churn_rate: float = 0.05,
+            ltv: float | None = None,
+        ) -> str:
+            """Calculates deterministic startup unit economics (LTV, LTV:CAC ratio, and CAC payback period)."""
+            payload: dict[str, Any] = {
+                "cac": cac,
+                "arpu": arpu,
+                "monthly_arpu": arpu,
+                "gross_margin": gross_margin,
+                "monthly_churn_rate": monthly_churn_rate,
+            }
+            if ltv is not None:
+                payload["ltv"] = ltv
+            res = _invoke_finance_engine_fn(calc_ue_fn, payload)
+            return json.dumps(res, default=str) if not isinstance(res, str) else res
+
+        wrapped_tools.append(calc_unit_economics_tool)
+
+    return wrapped_tools
+
+
+def _resolve_pitch_tools() -> list[Any]:
+    """Collects Youssef's local tools, shared web/workspace data tools, and Salma's calculators."""
+    tools: list[Any] = [
+        slide_outline_formatter_tool,
+        pitch_score_rubric_tool,
+    ]
+
+    tool_lookups = (
+        ("app.ai.tools.web_search", ("web_search_tool", "web_search")),
+        (
+            "app.ai.tools.database",
+            ("query_structured_workspace_data", "database_tool"),
+        ),
+        (
+            "app.ai.tools",
+            ("web_search_tool", "query_structured_workspace_data", "database_tool"),
+        ),
+    )
+
+    seen_names = {getattr(t, "name", None) or id(t) for t in tools}
+
+    for module_name, attr_names in tool_lookups:
+        try:
+            module = importlib.import_module(module_name)
+        except Exception:
+            continue
+
+        for attr_name in attr_names:
+            candidate = getattr(module, attr_name, None)
+            if candidate is None:
+                continue
+            tool_id = getattr(candidate, "name", None) or attr_name
+            if tool_id not in seen_names and (
+                callable(getattr(candidate, "ainvoke", None)) or callable(candidate)
+            ):
+                tools.append(candidate)
+                seen_names.add(tool_id)
+
+    for finance_tool in _wrap_finance_engine_tools():
+        tool_id = getattr(finance_tool, "name", None) or id(finance_tool)
+        if tool_id not in seen_names:
+            tools.append(finance_tool)
+            seen_names.add(tool_id)
+
+    return tools
+
+
+async def _execute_single_tool(
+    tool_obj: Any,
+    tool_args: dict[str, Any],
+    invoke_config: dict[str, Any],
+) -> str:
+    """Executes a bound LangChain tool or callable and serializes its output."""
+    ainvoke = getattr(tool_obj, "ainvoke", None)
+    if callable(ainvoke):
+        out = await ainvoke(tool_args, config=invoke_config)
+    elif callable(tool_obj):
+        if inspect.iscoroutinefunction(tool_obj):
+            out = await tool_obj(**tool_args)
+        else:
+            out = await asyncio.to_thread(tool_obj, **tool_args)
+            if inspect.isawaitable(out):
+                out = await out
+    else:
+        return "Tool is not executable."
+
+    if isinstance(out, str):
+        return out
+    try:
+        return json.dumps(out, default=str, ensure_ascii=False)
+    except TypeError:
+        return str(out)
+
+
+async def _run_pitch_tool_loop(
+    llm: Any,
+    messages: list[BaseMessage],
+    *,
+    invoke_config: dict[str, Any],
+    max_iterations: int = 3,
+    on_tool_start: Callable[[str], Awaitable[None]] | None = None,
+) -> list[BaseMessage]:
+    """
+    Runs a bounded tool-calling loop (`bind_tools`) so Youssef can gather live
+    competitor/market facts (`web_search`), structured workspace figures, or
+    deterministic financial metrics before final synthesis or schema generation.
+    """
+    bind_tools_fn = getattr(llm, "bind_tools", None)
+    if not callable(bind_tools_fn):
+        return messages
+
+    tools = _resolve_pitch_tools()
+    if not tools:
+        return messages
+
+    try:
+        bound_llm = bind_tools_fn(tools)
+    except Exception:
+        logger.debug("LLM does not support bind_tools; skipping tool loop.")
+        return messages
+
+    ainvoke_fn = getattr(bound_llm, "ainvoke", None)
+    if not (
+        inspect.iscoroutinefunction(ainvoke_fn)
+        or type(ainvoke_fn).__name__ == "AsyncMock"
+    ):
+        return messages
+
+    tools_by_name: dict[str, Any] = {}
+    for idx, t in enumerate(tools):
+        registered_name = getattr(t, "name", None)
+        if isinstance(registered_name, str) and registered_name:
+            tools_by_name[registered_name] = t
+        else:
+            tools_by_name[f"tool_{idx}"] = t
+
+    working_messages = list(messages)
+
+    try:
+        for _ in range(max_iterations):
+            ai_msg = await ainvoke_fn(working_messages, config=invoke_config)
+            tool_calls = getattr(ai_msg, "tool_calls", None) or []
+            if not tool_calls:
+                break
+
+            working_messages.append(ai_msg)
+            for tc in tool_calls:
+                tc_name = tc.get("name", "") if isinstance(tc, Mapping) else getattr(tc, "name", "")
+                tc_args = tc.get("args", {}) if isinstance(tc, Mapping) else getattr(tc, "args", {})
+                tc_id = tc.get("id", tc_name) if isinstance(tc, Mapping) else getattr(tc, "id", tc_name)
+
+                if on_tool_start is not None and tc_name:
+                    await on_tool_start(tc_name)
+
+                target_tool = tools_by_name.get(tc_name)
+                if target_tool is None:
+                    tool_output = f"Tool '{tc_name}' is unavailable in this workspace."
+                else:
+                    try:
+                        parsed_args = (
+                            json.loads(tc_args)
+                            if isinstance(tc_args, str)
+                            else dict(tc_args or {})
+                        )
+                        tool_output = await _execute_single_tool(
+                            target_tool,
+                            parsed_args,
+                            invoke_config,
+                        )
+                    except Exception as tool_exc:
+                        logger.warning(
+                            "Pitch tool %s failed: %s", tc_name, tool_exc
+                        )
+                        tool_output = f"Tool '{tc_name}' error: {tool_exc}"
+
+                working_messages.append(
+                    ToolMessage(
+                        content=tool_output,
+                        tool_call_id=str(tc_id),
+                        name=tc_name or None,
+                    )
+                )
+    except Exception:
+        logger.debug(
+            "Bounded pitch tool loop exited early; proceeding with base context.",
+            exc_info=True,
+        )
+        return messages
+
+    return working_messages
+
+
 def _response_content(response: Any) -> str:
     """Converts common LLM response content shapes into plain text."""
     content = getattr(response, "content", response)
@@ -684,85 +1235,40 @@ def _response_content(response: Any) -> str:
     return str(content)
 
 
-async def run_pitch_agent(
+def _build_pitch_messages(
+    *,
+    task: PitchTask,
     user_request: str,
-    workspace_id: str,
-    business_context: str = "",
-    brand_memory_context: str = "",
-    custom_instructions: str | None = None,
-    rag_retriever: (
-        Callable[..., Any]
-        | Callable[..., Awaitable[Any]]
-        | Any
-        | None
-    ) = None,
-    conversation_history: Sequence[BaseMessage] | None = None,
-    callbacks: list[Any] | None = None,
-) -> DeliverableDraft:
-    """
-    Runs Youssef's pitch workflow and returns a shared DeliverableDraft.
-
-    Args:
-        user_request: The founder's pitch-related request.
-        workspace_id: Required tenant identifier used to scope RAG retrieval.
-        business_context: Known company information for this request.
-        brand_memory_context: Retrieved or supplied brand voice and positioning.
-        custom_instructions: Optional workspace-specific instructions.
-        rag_retriever: Optional workspace-scoped retriever accepting query,
-            workspace_id, and top_k keyword arguments.
-        conversation_history: Earlier LangChain messages for follow-up requests.
-        callbacks: Optional LangChain callbacks. If omitted, Langfuse callbacks
-            are loaded automatically when available.
-
-    Returns:
-        A validated DeliverableDraft. Chat responses use deliverable_type
-        "chat_reply" and metadata indicating that they are not deliverables.
-
-    Raises:
-        ValueError: If the request or workspace identifier is empty.
-        RuntimeError: If structured LLM generation or output validation fails.
-    """
-    if not user_request or not user_request.strip():
-        raise ValueError("user_request must not be empty.")
-    if not workspace_id or not workspace_id.strip():
-        raise ValueError("workspace_id must not be empty.")
-
-    workspace_id = workspace_id.strip()
-    user_request = user_request.strip()
-
-    invoke_config = _make_invoke_config(
-        workspace_id=workspace_id,
-        callbacks=callbacks,
-    )
-    task = await _detect_pitch_intent(
-        user_request,
-        invoke_config=invoke_config,
-    )
-
-    retrieved_context = await _retrieve_workspace_context(
-        query=user_request,
-        workspace_id=workspace_id,
-        top_k=pitch_agent_config.rag_top_k,
-        rag_retriever=rag_retriever,
-        invoke_config=invoke_config,
-    )
-
+    business_context: str,
+    brand_memory_context: str,
+    custom_instructions: str | None,
+    retrieved_context: str,
+    conversation_history: Sequence[BaseMessage] | None,
+) -> list[BaseMessage]:
+    """Assembles SystemMessage, conversation history, heuristic baselines, and task prompt."""
     context_parts = [business_context.strip()] if business_context.strip() else []
     if custom_instructions and custom_instructions.strip():
         context_parts.append(
             "Workspace custom instructions:\n" + custom_instructions.strip()
         )
 
+    combined_raw = "\n\n".join(
+        part
+        for part in (user_request, business_context, retrieved_context)
+        if part and part.strip()
+    )
+    finance_notes = _compute_deterministic_finance_notes(combined_raw)
+    if finance_notes:
+        context_parts.append(
+            "Verified deterministic financial calculations (Salma Finance Engine):\n"
+            + finance_notes
+        )
+
     resolved_business_context = "\n\n".join(context_parts)
     resolved_retrieved_context = retrieved_context
 
     if task == "review":
-        review_material = "\n\n".join(
-            part
-            for part in (user_request, business_context, retrieved_context)
-            if part and part.strip()
-        )
-        baseline = score_pitch_text(review_material)
+        baseline = score_pitch_text(combined_raw)
         resolved_retrieved_context = "\n\n".join(
             part
             for part in (
@@ -787,20 +1293,89 @@ async def run_pitch_agent(
     )
 
     history = list(conversation_history or [])[-12:]
-    messages = [
+    return [
         SystemMessage(content=PITCH_SYSTEM_PROMPT),
         *history,
         HumanMessage(content=task_prompt),
     ]
 
+
+async def run_pitch_agent(
+    user_request: str,
+    workspace_id: str,
+    business_context: str = "",
+    brand_memory_context: str = "",
+    custom_instructions: str | None = None,
+    rag_retriever: (
+        Callable[..., Any]
+        | Callable[..., Awaitable[Any]]
+        | Any
+        | None
+    ) = None,
+    conversation_history: Sequence[BaseMessage] | None = None,
+    callbacks: list[Any] | None = None,
+) -> DeliverableDraft:
+    """
+    Runs Youssef's pitch workflow and returns a shared DeliverableDraft.
+
+    Never crashes on LLM generation errors: catches unexpected runtime errors,
+    logs them, and returns a localized polite `chat_reply` DeliverableDraft with
+    `metadata["error"] = True`.
+    """
+    if not user_request or not user_request.strip():
+        raise ValueError("user_request must not be empty.")
+    if not workspace_id or not workspace_id.strip():
+        raise ValueError("workspace_id must not be empty.")
+
+    workspace_id = workspace_id.strip()
+    user_request = user_request.strip()
+
+    ws_ctx_var, ws_ctx_token = _set_active_workspace_ctx(workspace_id)
+    task: PitchTask = "chat"
     try:
+        invoke_config = _make_invoke_config(
+            workspace_id=workspace_id,
+            callbacks=callbacks,
+        )
+        task = await _detect_pitch_intent(
+            user_request,
+            invoke_config=invoke_config,
+            conversation_history=conversation_history,
+        )
+
+        retrieved_context = await _retrieve_workspace_context(
+            query=user_request,
+            workspace_id=workspace_id,
+            top_k=pitch_agent_config.rag_top_k,
+            rag_retriever=rag_retriever,
+            invoke_config=invoke_config,
+        )
+
+        messages = _build_pitch_messages(
+            task=task,
+            user_request=user_request,
+            business_context=business_context,
+            brand_memory_context=brand_memory_context,
+            custom_instructions=custom_instructions,
+            retrieved_context=retrieved_context,
+            conversation_history=conversation_history,
+        )
+
         llm = get_llm(
+            provider=pitch_agent_config.provider,
+            model_name=pitch_agent_config.model_name,
             temperature=pitch_agent_config.temperature,
             max_tokens=pitch_agent_config.max_tokens,
         )
 
+        enriched_messages = await _run_pitch_tool_loop(
+            llm,
+            messages,
+            invoke_config=invoke_config,
+        )
+
         if task == "chat":
-            response = await llm.ainvoke(messages, config=invoke_config)
+            response = await llm.ainvoke(enriched_messages, config=invoke_config)
             marketplace_card = await _check_specialist_availability(
                 user_request,
                 invoke_config=invoke_config,
@@ -824,7 +1399,7 @@ async def run_pitch_agent(
         schema = _PITCH_OUTPUT_SCHEMAS[task]
         structured_llm = llm.with_structured_output(schema)
         raw_result = await structured_llm.ainvoke(
-            messages,
+            enriched_messages,
             config=invoke_config,
         )
 
@@ -834,17 +1409,222 @@ async def run_pitch_agent(
             else schema.model_validate(raw_result)
         )
         return _build_deliverable(task, result)
-    except Exception as exc:
+    except Exception:
         logger.error(
-            "Pitch agent failed during structured generation for task %s "
-            "in workspace %s.",
+            "Pitch agent failed during generation for task %s in workspace %s.",
             task,
             workspace_id,
             exc_info=True,
         )
-        raise RuntimeError(
-            f"Pitch generation failed for task {task!r}."
-        ) from exc
+        return DeliverableDraft(
+            title="Pitch Advisor",
+            deliverable_type="chat_reply",
+            content=_pitch_error_fallback_reply(user_request),
+            summary="Temporary service issue.",
+            metadata={
+                "task": task,
+                "is_deliverable": False,
+                "error": True,
+            },
+        )
+    finally:
+        _reset_context_var(ws_ctx_var, ws_ctx_token)
+
+
+async def stream_pitch_agent(
+    user_request: str,
+    workspace_id: str,
+    business_context: str = "",
+    brand_memory_context: str = "",
+    custom_instructions: str | None = None,
+    rag_retriever: (
+        Callable[..., Any]
+        | Callable[..., Awaitable[Any]]
+        | Any
+        | None
+    ) = None,
+    conversation_history: Sequence[BaseMessage] | None = None,
+    callbacks: list[Any] | None = None,
+) -> AsyncGenerator[dict[str, Any], None]:
+    """
+    Streams Youssef's execution stages, tool calls, live LLM tokens, and final
+    `DeliverableDraft` result matching `stream_sales_agent` and `ChatController`.
+    """
+    if not user_request or not user_request.strip():
+        raise ValueError("user_request must not be empty.")
+    if not workspace_id or not workspace_id.strip():
+        raise ValueError("workspace_id must not be empty.")
+
+    workspace_id = workspace_id.strip()
+    user_request = user_request.strip()
+
+    ws_ctx_var, ws_ctx_token = _set_active_workspace_ctx(workspace_id)
+    task: PitchTask = "chat"
+    streamed_chunks: list[str] = []
+
+    try:
+        yield {
+            "event": "status",
+            "data": {
+                "stage": "rag",
+                "message": "Searching workspace documents & pitch playbooks...",
+            },
+        }
+
+        invoke_config = _make_invoke_config(
+            workspace_id=workspace_id,
+            callbacks=callbacks,
+        )
+        task = await _detect_pitch_intent(
+            user_request,
+            invoke_config=invoke_config,
+            conversation_history=conversation_history,
+        )
+
+        retrieved_context = await _retrieve_workspace_context(
+            query=user_request,
+            workspace_id=workspace_id,
+            top_k=pitch_agent_config.rag_top_k,
+            rag_retriever=rag_retriever,
+            invoke_config=invoke_config,
+        )
+
+        messages = _build_pitch_messages(
+            task=task,
+            user_request=user_request,
+            business_context=business_context,
+            brand_memory_context=brand_memory_context,
+            custom_instructions=custom_instructions,
+            retrieved_context=retrieved_context,
+            conversation_history=conversation_history,
+        )
+
+        llm = get_llm(
+            provider=pitch_agent_config.provider,
+            model_name=pitch_agent_config.model_name,
+            temperature=pitch_agent_config.temperature,
+            max_tokens=pitch_agent_config.max_tokens,
+        )
+
+        tool_events: list[str] = []
+
+        async def _record_tool(tool_name: str) -> None:
+            tool_events.append(tool_name)
+
+        enriched_messages = await _run_pitch_tool_loop(
+            llm,
+            messages,
+            invoke_config=invoke_config,
+            on_tool_start=_record_tool,
+        )
+
+        for tool_name in tool_events:
+            yield {
+                "event": "status",
+                "data": {
+                    "stage": "tool",
+                    "tool": tool_name,
+                    "message": f"Running {tool_name}...",
+                },
+            }
+
+        yield {
+            "event": "status",
+            "data": {
+                "stage": "thinking",
+                "message": "Youssef is crafting your investor response...",
+            },
+        }
+
+        if task == "chat":
+            astream_fn = getattr(llm, "astream", None)
+            if callable(astream_fn) and inspect.isasyncgenfunction(astream_fn):
+                async for chunk in astream_fn(enriched_messages, config=invoke_config):
+                    piece = _response_content(chunk)
+                    if piece:
+                        streamed_chunks.append(piece)
+                        yield {"event": "token", "data": {"text": piece}}
+                full_reply = "".join(streamed_chunks).strip()
+            else:
+                response = await llm.ainvoke(enriched_messages, config=invoke_config)
+                full_reply = _response_content(response).strip()
+                if full_reply:
+                    streamed_chunks.append(full_reply)
+                    yield {"event": "token", "data": {"text": full_reply}}
+
+            marketplace_card = await _check_specialist_availability(
+                user_request,
+                invoke_config=invoke_config,
+            )
+
+            metadata: dict[str, Any] = {
+                "task": "chat",
+                "is_deliverable": False,
+            }
+            if marketplace_card is not None:
+                metadata["marketplace_upsell"] = marketplace_card
+
+            draft = DeliverableDraft(
+                title="Pitch Advisor",
+                deliverable_type="chat_reply",
+                content=full_reply,
+                summary="Conversational investor-pitch advice.",
+                metadata=metadata,
+            )
+            yield {"event": "result", "data": draft}
+            return
+
+        schema = _PITCH_OUTPUT_SCHEMAS[task]
+        structured_llm = llm.with_structured_output(schema)
+        raw_result = await structured_llm.ainvoke(
+            enriched_messages,
+            config=invoke_config,
+        )
+
+        result = (
+            raw_result
+            if isinstance(raw_result, schema)
+            else schema.model_validate(raw_result)
+        )
+        draft = _build_deliverable(task, result)
+
+        words = draft.content.split(" ")
+        for idx in range(0, len(words), 6):
+            piece = " ".join(words[idx : idx + 6]) + (
+                " " if idx + 6 < len(words) else ""
+            )
+            streamed_chunks.append(piece)
+            yield {"event": "token", "data": {"text": piece}}
+            await asyncio.sleep(0.005)
+
+        yield {"event": "result", "data": draft}
+    except Exception:
+        logger.error(
+            "Pitch agent streaming failed for task %s in workspace %s.",
+            task,
+            workspace_id,
+            exc_info=True,
+        )
+        fallback_text = _pitch_error_fallback_reply(user_request)
+        if not streamed_chunks:
+            yield {"event": "token", "data": {"text": fallback_text}}
+
+        yield {
+            "event": "result",
+            "data": DeliverableDraft(
+                title="Pitch Advisor",
+                deliverable_type="chat_reply",
+                content="".join(streamed_chunks).strip() or fallback_text,
+                summary="Temporary service issue.",
+                metadata={
+                    "task": task,
+                    "is_deliverable": False,
+                    "error": True,
+                },
+            ),
+        }
+    finally:
+        _reset_context_var(ws_ctx_var, ws_ctx_token)
 
 
 def _message_text(message: Any) -> str:

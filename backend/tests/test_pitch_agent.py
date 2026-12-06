@@ -1,10 +1,13 @@
 """
 Unit Tests for Pitch Advisor Agent (Youssef)
 --------------------------------------------
-Validates Youssef's tools, task intent detection, workspace-scoped and global
-agent retrieval, RAG sentinel filtering, catalog context propagation,
-conversation history, deliverable structures, supervisor specialist upsells,
-and LangGraph pitch_node execution across both local and OrchestratorState.
+Validates Youssef's configuration, tools, English & Arabic intent detection,
+workspace-scoped and global agent retrieval, RAG sentinel filtering, catalog &
+workspace ContextVar propagation, conversation history, bounded tool-calling
+loop, TAM-excluded financial snapshot extraction & Salma deterministic finance
+calculator integration, graceful LLM error fallbacks, real-time SSE streaming
+(`stream_pitch_agent`), supervisor specialist upsells, and LangGraph
+`pitch_node` execution.
 """
 
 import asyncio
@@ -15,17 +18,25 @@ from contextvars import ContextVar
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import (
+    AIMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 
 from app.ai.agents.pitch.agent import (
     _check_specialist_availability,
+    _compute_deterministic_finance_notes,
     _detect_pitch_intent,
+    _extract_financial_snapshot,
     _fallback_pitch_intent,
     _retrieve_workspace_context,
     pitch_node,
     run_pitch_agent,
+    stream_pitch_agent,
 )
-from app.ai.agents.pitch.config import pitch_agent_config
+from app.ai.agents.pitch.config import PitchAgentConfig, pitch_agent_config
 from app.ai.agents.pitch.schemas import (
     PitchDeckDeliverable,
     PitchScoreReport,
@@ -39,6 +50,19 @@ from app.ai.agents.pitch.tools import (
 )
 from app.ai.schemas.common import DeliverableDraft
 from app.enums.deliverable_type import DeliverableType
+
+
+# ==============================================================================
+# 0. Pitch Agent Configuration Tests (Upgrade 1)
+# ==============================================================================
+
+def test_pitch_agent_config_uses_auto_provider_and_model():
+    """Verifies deprecated llama3-70b-8192 is replaced with 'auto' defaults."""
+    fresh_cfg = PitchAgentConfig()
+    assert fresh_cfg.provider == "auto"
+    assert fresh_cfg.model_name is None
+    assert pitch_agent_config.provider == "auto"
+    assert pitch_agent_config.model_name is None
 
 
 # ==============================================================================
@@ -108,21 +132,37 @@ def test_pitch_score_rubric_weak_pitch():
 
 
 # ==============================================================================
-# 3. Pitch Intent Detection Tests
+# 3. Pitch Intent Detection Tests (English & Arabic — Upgrade 3)
 # ==============================================================================
 
 def test_fallback_pitch_intent_keywords_and_default():
+    # English prompts
     assert _fallback_pitch_intent("Create an investor pitch deck") == "deck"
     assert _fallback_pitch_intent("Review and score my pitch") == "review"
     assert _fallback_pitch_intent("Help me practice investor Q&A questions") == "qna"
     assert _fallback_pitch_intent("Help me with my startup") == "chat"
 
+    # Arabic prompts
+    assert _fallback_pitch_intent("اعمل عرض استثماري لشركتي") == "deck"
+    assert _fallback_pitch_intent("عايز اجهز بيتش ديك من 10 شرائح") == "deck"
+    assert _fallback_pitch_intent("عدل الشريحة الخامسة بالأرقام الجديدة") == "deck"
+    assert _fallback_pitch_intent("قيم العرض الاستثماري ده") == "review"
+    assert _fallback_pitch_intent("مراجعة العرض قبل الاجتماع") == "review"
+    assert _fallback_pitch_intent("عايز اتدرب على أسئلة المستثمرين") == "qna"
+    assert _fallback_pitch_intent("محاكاة مقابلة مستثمر") == "qna"
+    assert _fallback_pitch_intent("أهلاً يوسف، إزيك؟") == "chat"
 
-def test_detect_pitch_intent_mocked_llm():
+
+def test_detect_pitch_intent_mocked_llm_and_history_cues():
     mock_llm = MagicMock()
     mock_classifier = MagicMock()
     mock_classifier.ainvoke = AsyncMock(return_value={"task": "qna"})
     mock_llm.with_structured_output.return_value = mock_classifier
+
+    history = [
+        HumanMessage(content="نجهز لاجتماع مستثمرين الأسبوع القادم."),
+        AIMessage(content="ممتاز، هل تحب نتدرب على الأسئلة الصعبة؟"),
+    ]
 
     async def _run():
         with patch(
@@ -130,20 +170,29 @@ def test_detect_pitch_intent_mocked_llm():
             return_value=mock_llm,
         ) as mock_get_llm:
             result = await _detect_pitch_intent(
-                "Help me practice for an investor meeting",
+                "أيوه يلا نبدأ التدريب",
                 invoke_config={"callbacks": []},
+                conversation_history=history,
             )
             return result, mock_get_llm
 
     result, mock_get_llm = asyncio.run(_run())
 
     assert result == "qna"
-    mock_get_llm.assert_called_once()
+    mock_get_llm.assert_called_once_with(
+        provider=pitch_agent_config.provider,
+        model_name=pitch_agent_config.model_name,
+        temperature=0.0,
+        max_tokens=128,
+        with_fallback=False,
+    )
     mock_classifier.ainvoke.assert_awaited_once()
+    classifier_messages = mock_classifier.ainvoke.call_args[0][0]
+    assert "نجهز لاجتماع مستثمرين الأسبوع القادم." in classifier_messages[1][1]
 
 
 # ==============================================================================
-# 4. Workspace-Scoped & Global Agent RAG Isolation
+# 4. Workspace-Scoped, Global Agent RAG & ContextVar Isolation (Upgrade 1)
 # ==============================================================================
 
 def test_retrieve_workspace_context_discards_other_workspace_chunks():
@@ -257,6 +306,51 @@ def test_retrieve_workspace_context_sets_and_resets_catalog_id_ctx():
     assert result == "Grounded global pitch playbook guidance."
     assert observed_catalog_ids == [expected_catalog_id]
     assert temp_ctx.get() is None
+
+
+def test_run_pitch_agent_sets_and_resets_active_workspace_id_ctx():
+    """Verifies active_workspace_id_ctx is bound during run_pitch_agent and reset after."""
+    observed_workspaces = []
+    temp_ws_ctx: ContextVar[str | None] = ContextVar(
+        "active_workspace_id_ctx", default=None
+    )
+    rag_module = importlib.import_module("app.ai.tools.rag_tool")
+
+    mock_llm = MagicMock()
+
+    async def fake_ainvoke(messages, config=None):
+        observed_workspaces.append(temp_ws_ctx.get())
+        return AIMessage(content="Focus your opening slide on the customer pain.")
+
+    mock_llm.ainvoke = AsyncMock(side_effect=fake_ainvoke)
+
+    assert temp_ws_ctx.get() is None
+
+    with patch.object(
+        rag_module,
+        "active_workspace_id_ctx",
+        temp_ws_ctx,
+        create=True,
+    ):
+        with patch(
+            "app.ai.agents.pitch.agent._detect_pitch_intent",
+            new=AsyncMock(return_value="chat"),
+        ):
+            with patch(
+                "app.ai.agents.pitch.agent.get_llm",
+                return_value=mock_llm,
+            ):
+                draft = asyncio.run(
+                    run_pitch_agent(
+                        user_request="Give me a quick tip on my opening slide.",
+                        workspace_id="ws_tenant_999",
+                        callbacks=[],
+                    )
+                )
+
+    assert draft.deliverable_type == "chat_reply"
+    assert observed_workspaces == ["ws_tenant_999"]
+    assert temp_ws_ctx.get() is None
 
 
 # ==============================================================================
@@ -426,12 +520,327 @@ def test_pitch_agent_mock_execution(
     assert result.metadata["task"] == task
     assert result.metadata["structured_output"] == structured_result.model_dump()
 
-    mock_get_llm.assert_called_once()
+    mock_get_llm.assert_called_once_with(
+        provider=pitch_agent_config.provider,
+        model_name=pitch_agent_config.model_name,
+        temperature=pitch_agent_config.temperature,
+        max_tokens=pitch_agent_config.max_tokens,
+    )
     mock_llm.with_structured_output.assert_called_once()
 
 
 # ==============================================================================
-# 7. Conversation History, Chat Upsell & LangGraph Node Execution
+# 7. Graceful LLM Error Handling (Upgrade 2)
+# ==============================================================================
+
+@pytest.mark.parametrize(
+    ("user_request", "expected_substring"),
+    [
+        (
+            "Create a seed investor pitch deck",
+            "Sorry, a temporary issue occurred",
+        ),
+        (
+            "اعمل عرض استثماري لشركتي الناشئة",
+            "عذراً، حدثت مشكلة مؤقتة",
+        ),
+    ],
+)
+def test_run_pitch_agent_graceful_llm_error_fallback(
+    user_request,
+    expected_substring,
+):
+    """Ensures LLM failures return a polite localized chat_reply instead of raising RuntimeError."""
+    mock_llm = MagicMock()
+    mock_structured_llm = MagicMock()
+    mock_structured_llm.ainvoke = AsyncMock(
+        side_effect=RuntimeError("Upstream provider 503 overloaded")
+    )
+    mock_llm.with_structured_output.return_value = mock_structured_llm
+
+    async def _run():
+        with patch(
+            "app.ai.agents.pitch.agent._detect_pitch_intent",
+            new=AsyncMock(return_value="deck"),
+        ):
+            with patch(
+                "app.ai.agents.pitch.agent.get_llm",
+                return_value=mock_llm,
+            ):
+                return await run_pitch_agent(
+                    user_request=user_request,
+                    workspace_id="ws_error_test",
+                    callbacks=[],
+                )
+
+    result = asyncio.run(_run())
+
+    assert isinstance(result, DeliverableDraft)
+    assert result.deliverable_type == "chat_reply"
+    assert expected_substring in result.content
+    assert result.metadata["task"] == "deck"
+    assert result.metadata["is_deliverable"] is False
+    assert result.metadata["error"] is True
+
+
+# ==============================================================================
+# 8. Tool-Calling Loop & Deterministic Finance Calculators (Upgrades 5 & 6)
+# ==============================================================================
+
+def test_pitch_agent_bounded_tool_calling_loop():
+    """Verifies bind_tools executes requested tools using their registered `.name`."""
+    mock_llm = MagicMock()
+    mock_bound_llm = MagicMock()
+
+    tool_call_msg = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "id": "call_slide_fmt_1",
+                "name": slide_outline_formatter_tool.name,
+                "args": {
+                    "raw_notes": "## Problem\n- Manual reporting wastes 10h/week."
+                },
+            }
+        ],
+    )
+    done_thinking_msg = AIMessage(content="Formatted slide outline ready.")
+    mock_bound_llm.ainvoke = AsyncMock(
+        side_effect=[tool_call_msg, done_thinking_msg]
+    )
+    mock_llm.bind_tools.return_value = mock_bound_llm
+
+    mock_structured_llm = MagicMock()
+    mock_structured_llm.ainvoke = AsyncMock(return_value=_make_pitch_deck())
+    mock_llm.with_structured_output.return_value = mock_structured_llm
+
+    async def _run():
+        with patch(
+            "app.ai.agents.pitch.agent._detect_pitch_intent",
+            new=AsyncMock(return_value="deck"),
+        ):
+            with patch(
+                "app.ai.agents.pitch.agent.get_llm",
+                return_value=mock_llm,
+            ):
+                return await run_pitch_agent(
+                    user_request="Turn my notes into a pitch deck.",
+                    workspace_id="ws_tools_1",
+                    callbacks=[],
+                )
+
+    result = asyncio.run(_run())
+
+    assert result.title == "Acme Seed Pitch Deck"
+    assert mock_bound_llm.ainvoke.await_count == 2
+    mock_structured_llm.ainvoke.assert_awaited_once()
+
+    final_messages = mock_structured_llm.ainvoke.call_args[0][0]
+    tool_messages = [m for m in final_messages if isinstance(m, ToolMessage)]
+    assert len(tool_messages) == 1
+    assert tool_messages[0].tool_call_id == "call_slide_fmt_1"
+    assert tool_messages[0].name == slide_outline_formatter_tool.name
+    assert "Formatted 1 slide" in tool_messages[0].content
+
+
+def test_extract_financial_snapshot_ignores_tam_sam_som_market_numbers():
+    """Ensures TAM/SAM/SOM market numbers are never misclassified as expenses or cash."""
+    market_only_text = (
+        "Our Total Addressable Market (TAM) is $20,000,000, SAM is $5,000,000, "
+        "and SOM is $1,200,000 across MENA SaaS."
+    )
+    assert _extract_financial_snapshot(market_only_text) == {}
+
+    mixed_text = (
+        "TAM: $20,000,000, SAM: $5,000,000, SOM: $1,200,000. "
+        "Cash balance: $240,000, Monthly burn rate: $20,000, MRR: $5,000, "
+        "CAC: $150, LTV: $900."
+    )
+    snapshot = _extract_financial_snapshot(mixed_text)
+    assert snapshot == {
+        "cash_balance": 240_000.0,
+        "monthly_expenses": 20_000.0,
+        "monthly_revenue": 5_000.0,
+        "cac": 150.0,
+        "ltv": 900.0,
+    }
+
+
+def test_deterministic_finance_calculators_injected_into_prompt():
+    """Verifies Salma's calc_runway and calc_unit_economics populate Financials context
+    while ignoring TAM/SAM/SOM market numbers."""
+    fake_finance_engine = types.ModuleType("app.ai.agents.finance.engine")
+
+    def fake_calc_runway(
+        cash_balance: float,
+        monthly_burn: float,
+        monthly_revenue: float = 0.0,
+    ):
+        net_burn = monthly_burn - monthly_revenue
+        months = round(cash_balance / net_burn, 1)
+        return {"runway_months": months, "net_burn": net_burn}
+
+    def fake_calc_unit_economics(
+        cac: float,
+        ltv: float = 0.0,
+        arpu: float = 0.0,
+    ):
+        ratio = round(ltv / cac, 2)
+        return {"ltv_cac_ratio": ratio, "ltv": ltv, "cac": cac}
+
+    fake_finance_engine.calc_runway = fake_calc_runway
+    fake_finance_engine.calc_unit_economics = fake_calc_unit_economics
+
+    context_text = (
+        "TAM: $20,000,000, SAM: $5,000,000. "
+        "Cash balance: $240,000, Monthly burn rate: $20,000, MRR: $5,000, "
+        "CAC: $150, LTV: $900."
+    )
+
+    with patch.dict(
+        sys.modules,
+        {"app.ai.agents.finance.engine": fake_finance_engine},
+    ):
+        notes = _compute_deterministic_finance_notes(context_text)
+
+        assert "Deterministic Runway Calculation:" in notes
+        assert "'runway_months': 16.0" in notes
+        assert "Deterministic Unit Economics Calculation:" in notes
+        assert "'ltv_cac_ratio': 6.0" in notes
+
+        # Also verify run_pitch_agent injects these verified metrics into the prompt
+        mock_llm = MagicMock()
+        mock_structured_llm = MagicMock()
+        mock_structured_llm.ainvoke = AsyncMock(return_value=_make_pitch_deck())
+        mock_llm.with_structured_output.return_value = mock_structured_llm
+
+        async def _run():
+            with patch(
+                "app.ai.agents.pitch.agent._detect_pitch_intent",
+                new=AsyncMock(return_value="deck"),
+            ):
+                with patch(
+                    "app.ai.agents.pitch.agent.get_llm",
+                    return_value=mock_llm,
+                ):
+                    return await run_pitch_agent(
+                        user_request="Build a pitch deck including our Financials slide.",
+                        workspace_id="ws_fin_pitch",
+                        business_context=context_text,
+                        callbacks=[],
+                    )
+
+        asyncio.run(_run())
+
+    sent_messages = mock_structured_llm.ainvoke.call_args[0][0]
+    prompt_body = sent_messages[-1].content
+    assert "Verified deterministic financial calculations (Salma Finance Engine):" in prompt_body
+    assert "'runway_months': 16.0" in prompt_body
+    assert "'ltv_cac_ratio': 6.0" in prompt_body
+
+
+# ==============================================================================
+# 9. Real-Time Streaming (`stream_pitch_agent` — Upgrade 4)
+# ==============================================================================
+
+def test_stream_pitch_agent_chat_mode_yields_status_tokens_and_result():
+    """Verifies stream_pitch_agent yields status, live LLM tokens, and DeliverableDraft result."""
+    mock_llm = MagicMock()
+
+    async def fake_astream(messages, config=None):
+        yield AIMessage(content="Lead with ")
+        yield AIMessage(content="your strongest traction metric.")
+
+    mock_llm.astream = fake_astream
+
+    async def _collect():
+        events = []
+        with patch(
+            "app.ai.agents.pitch.agent._detect_pitch_intent",
+            new=AsyncMock(return_value="chat"),
+        ):
+            with patch(
+                "app.ai.agents.pitch.agent.get_llm",
+                return_value=mock_llm,
+            ):
+                async for ev in stream_pitch_agent(
+                    user_request="How should I open my seed pitch?",
+                    workspace_id="ws_stream_chat",
+                    callbacks=[],
+                ):
+                    events.append(ev)
+        return events
+
+    events = asyncio.run(_collect())
+
+    status_stages = [
+        ev["data"]["stage"] for ev in events if ev["event"] == "status"
+    ]
+    tokens = [ev["data"]["text"] for ev in events if ev["event"] == "token"]
+    results = [ev["data"] for ev in events if ev["event"] == "result"]
+
+    assert "rag" in status_stages
+    assert "thinking" in status_stages
+    assert tokens == ["Lead with ", "your strongest traction metric."]
+    assert len(results) == 1
+    assert isinstance(results[0], DeliverableDraft)
+    assert results[0].deliverable_type == "chat_reply"
+    assert results[0].content == "Lead with your strongest traction metric."
+
+
+def test_stream_pitch_agent_deck_mode_streams_deliverable_and_resets_ctx():
+    """Verifies stream_pitch_agent streams structured deck chunks and resets workspace ctx."""
+    mock_llm = MagicMock()
+    mock_structured_llm = MagicMock()
+    mock_structured_llm.ainvoke = AsyncMock(return_value=_make_pitch_deck())
+    mock_llm.with_structured_output.return_value = mock_structured_llm
+
+    temp_ws_ctx: ContextVar[str | None] = ContextVar(
+        "active_workspace_id_ctx", default=None
+    )
+    rag_module = importlib.import_module("app.ai.tools.rag_tool")
+
+    async def _collect():
+        events = []
+        with patch.object(
+            rag_module,
+            "active_workspace_id_ctx",
+            temp_ws_ctx,
+            create=True,
+        ):
+            with patch(
+                "app.ai.agents.pitch.agent._detect_pitch_intent",
+                new=AsyncMock(return_value="deck"),
+            ):
+                with patch(
+                    "app.ai.agents.pitch.agent.get_llm",
+                    return_value=mock_llm,
+                ):
+                    async for ev in stream_pitch_agent(
+                        user_request="Create a seed pitch deck.",
+                        workspace_id="ws_stream_deck",
+                        callbacks=[],
+                    ):
+                        events.append(ev)
+        return events
+
+    events = asyncio.run(_collect())
+
+    tokens = [ev["data"]["text"] for ev in events if ev["event"] == "token"]
+    results = [ev["data"] for ev in events if ev["event"] == "result"]
+
+    assert "".join(tokens).strip() == (
+        "# Acme Seed Pitch Deck\n\nAutomating reporting for growing teams."
+    )
+    assert len(results) == 1
+    assert isinstance(results[0], DeliverableDraft)
+    assert results[0].deliverable_type == DeliverableType.PITCH_DECK.value
+    assert results[0].metadata["task"] == "deck"
+    assert temp_ws_ctx.get() is None
+
+
+# ==============================================================================
+# 10. Conversation History, Chat Upsell & LangGraph Node Execution
 # ==============================================================================
 
 def test_pitch_agent_includes_conversation_history():
@@ -483,8 +892,17 @@ def test_pitch_agent_includes_conversation_history():
     assert "Update slide 5 with those traction numbers." in sent_messages[-1].content
 
 
-def test_check_specialist_availability_resolves_from_supervisor_module():
-    """Verifies specialist tool lookup in supervisor.py and marketplace_upsell parsing."""
+@pytest.mark.parametrize(
+    "cross_domain_prompt",
+    [
+        "Can you build a financial model and calculate CAC?",
+        "محتاج اعمل نموذج مالي واحسب تكلفة العميل ومعدل الحرق",
+    ],
+)
+def test_check_specialist_availability_resolves_from_supervisor_module(
+    cross_domain_prompt,
+):
+    """Verifies English & Arabic specialist tool lookup in supervisor.py."""
     expected_upsell = {
         "agent": "salma_finance",
         "title": "Financial Modeling Specialist",
@@ -510,14 +928,14 @@ def test_check_specialist_availability_resolves_from_supervisor_module():
     ):
         card = asyncio.run(
             _check_specialist_availability(
-                "Can you build a financial model and calculate CAC?",
+                cross_domain_prompt,
                 invoke_config={"callbacks": []},
             )
         )
 
     assert card == expected_upsell
     fake_specialist_tool.ainvoke.assert_awaited_once_with(
-        {"query": "Can you build a financial model and calculate CAC?"},
+        {"query": cross_domain_prompt},
         config={"callbacks": []},
     )
 
@@ -677,7 +1095,7 @@ def test_pitch_node_orchestrator_state_and_deliverable():
 
 
 # ==============================================================================
-# 8. Pitch Agent Input Validation
+# 11. Pitch Agent Input Validation
 # ==============================================================================
 
 def test_pitch_agent_empty_user_request_raises_value_error():
