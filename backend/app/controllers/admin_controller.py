@@ -167,6 +167,12 @@ async def get_or_create_platform_config() -> PlatformConfig:
     if cfg is None:
         cfg = PlatformConfig(config_key="global")
         await cfg.insert()
+    from app.rag.configuration.runtime_policy import update_runtime_rag_policy
+
+    update_runtime_rag_policy(
+        rag_top_k=cfg.rag_top_k,
+        max_vault_storage_mb=cfg.max_vault_storage_mb,
+    )
     return cfg
 
 
@@ -811,6 +817,9 @@ class AdminController:
         cfg.announcement_message = payload.announcement_message
         cfg.updated_at = utc_now()
         await cfg.save()
+        from app.rag.configuration.runtime_policy import update_runtime_rag_policy
+
+        update_runtime_rag_policy(max_vault_storage_mb=cfg.max_vault_storage_mb)
 
         await record_audit(
             actor=admin_user.email,
@@ -839,6 +848,12 @@ class AdminController:
             setattr(cfg, field_name, value)
         cfg.updated_at = utc_now()
         await cfg.save()
+        from app.rag.configuration.runtime_policy import update_runtime_rag_policy
+
+        update_runtime_rag_policy(
+            rag_top_k=cfg.rag_top_k,
+            max_vault_storage_mb=cfg.max_vault_storage_mb,
+        )
 
         await record_audit(
             actor=admin_user.email,

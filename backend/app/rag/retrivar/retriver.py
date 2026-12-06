@@ -1,4 +1,5 @@
 import logging
+import re
 from functools import lru_cache
 from typing import List, Optional, Dict, Any
 from langchain_core.documents import Document
@@ -10,6 +11,28 @@ from app.rag.retrivar.vector_store import get_vector_store
 from app.rag.configuration.settings import settings
 
 logger = logging.getLogger(__name__)
+
+_ARABIC_DIACRITICS_RE = re.compile(r"[\u0617-\u061A\u064B-\u0652\u0670]")
+_TOKEN_RE = re.compile(r"[a-z0-9\u0600-\u06ff_]+", re.IGNORECASE)
+
+
+def tokenize_text_for_bm25(text: str) -> List[str]:
+    """
+    Normalizes Arabic/English text and strips punctuation so BM25 lexical matching
+    works reliably for Arabic script variants and punctuated technical terms.
+    """
+    if not text:
+        return []
+    normalized = _ARABIC_DIACRITICS_RE.sub("", text.lower())
+    normalized = (
+        normalized.replace("أ", "ا")
+        .replace("إ", "ا")
+        .replace("آ", "ا")
+        .replace("ٱ", "ا")
+        .replace("ى", "ي")
+        .replace("ة", "ه")
+    )
+    return _TOKEN_RE.findall(normalized)
 
 
 # ---------------------------------------------------------------------------
@@ -77,7 +100,7 @@ def get_bm25_index():
             for text, meta in zip(raw_texts, metadatas)
         ]
 
-        tokenized_corpus = [doc.page_content.lower().split() for doc in documents]
+        tokenized_corpus = [tokenize_text_for_bm25(doc.page_content) for doc in documents]
         bm25 = BM25Okapi(tokenized_corpus)
         return bm25, documents
     except Exception as e:
@@ -133,7 +156,9 @@ def bm25_search(
     if not bm25 or not documents:
         return []
 
-    tokenized_query = query.lower().split()
+    tokenized_query = tokenize_text_for_bm25(query)
+    if not tokenized_query:
+        return []
     scores = bm25.get_scores(tokenized_query)
 
     scored_results = []

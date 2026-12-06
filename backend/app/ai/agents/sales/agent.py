@@ -41,6 +41,7 @@ from app.ai.agents.sales.schemas import (
 )
 from app.ai.agents.sales.tools import SALES_TOOLS, query_workspace_knowledge
 from app.ai.tools import ALL_SHARED_TOOLS
+from app.ai.tools.rag_tool import active_workspace_id_ctx
 from app.ai.schemas.common import DeliverableDraft
 from app.enums.deliverable_type import DeliverableType
 from app.ai.llm_factory import get_llm
@@ -447,20 +448,25 @@ async def run_sales_agent(
     callbacks: Optional[List[Any]] = None,
 ) -> SalesAgentResponse:
     """Executes Karim via his compiled LangGraph StateGraph."""
-    graph_input, invoke_config = _prepare_sales_invocation(
-        user_message=user_message,
-        workspace_id=workspace_id,
-        conversation_history=conversation_history,
-        config=config,
-        callbacks=callbacks,
-    )
+    ws_token = active_workspace_id_ctx.set(workspace_id) if workspace_id else None
+    try:
+        graph_input, invoke_config = _prepare_sales_invocation(
+            user_message=user_message,
+            workspace_id=workspace_id,
+            conversation_history=conversation_history,
+            config=config,
+            callbacks=callbacks,
+        )
 
-    graph_output = (
-        await sales_agent_graph.ainvoke(graph_input, config=invoke_config)
-        if invoke_config
-        else await sales_agent_graph.ainvoke(graph_input)
-    )
-    return _build_sales_response(graph_output)
+        graph_output = (
+            await sales_agent_graph.ainvoke(graph_input, config=invoke_config)
+            if invoke_config
+            else await sales_agent_graph.ainvoke(graph_input)
+        )
+        return _build_sales_response(graph_output)
+    finally:
+        if ws_token is not None:
+            active_workspace_id_ctx.reset(ws_token)
 
 
 async def stream_sales_agent(
@@ -483,30 +489,34 @@ async def stream_sales_agent(
     yield {"event": "status", "data": {"stage": "thinking", "message": "Karim is analyzing your request..."}}
     streamed_chunks: List[str] = []
     final_output: Dict[str, Any] = {}
-
-    async for ev in sales_agent_graph.astream_events(
-        graph_input,
-        config=invoke_config or None,
-        version="v2",
-    ):
-        kind = ev.get("event")
-        if kind == "on_tool_start":
-            tool_name = ev.get("name", "tool")
-            yield {
-                "event": "status",
-                "data": {"stage": "tool", "tool": tool_name, "message": f"Running {tool_name}..."},
-            }
-        elif kind == "on_chat_model_stream":
-            chunk = ev.get("data", {}).get("chunk")
-            chunk_text = getattr(chunk, "content", "") if chunk else ""
-            has_tool_chunks = bool(getattr(chunk, "tool_call_chunks", None))
-            if isinstance(chunk_text, str) and chunk_text and not has_tool_chunks:
-                streamed_chunks.append(chunk_text)
-                yield {"event": "token", "data": {"text": chunk_text}}
-        elif kind == "on_chain_end" and ev.get("name") == "LangGraph":
-            candidate = ev.get("data", {}).get("output")
-            if isinstance(candidate, dict):
-                final_output = candidate
+    ws_token = active_workspace_id_ctx.set(workspace_id) if workspace_id else None
+    try:
+        async for ev in sales_agent_graph.astream_events(
+            graph_input,
+            config=invoke_config or None,
+            version="v2",
+        ):
+            kind = ev.get("event")
+            if kind == "on_tool_start":
+                tool_name = ev.get("name", "tool")
+                yield {
+                    "event": "status",
+                    "data": {"stage": "tool", "tool": tool_name, "message": f"Running {tool_name}..."},
+                }
+            elif kind == "on_chat_model_stream":
+                chunk = ev.get("data", {}).get("chunk")
+                chunk_text = getattr(chunk, "content", "") if chunk else ""
+                has_tool_chunks = bool(getattr(chunk, "tool_call_chunks", None))
+                if isinstance(chunk_text, str) and chunk_text and not has_tool_chunks:
+                    streamed_chunks.append(chunk_text)
+                    yield {"event": "token", "data": {"text": chunk_text}}
+            elif kind == "on_chain_end" and ev.get("name") == "LangGraph":
+                candidate = ev.get("data", {}).get("output")
+                if isinstance(candidate, dict):
+                    final_output = candidate
+    finally:
+        if ws_token is not None:
+            active_workspace_id_ctx.reset(ws_token)
 
     response = _build_sales_response(final_output, fallback_text="".join(streamed_chunks))
     if not streamed_chunks and response.reply:

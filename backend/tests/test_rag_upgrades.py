@@ -1,0 +1,435 @@
+"""
+Comprehensive Tests for Professional RAG Upgrades & Bug Fixes
+-------------------------------------------------------------
+Covers:
+1. Multi-tenant isolation via `active_workspace_id_ctx` & `search_sales_knowledge_base`.
+2. Separated Brand vs Admin Global Playbook retrieval quotas (fixing `limit=4` starvation).
+3. Arabic & punctuation normalization in BM25 tokenizer (`tokenize_text_for_bm25`).
+4. Runtime Admin RAG policy (`rag_top_k`, `max_vault_storage_mb`).
+5. Expanded ingestion formats: `.docx` (stdlib ZIP/XML) & scanned PDF OCR fallback.
+6. Structured tabular data (`.csv`, `.xlsx`) -> deterministic `run_structured_query` & schema-only vector doc.
+7. URL Crawling (`html_to_clean_markdown`, `discover_priority_links`, SSRF protection, incremental `crawl_website_to_rag`).
+8. Live Connectors incremental sync & Webhook push (`apply_incremental_sync`).
+9. Auto-indexing (`BrandMemory`, `APPROVED` `Deliverable`, and `detect_durable_chat_fact`).
+10. Agentic RAG tools wired (`ALL_SHARED_TOOLS`, `ALEX_SUPERVISOR_TOOLS`, `SPECIALIST_SHARED_TOOLS`).
+"""
+
+import io
+import json
+import sys
+import types
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import httpx
+import pytest
+from beanie import PydanticObjectId
+from langchain_core.documents import Document
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+
+def test_bm25_arabic_and_punctuation_normalization():
+    from app.rag.retrivar.retriver import tokenize_text_for_bm25
+
+    tokens = tokenize_text_for_bm25("الإستراتيجية الجديدة: السَّعرُ 99$ و الخدمة ممتازة!")
+    assert "الاستراتيجيه" in tokens
+    assert "الجديده" in tokens
+    assert "السعر" in tokens
+    assert "الخدمه" in tokens
+    assert "99" in tokens
+
+
+def test_rag_quota_prevents_global_playbook_crowding_out_brand(monkeypatch):
+    import importlib
+    rt = importlib.import_module("app.ai.tools.rag_tool")
+
+    brand_docs = [
+        Document(page_content=f"Brand doc {i}", metadata={"workspace_id": "ws_1", "chunk_id": f"b_{i}", "title": f"Brand {i}"})
+        for i in range(5)
+    ]
+    global_docs = [
+        Document(page_content=f"Global doc {i}", metadata={"workspace_id": "global_agent_cat_1", "chunk_id": f"g_{i}", "title": f"Playbook {i}"})
+        for i in range(5)
+    ]
+
+    def fake_retrieve(query, scope_value, top_k, strategy=None):
+        if scope_value == "ws_1":
+            return brand_docs[:top_k]
+        if scope_value == "global_agent_cat_1":
+            return global_docs[:top_k]
+        return []
+
+    monkeypatch.setattr(rt, "_retrieve_scoped_docs", fake_retrieve)
+
+    out = rt.query_workspace_knowledge(
+        query="pricing strategy",
+        workspace_id="ws_1",
+        catalog_id="cat_1",
+        limit=4,
+    )
+    assert "Brand Workspace" in out
+    assert "Global Agent Playbook" in out
+    assert out.count("Brand doc") == 3
+    assert out.count("Global doc") == 1
+
+
+def test_rag_fails_closed_without_scope_and_sales_tool_uses_context(monkeypatch):
+    import importlib
+    rt = importlib.import_module("app.ai.tools.rag_tool")
+    from app.ai.agents.sales.tools import search_sales_knowledge_base
+
+    # Fail closed when neither workspace nor catalog context is set
+    no_scope = rt.query_workspace_knowledge(query="secret prices")
+    assert "No active workspace scope" in no_scope
+
+    sales_no_scope = search_sales_knowledge_base.invoke({"query": "pricing"})
+    assert sales_no_scope["status"] == "no_workspace_scope"
+
+    captured = {}
+
+    def fake_qwk(query, workspace_id=None, limit=None, **kwargs):
+        captured["workspace_id"] = workspace_id
+        return "[Source 1 (Brand Workspace): Pricing]\nEnterprise tier is $199/mo."
+
+    monkeypatch.setattr("app.ai.agents.sales.tools.query_workspace_knowledge", fake_qwk)
+    token = rt.active_workspace_id_ctx.set("ws_tenant_42")
+    try:
+        res = search_sales_knowledge_base.invoke({"query": "enterprise price"})
+        assert res["status"] == "found"
+        assert captured["workspace_id"] == "ws_tenant_42"
+    finally:
+        rt.active_workspace_id_ctx.reset(token)
+
+
+def test_runtime_rag_policy_updates_default_top_k(monkeypatch):
+    import importlib
+    from app.rag.configuration.runtime_policy import get_runtime_rag_policy, update_runtime_rag_policy
+    rt = importlib.import_module("app.ai.tools.rag_tool")
+
+    prev = get_runtime_rag_policy().rag_top_k
+    captured = {}
+
+    def fake_retrieve(query, scope_value, top_k, strategy=None):
+        captured["top_k"] = top_k
+        return [Document(page_content="Brand fact", metadata={"workspace_id": scope_value, "chunk_id": "x"})]
+
+    monkeypatch.setattr(rt, "_retrieve_scoped_docs", fake_retrieve)
+    try:
+        update_runtime_rag_policy(rag_top_k=7)
+        rt.query_workspace_knowledge(query="fact", workspace_id="ws_admin_cfg")
+        assert captured["top_k"] == 7
+    finally:
+        update_runtime_rag_policy(rag_top_k=prev)
+
+
+def test_docx_loader_and_scanned_pdf_ocr_fallback(tmp_path, monkeypatch):
+    from app.rag.ingestion.loader import _load_docx_documents, _load_pdf_with_ocr_fallback
+
+    # Build minimal valid .docx archive in tmp_path
+    docx_path = tmp_path / "company_brief.docx"
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body><w:p><w:r><w:t>Mowuzzuf B2B Launch Plan</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>Target ARR: 500k USD.</w:t></w:r></w:p></w:body></w:document>"
+    )
+    with zipfile.ZipFile(docx_path, "w") as zf:
+        zf.writestr("word/document.xml", doc_xml)
+
+    loaded = _load_docx_documents(docx_path)
+    assert len(loaded) == 1
+    assert "Mowuzzuf B2B Launch Plan" in loaded[0].page_content
+    assert "500k USD" in loaded[0].page_content
+
+    # Scanned PDF OCR fallback test using monkeypatched PyPDFLoader & PdfReader
+    class FakeLoader:
+        def __init__(self, path):
+            pass
+
+        def load(self):
+            return [Document(page_content="   ", metadata={"page": 0})]
+
+    class FakeReader:
+        def __init__(self, path):
+            self.pages = [SimpleNamespace(images=[SimpleNamespace(data=b"fake_png_bytes")])]
+
+    monkeypatch.setattr("app.rag.ingestion.loader.PyPDFLoader", FakeLoader)
+    monkeypatch.setattr("pypdf.PdfReader", FakeReader)
+    monkeypatch.setattr("app.rag.ingestion.loader._ocr_image_bytes", lambda b: "Scanned Invoice Total: 1200 USD")
+
+    pdf_docs = _load_pdf_with_ocr_fallback(tmp_path / "scanned.pdf")
+    assert len(pdf_docs) == 1
+    assert "Scanned Invoice Total: 1200 USD" in pdf_docs[0].page_content
+    assert pdf_docs[0].metadata["ocr_applied"] is True
+
+
+def test_structured_csv_xlsx_and_deterministic_query(tmp_path, monkeypatch):
+    from app.services import structured_data as sd
+    from app.rag.configuration.settings import settings as rag_settings
+
+    monkeypatch.setattr(rag_settings, "data_dir", tmp_path)
+
+    csv_bytes = b"plan,region,mrr\nStarter,MENA,100\nGrowth,MENA,300\nEnterprise,EU,1000\n"
+    df_csv = sd.parse_tabular_bytes(csv_bytes, "pricing.csv")
+    assert list(df_csv.columns) == ["plan", "region", "mrr"]
+    assert len(df_csv) == 3
+
+    saved = sd.save_structured_table(
+        workspace_id="ws_tbl_1",
+        dataset_id="ds_001",
+        df=df_csv,
+        filename="pricing.csv",
+    )
+    assert saved["row_count"] == 3
+    assert "mrr" in saved["numeric_columns"]
+
+    # Deterministic sum & group_sum (zero LLM math)
+    sum_res = sd.run_structured_query(
+        workspace_id="ws_tbl_1",
+        operation="sum",
+        column="mrr",
+        filter_column="region",
+        filter_value="MENA",
+    )
+    assert sum_res["status"] == "ok"
+    assert sum_res["value"] == 400.0
+
+    grp_res = sd.run_structured_query(
+        workspace_id="ws_tbl_1",
+        operation="group_sum",
+        column="mrr",
+        group_by="region",
+    )
+    assert grp_res["status"] == "ok"
+    assert grp_res["groups"][0]["region"] == "EU"
+    assert grp_res["groups"][0]["mrr"] == 1000
+
+    # Minimal .xlsx fallback archive test
+    xlsx_path = tmp_path / "sales.xlsx"
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>item</t></is></c><c r="B1" t="inlineStr"><is><t>revenue</t></is></c></row>'
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>Pro</t></is></c><c r="B2"><v>250</v></c></row>'
+        "</sheetData></worksheet>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+    df_xlsx = sd._read_xlsx_fallback(buf.getvalue())
+    assert list(df_xlsx.columns) == ["item", "revenue"]
+    assert df_xlsx.iloc[0]["revenue"] == 250
+
+
+@pytest.mark.asyncio
+async def test_web_crawler_html_markdown_ssrf_and_incremental_crawl(monkeypatch):
+    from app.services import web_crawler as wc
+
+    # SSRF guard blocks localhost & private LAN
+    assert wc.is_safe_public_url("http://127.0.0.1:8000/admin") is False
+    assert wc.is_safe_public_url("http://169.254.169.254/latest/meta-data") is False
+    assert wc.is_safe_public_url("ftp://example.com/file") is False
+    assert wc.is_safe_public_url("https://acme-saas.example/pricing") is True
+
+    home_html = (
+        "<html><head><title>Acme AI</title></head><body>"
+        "<nav>Menu</nav><h1>Acme Autonomous Support</h1>"
+        "<p>We automate B2B customer onboarding in MENA.</p>"
+        "<a href='/pricing'>Pricing</a><a href='/blog/long-post-slug-ignored-when-too-long-1234567890'>Blog</a>"
+        "<a href='https://external.com/other'>Out</a>"
+        "</body></html>"
+    )
+    pricing_html = (
+        "<html><head><title>Acme Pricing</title></head><body>"
+        "<h1>Plans & Pricing</h1><p>Starter tier costs $49/month with 5 seats included and annual discounts.</p>"
+        "</body></html>"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path in {"", "/"}:
+            return httpx.Response(200, text=home_html, headers={"content-type": "text/html"})
+        if request.url.path == "/pricing":
+            return httpx.Response(200, text=pricing_html, headers={"content-type": "text/html"})
+        return httpx.Response(404, text="Not Found")
+
+    stored_docs = {}
+
+    class FakeDocMeta:
+        workspace_id = MagicMock()
+        source_type = MagicMock()
+        external_id = MagicMock()
+        is_deleted = MagicMock()
+        id = MagicMock()
+
+        def __init__(self, **kwargs):
+            for k, v in kwargs.items():
+                setattr(self, k, v)
+            self.id = kwargs.get("id") or PydanticObjectId()
+
+        @classmethod
+        async def find_one(cls, *args, **kwargs):
+            return None
+
+        async def insert(self):
+            stored_docs[self.external_id] = self
+
+        async def save(self):
+            stored_docs[self.external_id] = self
+
+    # Stub DocumentMetadata & Chroma calls
+    monkeypatch.setattr(wc, "DocumentMetadata", FakeDocMeta)
+    indexed_chunks = []
+    monkeypatch.setattr("app.rag.retrivar.vector_store.create_vector_store", lambda chunks: indexed_chunks.extend(chunks))
+    monkeypatch.setattr("app.rag.retrivar.vector_store.delete_document_chunks", lambda **kwargs: 0)
+    monkeypatch.setattr("app.rag.retrivar.retriver.invalidate_bm25_cache", lambda: None)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as mock_client:
+        res = await wc.crawl_website_to_rag(
+            workspace_id=str(PydanticObjectId()),
+            website_url="https://acme-saas.example",
+            max_pages=4,
+            http_client=mock_client,
+        )
+
+    assert res["status"] == "completed"
+    assert res["pages_crawled"] == 2
+    assert res["pages_indexed"] == 2
+    assert any(u.endswith("/pricing") for u in res["crawled_urls"])
+    assert len(indexed_chunks) >= 2
+
+
+@pytest.mark.asyncio
+async def test_live_connector_incremental_sync_skips_unchanged_and_updates_modified(monkeypatch):
+    from app.services import knowledge_connectors as kc
+
+    ws_id = PydanticObjectId()
+    conn_id = PydanticObjectId()
+
+    class FakeConnector:
+        def __init__(self):
+            self.id = conn_id
+            self.workspace_id = ws_id
+            self.provider = "notion"
+            self.name = "Product Playbook"
+            self.item_hashes = {}
+            self.item_doc_ids = {}
+            self.synced_items_count = 0
+            self.last_synced_at = None
+            self.last_sync_status = "never_synced"
+            self.last_sync_error = None
+
+        async def save(self):
+            return self
+
+    class FakeMeta:
+        id = MagicMock()
+        workspace_id = MagicMock()
+        source_type = MagicMock()
+        external_id = MagicMock()
+        is_deleted = MagicMock()
+
+        def __init__(self, **kwargs):
+            for k, v in kwargs.items():
+                setattr(self, k, v)
+            self.is_deleted = False
+
+        @classmethod
+        async def find_one(cls, *args, **kwargs):
+            return None
+
+        @classmethod
+        async def get(cls, _id):
+            return None
+
+        async def insert(self):
+            return self
+
+        async def save(self):
+            return self
+
+    deleted_calls = []
+    created_calls = []
+
+    monkeypatch.setattr(kc, "DocumentMetadata", FakeMeta)
+    monkeypatch.setattr("app.rag.retrivar.vector_store.delete_document_chunks", lambda **kw: deleted_calls.append(kw) or 1)
+    monkeypatch.setattr("app.rag.retrivar.vector_store.create_vector_store", lambda ch: created_calls.append(len(ch)))
+    monkeypatch.setattr("app.rag.retrivar.retriver.invalidate_bm25_cache", lambda: None)
+
+    connector = FakeConnector()
+    items_v1 = [
+        {"external_id": "page_1", "title": "FAQ", "content": "Refund within 14 days."},
+        {"external_id": "page_2", "title": "SLA", "content": "99.9% uptime guarantee."},
+    ]
+    res1 = await kc.apply_incremental_sync(connector=connector, items=items_v1, purge_missing=True)
+    assert res1["added_or_updated"] == 2
+    assert res1["skipped_unchanged"] == 0
+    assert len(connector.item_doc_ids) == 2
+
+    # Second run: page_1 unchanged, page_2 updated
+    items_v2 = [
+        {"external_id": "page_1", "title": "FAQ", "content": "Refund within 14 days."},
+        {"external_id": "page_2", "title": "SLA", "content": "99.95% uptime guarantee."},
+    ]
+    res2 = await kc.apply_incremental_sync(connector=connector, items=items_v2, purge_missing=True)
+    assert res2["added_or_updated"] == 1
+    assert res2["skipped_unchanged"] == 1
+    assert len(deleted_calls) == 1  # only page_2 chunks were replaced!
+
+
+@pytest.mark.asyncio
+async def test_auto_indexing_chat_facts_deliverable_and_agentic_tools(monkeypatch):
+    from app.services import auto_indexer as ai
+    from app.ai.tools import ALL_SHARED_TOOLS
+    from app.ai.orchestration.supervisor import ALEX_SUPERVISOR_TOOLS, SPECIALIST_SHARED_TOOLS
+
+    fact_ar = ai.detect_durable_chat_fact("احنا زودنا سعر الباقة الشهرية لـ 99 دولار بدل 49 دولار")
+    assert fact_ar is not None
+    assert fact_ar["category"] == "pricing"
+
+    fact_en = ai.detect_durable_chat_fact("Remember that our refund policy is 30 days no questions asked.")
+    assert fact_en is not None
+    assert fact_en["category"] == "guidelines"
+
+    # Deliverable auto-indexing
+    created_batches = []
+    monkeypatch.setattr("app.rag.retrivar.vector_store.delete_document_chunks", lambda **kw: 0)
+    monkeypatch.setattr("app.rag.retrivar.vector_store.create_vector_store", lambda ch: created_batches.append(ch))
+    monkeypatch.setattr("app.rag.retrivar.retriver.invalidate_bm25_cache", lambda: None)
+
+    fake_deliv = SimpleNamespace(
+        id=PydanticObjectId(),
+        workspace_id=PydanticObjectId(),
+        tracking_code="MKT-001",
+        title="Q3 GTM Launch",
+        deliverable_type="marketing_plan",
+        summary="Focus on LinkedIn & B2B webinars.",
+        content_markdown="Full Q3 launch details for enterprise SaaS buyers.",
+    )
+    cnt = await ai.index_approved_deliverable(fake_deliv)
+    assert cnt >= 1
+    assert len(created_batches) == 1
+
+    # Verify Agentic RAG + Structured Data + Web Search are wired everywhere
+    shared_names = {t.name for t in ALL_SHARED_TOOLS}
+    alex_names = {t.name for t in ALEX_SUPERVISOR_TOOLS}
+    spec_names = {t.name for t in SPECIALIST_SHARED_TOOLS}
+    for tool_set in (shared_names, alex_names, spec_names):
+        assert "query_workspace_knowledge" in tool_set
+        assert "query_structured_workspace_data" in tool_set
+        assert "web_search" in tool_set
+
+    # Verify new API routes are registered in FastAPI
+    from app.main import app
+
+    paths = set(app.openapi()["paths"].keys())
+    assert "/api/v1/data/crawl/{workspace_id}" in paths
+    assert "/api/v1/data/structured/{workspace_id}" in paths
+    assert "/api/v1/data/structured/{workspace_id}/query" in paths
+    assert "/api/v1/data/connectors/{workspace_id}" in paths
+    assert "/api/v1/data/connectors/{workspace_id}/{connector_id}/sync" in paths
+    assert "/api/v1/data/webhooks/{connector_id}" in paths

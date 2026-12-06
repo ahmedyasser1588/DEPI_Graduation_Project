@@ -17,7 +17,11 @@ from fastapi import HTTPException, status
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from app.ai.orchestration.routing import active_hired_roles_ctx
-from app.ai.tools.rag_tool import active_agent_catalog_id_ctx, query_workspace_knowledge
+from app.ai.tools.rag_tool import (
+    active_agent_catalog_id_ctx,
+    active_workspace_id_ctx,
+    query_workspace_knowledge,
+)
 
 from app.core.security import parse_object_id, verify_workspace_access
 from app.enums import (
@@ -231,7 +235,6 @@ async def _prepare_specialist_messages(
         query=user_text,
         workspace_id=str(ws.id),
         catalog_id=str(hired_agent.catalog_id),
-        limit=4,
     )
 
     system_prompt = (
@@ -240,9 +243,13 @@ async def _prepare_specialist_messages(
         f"Brand Memory:\n{memories_summary or 'None yet.'}\n\n"
         f"Custom Founder Instructions:\n{hired_agent.custom_instructions or 'None'}\n\n"
         f"Knowledge Base Context:\n{rag_context}\n\n"
-        "IMPORTANT TEAM POLICY: If the founder asks you to perform deep execution outside your specialty "
+        "AGENTIC RAG & TOOL ROUTING RULES:\n"
+        "1. Rely on internal Brand Workspace & Playbook knowledge (`query_workspace_knowledge`) for company facts and brand policies.\n"
+        "2. For tabular pricing sheets, CSV/Excel sales figures, or numeric lookups, use `query_structured_workspace_data` instead of guessing numbers.\n"
+        "3. For live market benchmarks, competitors, or recent external trends not found in the Knowledge Base, use `web_search`.\n"
+        "4. IMPORTANT TEAM POLICY: If the founder asks you to perform deep execution outside your specialty "
         "(e.g., B2B sales outreach, financial modeling, market research, marketing campaign, or pitch deck), "
-        "call `check_specialist_availability` first so we can check if that teammate is hired or surface a Marketplace Upsell card. "
+        "call `check_specialist_availability` first so we can check if that teammate is hired or surface a Marketplace Upsell card.\n"
         "Respond directly in the same language as the user (Arabic or English)."
     )
 
@@ -295,6 +302,7 @@ async def _run_specialist_agent(
     hired_role_values = runtime["hired_role_values"]
     lc_history = runtime["lc_history"]
 
+    ws_token = active_workspace_id_ctx.set(str(ws.id))
     cat_token = active_agent_catalog_id_ctx.set(str(hired_agent.catalog_id))
     role_token = active_hired_roles_ctx.set(hired_role_values)
     try:
@@ -372,6 +380,7 @@ async def _run_specialist_agent(
     finally:
         active_hired_roles_ctx.reset(role_token)
         active_agent_catalog_id_ctx.reset(cat_token)
+        active_workspace_id_ctx.reset(ws_token)
 
 
 async def _stream_specialist_agent(
@@ -401,6 +410,7 @@ async def _stream_specialist_agent(
     hired_role_values = runtime["hired_role_values"]
     lc_history = runtime["lc_history"]
 
+    ws_token = active_workspace_id_ctx.set(str(ws.id))
     cat_token = active_agent_catalog_id_ctx.set(str(hired_agent.catalog_id))
     role_token = active_hired_roles_ctx.set(hired_role_values)
     try:
@@ -503,6 +513,7 @@ async def _stream_specialist_agent(
     finally:
         active_hired_roles_ctx.reset(role_token)
         active_agent_catalog_id_ctx.reset(cat_token)
+        active_workspace_id_ctx.reset(ws_token)
 
 
 class ChatController:
@@ -634,6 +645,15 @@ class ChatController:
             content=content.strip(),
         )
         await user_msg.insert()
+
+        # Auto-capture explicit durable brand updates (pricing/audience/policy changes) into BrandMemory + ChromaDB
+        try:
+            from app.services.auto_indexer import extract_and_index_chat_facts
+
+            await extract_and_index_chat_facts(ws.id, content.strip())
+        except Exception as exc:
+            logger.debug("Chat auto-memory extraction skipped: %s", exc)
+
         return ws, conv, hired, prior_messages, user_msg
 
     @staticmethod

@@ -28,7 +28,7 @@ from app.ai.agents.sales.schemas import (
 )
 
 # Shared tools import
-from app.ai.tools.rag_tool import query_workspace_knowledge
+from app.ai.tools.rag_tool import active_workspace_id_ctx, query_workspace_knowledge
 
 logger = logging.getLogger(__name__)
 
@@ -305,11 +305,18 @@ def search_sales_knowledge_base(
     case studies, return policies, feature docs) to cite exact figures and terms.
     """
     try:
-        results = query_workspace_knowledge(query=query, limit=3)
+        workspace_id = active_workspace_id_ctx.get()
+        if not workspace_id:
+            return {
+                "status": "no_workspace_scope",
+                "message": "No active workspace scope is set for knowledge base search.",
+                "snippets": [],
+            }
+        results = query_workspace_knowledge(query=query, workspace_id=workspace_id)
         if not results or not results.strip():
             return {
                 "status": "not_found",
-                "message": f"No specific document found matching '{query}'. Use standard corporate assumptions.",
+                "message": f"No specific document found matching '{query}'.",
                 "snippets": []
             }
         return {

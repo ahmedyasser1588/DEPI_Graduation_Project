@@ -12,8 +12,28 @@ class RAGService:
 
     def __init__(self):
         self.default_retriever = get_retriver()
-        self.prompt = get_rag_prompt()
-        self.llm = get_llm()
+        self._prompt = None
+        self._llm = None
+
+    @property
+    def prompt(self):
+        if self._prompt is None:
+            self._prompt = get_rag_prompt()
+        return self._prompt
+
+    @prompt.setter
+    def prompt(self, value):
+        self._prompt = value
+
+    @property
+    def llm(self):
+        if self._llm is None:
+            self._llm = get_llm()
+        return self._llm
+
+    @llm.setter
+    def llm(self, value):
+        self._llm = value
 
     def format_context(self, documents: List[Document]) -> str:
         """Formats retrieved documents into clean, structured context for the LLM."""

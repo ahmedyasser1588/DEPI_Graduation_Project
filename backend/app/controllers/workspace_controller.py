@@ -4,9 +4,11 @@ Workspace & Brand Memory Controller
 Manages user-owned brand workspaces, onboarding profile fields, and durable BrandMemory entries.
 """
 
+import asyncio
+import logging
 import re
 import uuid
-from typing import List
+from typing import List, Optional
 from fastapi import HTTPException, status
 
 from app.core.security import parse_object_id, verify_workspace_access
@@ -22,6 +24,30 @@ from app.routes.schemas import (
     BrandMemoryCreateRequest,
     BrandMemoryResponse,
 )
+
+
+logger = logging.getLogger(__name__)
+
+
+def _schedule_website_crawl(workspace_id: str, website_url: Optional[str]) -> None:
+    """Fires background auto-onboarding website crawl without blocking workspace save."""
+    url = (website_url or "").strip()
+    if not url:
+        return
+
+    async def _runner() -> None:
+        try:
+            from app.services.web_crawler import crawl_website_to_rag
+
+            await crawl_website_to_rag(workspace_id=workspace_id, website_url=url, max_pages=6)
+        except Exception as exc:
+            logger.warning("Auto-onboarding website crawl skipped for %s (%s): %s", workspace_id, url, exc)
+
+    try:
+        loop = asyncio.get_running_loop()
+        loop.create_task(_runner())
+    except RuntimeError:
+        pass
 
 
 def _to_workspace_response(ws: Workspace) -> WorkspaceResponse:
@@ -88,6 +114,7 @@ class WorkspaceController:
         current_user.current_active_workspace_id = workspace.id
         await current_user.save()
 
+        _schedule_website_crawl(str(workspace.id), workspace.website_url)
         return _to_workspace_response(workspace)
 
     @staticmethod
@@ -109,12 +136,15 @@ class WorkspaceController:
             ws.industry = request.industry
         if request.target_audience is not None:
             ws.target_audience = request.target_audience
+        previous_url = ws.website_url
         if request.website_url is not None:
             ws.website_url = request.website_url
         if request.brand_tone is not None:
             ws.settings.brand_tone = request.brand_tone
 
         await ws.save()
+        if request.website_url and request.website_url != previous_url:
+            _schedule_website_crawl(str(ws.id), ws.website_url)
         return _to_workspace_response(ws)
 
     @staticmethod
@@ -146,6 +176,12 @@ class WorkspaceController:
             tags=request.tags,
         )
         await memory.insert()
+        try:
+            from app.services.auto_indexer import index_brand_memory
+
+            await index_brand_memory(memory)
+        except Exception as exc:
+            logger.warning("Failed auto-indexing BrandMemory %s: %s", memory.id, exc)
         return _to_memory_response(memory)
 
     @staticmethod
@@ -161,4 +197,10 @@ class WorkspaceController:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Brand memory not found.")
         memory.is_deleted = True
         await memory.save()
+        try:
+            from app.services.auto_indexer import remove_indexed_brand_memory
+
+            await remove_indexed_brand_memory(memory)
+        except Exception as exc:
+            logger.warning("Failed removing BrandMemory vectors %s: %s", memory.id, exc)
         return {"message": "Brand memory deleted successfully."}

@@ -1,7 +1,10 @@
+import io
 import json
 import logging
+import zipfile
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
+from xml.etree import ElementTree as ET
 from langchain_core.documents import Document
 from langchain_community.document_loaders import DirectoryLoader, TextLoader, PyPDFLoader
 from app.rag.configuration.settings import settings
@@ -126,6 +129,162 @@ def _register_uploaded_metadata(doc_id: str, title: str, source_format: str):
         logger.warning(f"Could not update metadata file: {e}")
 
 
+def _load_docx_documents(file_path: Path) -> List[Document]:
+    """Extracts paragraphs and tables from a .docx file with a stdlib ZIP/XML fallback."""
+    try:
+        import docx  # type: ignore
+
+        doc = docx.Document(str(file_path))
+        blocks: List[str] = [p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()]
+        for table in doc.tables:
+            for row in table.rows:
+                cells = [c.text.strip() for c in row.cells if c.text and c.text.strip()]
+                if cells:
+                    blocks.append(" | ".join(cells))
+        combined = "\n".join(blocks).strip()
+        return [Document(page_content=combined, metadata={"page": 1})] if combined else []
+    except ImportError:
+        pass
+
+    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    blocks = []
+    with zipfile.ZipFile(str(file_path)) as zf:
+        if "word/document.xml" not in zf.namelist():
+            return []
+        root = ET.fromstring(zf.read("word/document.xml"))
+        for p in root.iter(f"{ns}p"):
+            texts = [t.text for t in p.iter(f"{ns}t") if t.text]
+            line = "".join(texts).strip()
+            if line:
+                blocks.append(line)
+    combined = "\n".join(blocks).strip()
+    return [Document(page_content=combined, metadata={"page": 1})] if combined else []
+
+
+def _ocr_image_bytes(image_bytes: bytes) -> str:
+    """
+    Runs OCR on scanned PDF image bytes using RapidOCR, Tesseract, or Vision LLM
+    when configured, failing gracefully to empty string if no OCR backend exists.
+    """
+    # 1. RapidOCR (lightweight ONNX offline OCR)
+    try:
+        from rapidocr_onnxruntime import RapidOCR  # type: ignore
+        import numpy as np  # type: ignore
+        from PIL import Image
+
+        ocr = RapidOCR()
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        result, _ = ocr(np.array(img))
+        if result:
+            lines = [item[1] for item in result if len(item) >= 2 and item[1]]
+            text = "\n".join(lines).strip()
+            if text:
+                return text
+    except Exception:
+        pass
+
+    # 2. Tesseract OCR
+    try:
+        import pytesseract  # type: ignore
+        from PIL import Image
+
+        img = Image.open(io.BytesIO(image_bytes))
+        text = pytesseract.image_to_string(img, lang="ara+eng")
+        if text and text.strip():
+            return text.strip()
+    except Exception:
+        pass
+
+    # 3. Multimodal Vision LLM fallback (OpenAI / Google if API key configured)
+    try:
+        import base64
+        from app.core.config import settings as app_settings
+
+        if app_settings.OPENAI_API_KEY and app_settings.OPENAI_API_KEY.strip():
+            import httpx
+
+            b64 = base64.b64encode(image_bytes).decode("ascii")
+            resp = httpx.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={"Authorization": f"Bearer {app_settings.OPENAI_API_KEY.strip()}"},
+                json={
+                    "model": "gpt-4o-mini",
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": "Transcribe all readable text in this document page verbatim (Arabic or English)."},
+                                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+                            ],
+                        }
+                    ],
+                    "max_tokens": 1500,
+                },
+                timeout=25.0,
+            )
+            if resp.status_code == 200:
+                content = resp.json()["choices"][0]["message"]["content"]
+                if content and content.strip():
+                    return content.strip()
+    except Exception:
+        pass
+
+    return ""
+
+
+def _load_pdf_with_ocr_fallback(file_path: Path) -> List[Document]:
+    """
+    Loads text pages via PyPDFLoader and applies OCR fallback to any scanned page
+    that yields little/no selectable text while containing embedded page images.
+    """
+    loader = PyPDFLoader(str(file_path))
+    docs = loader.load()
+
+    try:
+        from pypdf import PdfReader
+
+        reader = PdfReader(str(file_path))
+        by_page: Dict[int, Document] = {}
+        for d in docs:
+            p_idx = int(d.metadata.get("page", 0))
+            by_page[p_idx] = d
+
+        for page_idx, page in enumerate(reader.pages):
+            existing_doc = by_page.get(page_idx)
+            existing_text = existing_doc.page_content.strip() if existing_doc else ""
+            if len(existing_text) >= 25:
+                continue
+
+            images = getattr(page, "images", []) or []
+            if not images:
+                continue
+
+            ocr_parts: List[str] = []
+            for img_obj in images[:4]:
+                raw_img = getattr(img_obj, "data", None)
+                if raw_img:
+                    ocr_text = _ocr_image_bytes(raw_img)
+                    if ocr_text:
+                        ocr_parts.append(ocr_text)
+
+            if ocr_parts:
+                combined_ocr = "\n".join(ocr_parts).strip()
+                if existing_doc is not None:
+                    existing_doc.page_content = (existing_text + "\n" + combined_ocr).strip()
+                    existing_doc.metadata["ocr_applied"] = True
+                else:
+                    docs.append(
+                        Document(
+                            page_content=combined_ocr,
+                            metadata={"source": str(file_path), "page": page_idx, "ocr_applied": True},
+                        )
+                    )
+    except Exception as exc:
+        logger.debug("PDF OCR inspection skipped for %s: %s", file_path.name, exc)
+
+    return docs
+
+
 def load_workspace_file(
     file_path: Path,
     workspace_id: str,
@@ -133,18 +292,19 @@ def load_workspace_file(
     original_filename: str,
 ) -> List[Document]:
     """
-    Loads a single saved workspace file (PDF, TXT, or MD) and tags every Document
-    with strict multi-tenant `workspace_id` and `document_id` metadata.
+    Loads a single saved workspace file (PDF with OCR fallback, TXT, MD, or DOCX)
+    and tags every Document with strict multi-tenant `workspace_id` and `document_id`.
     """
     ext = Path(original_filename).suffix.lower()
     title = Path(original_filename).stem.replace("_", " ").replace("-", " ")
 
     if ext == ".pdf":
-        loader = PyPDFLoader(str(file_path))
-        loaded_docs = loader.load()
+        loaded_docs = _load_pdf_with_ocr_fallback(file_path)
     elif ext in {".txt", ".md"}:
         loader = TextLoader(str(file_path), encoding="utf-8")
         loaded_docs = loader.load()
+    elif ext == ".docx":
+        loaded_docs = _load_docx_documents(file_path)
     else:
         raise ValueError(f"Unsupported file format: {ext}")
 

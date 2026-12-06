@@ -1,9 +1,13 @@
 """
 RAG Retrieval Tool
 ------------------
-Wraps the existing RAGService (`app.rag.application.rag_service`) into a LangChain tool
-and reusable function for retrieving brand guidelines, customer personas, product details,
-and indexed workspace documents from ChromaDB.
+Wraps the hybrid retriever (`app.rag.retrivar.retriver`) into a LangChain tool and
+reusable multi-tenant helper for retrieving:
+1. Private workspace brand documents, crawled website pages, and auto-indexed memory/deliverables.
+2. Specialist Admin Global Playbooks (`global_agent_<catalog_id>`).
+
+Uses separate Brand vs Global quotas so neither source crowds out the other, and enforces
+workspace isolation via `active_workspace_id_ctx`.
 """
 
 import logging
@@ -12,9 +16,14 @@ from typing import Optional, Dict, Any, List
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
+from app.rag.configuration.runtime_policy import get_runtime_rag_policy
+
 logger = logging.getLogger(__name__)
 
-# Scopes tool-based RAG calls to the active AI specialist's catalog ID (Admin Global RAG)
+# Scopes tool-based RAG calls to the active tenant workspace and active AI specialist catalog ID
+active_workspace_id_ctx: ContextVar[Optional[str]] = ContextVar(
+    "active_workspace_id_ctx", default=None
+)
 active_agent_catalog_id_ctx: ContextVar[Optional[str]] = ContextVar(
     "active_agent_catalog_id_ctx", default=None
 )
@@ -25,13 +34,14 @@ def build_rag_scope_filter(
     catalog_id: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """
-    Builds a joint Chroma/BM25 metadata filter combining the user's private workspace
-    and the specialist agent's Admin Global RAG Vault (`global_agent_<catalog_id>`).
+    Builds a Chroma/BM25 metadata filter combining the user's private workspace
+    and/or the specialist agent's Admin Global RAG Vault (`global_agent_<catalog_id>`).
     """
+    effective_workspace_id = workspace_id or active_workspace_id_ctx.get()
     effective_catalog_id = catalog_id or active_agent_catalog_id_ctx.get()
     scopes: List[str] = []
-    if workspace_id:
-        scopes.append(str(workspace_id))
+    if effective_workspace_id:
+        scopes.append(str(effective_workspace_id))
     if effective_catalog_id:
         scopes.append(f"global_agent_{effective_catalog_id}")
 
@@ -42,52 +52,180 @@ def build_rag_scope_filter(
     return {"workspace_id": {"$in": scopes}}
 
 
+_CACHED_RAG_SERVICE: Optional[Any] = None
+
+
+def _get_rag_service():
+    """Returns patched RAGService in tests, or a cached singleton in production (lazy LLM)."""
+    global _CACHED_RAG_SERVICE
+    from app.rag import RAGService
+
+    if isinstance(RAGService, type) and getattr(RAGService, "__module__", "").startswith("app.rag"):
+        if _CACHED_RAG_SERVICE is None:
+            _CACHED_RAG_SERVICE = RAGService()
+        return _CACHED_RAG_SERVICE
+    return RAGService()
+
+
+def _retrieve_scoped_docs(
+    query: str,
+    scope_value: str,
+    top_k: int,
+    strategy: Optional[str] = None,
+) -> List[Any]:
+    """Runs lightweight hybrid retrieval via RAGService without instantiating an LLM."""
+    if top_k <= 0:
+        return []
+    service = _get_rag_service()
+    return service.retrieve(
+        question=query,
+        strategy=strategy,
+        top_k=top_k,
+        metadata_filter={"workspace_id": scope_value},
+    )
+
+
+def _doc_dedup_key(doc: Any) -> str:
+    meta = getattr(doc, "metadata", {}) or {}
+    chunk_id = meta.get("chunk_id")
+    if chunk_id:
+        return str(chunk_id)
+    doc_id = meta.get("document_id", "")
+    title = meta.get("title", "")
+    content = (getattr(doc, "page_content", "") or "")[:120]
+    return f"{doc_id}:{title}:{content}"
+
+
+def _format_retrieved_blocks(docs: List[Any], *, include_origin: bool = False) -> str:
+    context_blocks = []
+    for i, doc in enumerate(docs, start=1):
+        meta = getattr(doc, "metadata", {}) or {}
+        title = meta.get("title") or meta.get("source") or meta.get("document_id") or f"Document {i}"
+        section = meta.get("section", "General")
+        ws_scope = str(meta.get("workspace_id", ""))
+        source_type = meta.get("type", "")
+
+        origin_label = ""
+        if ws_scope.startswith("global_agent_"):
+            origin_label = "Global Agent Playbook"
+        elif source_type == "website_crawl":
+            origin_label = "Brand Website"
+        elif source_type in {"brand_memory", "approved_deliverable"}:
+            origin_label = "Brand Memory/Deliverable"
+        elif source_type == "structured_dataset_schema":
+            origin_label = "Structured Table Schema"
+        elif include_origin or ws_scope:
+            origin_label = "Brand Workspace"
+
+        if origin_label and (include_origin or ws_scope.startswith("global_agent_") or source_type in {
+            "website_crawl", "brand_memory", "approved_deliverable", "structured_dataset_schema"
+        }):
+            header = f"[Source {i} ({origin_label}): {title} | Section: {section}]"
+        else:
+            header = f"[Source {i}: {title} | Section: {section}]"
+        context_blocks.append(f"{header}\n{doc.page_content.strip()}")
+    return "\n\n---\n\n".join(context_blocks)
+
+
 def query_workspace_knowledge(
     query: str,
     workspace_id: Optional[str] = None,
-    limit: int = 4,
+    limit: Optional[int] = None,
     strategy: Optional[str] = None,
     catalog_id: Optional[str] = None,
 ) -> str:
     """
-    Retrieves the most relevant text chunks from BOTH the workspace brand documents
-    and the active specialist's Admin Global RAG Vault indexed in ChromaDB.
+    Retrieves relevant text chunks from BOTH the private Brand Workspace and the
+    active specialist's Admin Global RAG Vault using separated priority quotas
+    so neither source crowds out the other.
     """
     try:
-        # Lazy import RAGService to avoid heavy startup and gRPC DLL overhead
-        from app.rag import RAGService
+        effective_workspace_id = active_workspace_id_ctx.get() or workspace_id
+        effective_catalog_id = catalog_id if catalog_id is not None else active_agent_catalog_id_ctx.get()
 
-        rag_service = RAGService()
-        metadata_filter = build_rag_scope_filter(
-            workspace_id=workspace_id,
-            catalog_id=catalog_id,
-        )
+        # Fail closed when neither workspace nor specialist catalog scope is present
+        if not effective_workspace_id and not effective_catalog_id:
+            return "No active workspace scope is available for knowledge retrieval."
 
-        docs = rag_service.retrieve(
-            question=query,
-            strategy=strategy,
-            top_k=limit,
-            metadata_filter=metadata_filter,
-        )
+        total_limit = int(limit) if limit is not None else get_runtime_rag_policy().rag_top_k
+        total_limit = max(1, min(total_limit, 20))
+
+        brand_docs: List[Any] = []
+        global_docs: List[Any] = []
+
+        if effective_workspace_id and effective_catalog_id:
+            # Guarantee dedicated slots for Brand docs (priority) and Global Agent Playbook
+            if total_limit == 1:
+                brand_quota, global_quota = 1, 0
+            else:
+                brand_quota = max(1, (total_limit * 2 + 1) // 3)
+                global_quota = max(1, total_limit - brand_quota)
+
+            brand_docs = _retrieve_scoped_docs(
+                query=query,
+                scope_value=str(effective_workspace_id),
+                top_k=total_limit,  # fetch up to total_limit so empty Global can backfill
+                strategy=strategy,
+            )
+            global_docs = _retrieve_scoped_docs(
+                query=query,
+                scope_value=f"global_agent_{effective_catalog_id}",
+                top_k=total_limit,  # fetch up to total_limit so empty Brand can backfill
+                strategy=strategy,
+            )
+
+            selected: List[Any] = []
+            seen: set[str] = set()
+
+            # 1) Take guaranteed Brand quota first
+            for d in brand_docs:
+                if len(selected) >= brand_quota:
+                    break
+                key = _doc_dedup_key(d)
+                if key not in seen:
+                    seen.add(key)
+                    selected.append(d)
+
+            # 2) Take guaranteed Global Playbook quota
+            global_added = 0
+            for d in global_docs:
+                if global_added >= global_quota or len(selected) >= total_limit:
+                    break
+                key = _doc_dedup_key(d)
+                if key not in seen:
+                    seen.add(key)
+                    selected.append(d)
+                    global_added += 1
+
+            # 3) Backfill any remaining capacity up to total_limit (Brand priority first)
+            for d in brand_docs + global_docs:
+                if len(selected) >= total_limit:
+                    break
+                key = _doc_dedup_key(d)
+                if key not in seen:
+                    seen.add(key)
+                    selected.append(d)
+
+            docs = selected
+        elif effective_workspace_id:
+            docs = _retrieve_scoped_docs(
+                query=query,
+                scope_value=str(effective_workspace_id),
+                top_k=total_limit,
+                strategy=strategy,
+            )
+        else:
+            docs = _retrieve_scoped_docs(
+                query=query,
+                scope_value=f"global_agent_{effective_catalog_id}",
+                top_k=total_limit,
+                strategy=strategy,
+            )
 
         if not docs:
             return "No documents have been uploaded for this brand workspace yet."
 
-        context_blocks = []
-        for i, doc in enumerate(docs, start=1):
-            title = (
-                doc.metadata.get("title")
-                or doc.metadata.get("document_id")
-                or f"Document {i}"
-            )
-            section = doc.metadata.get("section", "General")
-            ws_scope = str(doc.metadata.get("workspace_id", ""))
-            origin = "Global Agent Playbook" if ws_scope.startswith("global_agent_") else "Brand Workspace"
-            context_blocks.append(
-                f"[Source {i} ({origin}): {title} | Section: {section}]\n{doc.page_content.strip()}"
-            )
-
-        return "\n\n---\n\n".join(context_blocks)
+        return _format_retrieved_blocks(docs, include_origin=bool(effective_catalog_id))
 
     except Exception as e:
         logger.error(f"Error querying workspace knowledge RAG: {e}", exc_info=True)
@@ -101,23 +239,23 @@ class RAGToolInput(BaseModel):
     )
     workspace_id: Optional[str] = Field(
         default=None,
-        description="The unique workspace ID of the brand whose documents should be queried.",
+        description="Optional workspace ID (overridden automatically by the active authenticated workspace scope).",
     )
-    limit: int = Field(
-        default=4,
-        description="Maximum number of relevant document passages to retrieve.",
+    limit: Optional[int] = Field(
+        default=None,
+        description="Maximum number of relevant document passages to retrieve (defaults to Admin RAG Top-K setting).",
     )
 
 
 @tool("query_workspace_knowledge", args_schema=RAGToolInput)
-def rag_tool(query: str, workspace_id: Optional[str] = None, limit: int = 4) -> str:
+def rag_tool(query: str, workspace_id: Optional[str] = None, limit: Optional[int] = None) -> str:
     """
-    Search and retrieve grounded brand guidelines, customer profiles, product specifications,
-    and business documents uploaded to the workspace knowledge base in ChromaDB.
-    Use this tool whenever you need specific facts or guidelines about the user's company or brand.
+    Search and retrieve grounded brand guidelines, customer profiles, crawled website pages,
+    approved deliverables, and specialist playbooks indexed in ChromaDB.
     """
     return query_workspace_knowledge(query=query, workspace_id=workspace_id, limit=limit)
 
 
 # Aliases for flexible imports
 query_workspace_knowledge_tool = rag_tool
+

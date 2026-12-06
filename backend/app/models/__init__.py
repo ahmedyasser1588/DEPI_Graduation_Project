@@ -27,6 +27,8 @@ from app.models.subscription import (
 from app.models.memory import (
     DocumentMetadata,
     BrandMemory,
+    StructuredDataset,
+    KnowledgeConnector,
 )
 from app.models.approval import (
     ApprovalRequest,
@@ -65,6 +67,8 @@ ALL_DOCUMENT_MODELS = [
     WorkspaceSubscription,
     DocumentMetadata,
     BrandMemory,
+    StructuredDataset,
+    KnowledgeConnector,
     PlatformConfig,
     AuthActivityLog,
     PageTrafficStat,
@@ -95,6 +99,8 @@ __all__ = [
     "StartupBilling",
     "DocumentMetadata",
     "BrandMemory",
+    "StructuredDataset",
+    "KnowledgeConnector",
     "PlatformConfig",
     "AuthActivityLog",
     "PageTrafficStat",

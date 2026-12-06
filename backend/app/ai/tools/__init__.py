@@ -46,9 +46,13 @@ from app.ai.tools.calculator import (
     calculate_startup_metrics,
 )
 
+# Structured Tabular Data Tool
+from app.ai.tools.structured_data_tool import query_structured_workspace_data
+
 # Combined registry of all shared agent tools
 ALL_SHARED_TOOLS = [
     rag_tool,
+    query_structured_workspace_data,
     web_search_tool,
     database_tool,
     calculator_tool,
@@ -76,6 +80,8 @@ __all__ = [
     "safe_calculate",
     "startup_financial_tool",
     "calculate_startup_metrics",
+    # Structured Tabular Data
+    "query_structured_workspace_data",
     # All
     "ALL_SHARED_TOOLS",
 ]

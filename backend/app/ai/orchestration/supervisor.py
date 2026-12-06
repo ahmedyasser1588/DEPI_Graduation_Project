@@ -24,7 +24,14 @@ from app.ai.orchestration.routing import (
     evaluate_specialist_availability,
 )
 from app.ai.orchestration.state import OrchestratorState
-from app.ai.tools.rag_tool import query_workspace_knowledge, rag_tool
+from app.ai.tools.rag_tool import (
+    active_agent_catalog_id_ctx,
+    active_workspace_id_ctx,
+    query_workspace_knowledge,
+    rag_tool,
+)
+from app.ai.tools.structured_data_tool import query_structured_workspace_data
+from app.ai.tools.web_search import web_search_tool
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +51,7 @@ YOUR TEAM ROSTER:
 - Youssef (Pitch Advisor, $5/mo): Investor pitch decks, slide audits, VC Q&A prep.
 
 STRICT ORCHESTRATION RULES:
-1. For general founder strategy, prioritization, or company-wide alignment, answer directly using Company Context, Brand Memory, and Knowledge Base Context (`query_workspace_knowledge`).
+1. For general founder strategy, prioritization, or company-wide alignment, answer directly using Company Context, Brand Memory, Knowledge Base Context (`query_workspace_knowledge`), `query_structured_workspace_data` (for CSV/Excel tables & exact metrics), and `web_search` (for live market/competitor info).
 2. Whenever the user asks for specialized execution (sales outreach/playbook, marketing campaign, competitor research, financial modeling, or investor pitch deck), FIRST call `delegate_to_specialist` (or `check_specialist_availability`) with the relevant specialist role (`sales`, `marketing`, `research`, `finance`, `pitch`).
 3. If that specialist IS hired in this workspace, `delegate_to_specialist` runs them on your behalf and returns their specialized output — synthesize it cleanly for the founder without inventing metrics or emails yourself.
 4. If that specialist is NOT hired yet, DO NOT fabricate their full deliverable or bypass subscription gating — clearly inform the founder that this specialist is available in the Marketplace (`$5/month`) based on the tool response so the UI Marketplace Upsell card appears.
@@ -94,6 +101,19 @@ async def delegate_to_specialist(
     memories_summary = ctx.get("memories_summary", "")
     spec = OFFICIAL_MARKETPLACE_AGENTS[matched_key]
 
+    # Scope delegated execution to the workspace and specialist's own catalog ID (not Alex's)
+    delegated_catalog_id: Optional[str] = None
+    try:
+        from app.models.agent import AgentCatalog
+
+        cat_entry = await AgentCatalog.find_one(AgentCatalog.category == spec["category"])
+        if cat_entry:
+            delegated_catalog_id = str(cat_entry.id)
+    except Exception:
+        delegated_catalog_id = None
+
+    ws_token = active_workspace_id_ctx.set(workspace_id)
+    cat_token = active_agent_catalog_id_ctx.set(delegated_catalog_id)
     try:
         if matched_key == "sales":
             from app.ai.agents.sales.agent import run_sales_agent
@@ -160,7 +180,11 @@ async def delegate_to_specialist(
 
         # Nora (Marketing) & Tarek (Research)
         rag_ctx = (
-            query_workspace_knowledge(query=task_description, workspace_id=workspace_id, limit=4)
+            query_workspace_knowledge(
+                query=task_description,
+                workspace_id=workspace_id,
+                catalog_id=delegated_catalog_id,
+            )
             if workspace_id
             else ""
         )
@@ -192,16 +216,23 @@ async def delegate_to_specialist(
             "specialist_name": spec["name"],
             "error": str(exc),
         }
+    finally:
+        active_agent_catalog_id_ctx.reset(cat_token)
+        active_workspace_id_ctx.reset(ws_token)
 
 
 ALEX_SUPERVISOR_TOOLS = [
     rag_tool,
+    query_structured_workspace_data,
+    web_search_tool,
     check_specialist_availability,
     delegate_to_specialist,
 ]
 
 SPECIALIST_SHARED_TOOLS = [
     rag_tool,
+    query_structured_workspace_data,
+    web_search_tool,
     check_specialist_availability,
 ]
 

@@ -5,6 +5,7 @@ Manages AI-generated artifacts (Sales Playbooks, Pitch Decks, Plans),
 status reviews, Markdown export, and Notion/Drive sync metadata.
 """
 
+import logging
 from typing import List, Optional
 from fastapi import HTTPException, status
 
@@ -14,6 +15,8 @@ from app.models.deliverable import Deliverable
 from app.models.user import User
 from app.routes.schemas import DeliverableResponse, DeliverableUpdateRequest
 from app.services import ExternalExecutionService
+
+logger = logging.getLogger(__name__)
 
 
 def _to_deliverable_response(deliv: Deliverable) -> DeliverableResponse:
@@ -94,6 +97,7 @@ class DeliverableController:
         if not deliv:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Deliverable not found.")
 
+        previous_status = deliv.status
         if request.status is not None:
             deliv.status = request.status
         if request.user_feedback is not None:
@@ -104,6 +108,18 @@ class DeliverableController:
             deliv.content_markdown = request.content_markdown
 
         await deliv.save()
+        try:
+            from app.services.auto_indexer import (
+                index_approved_deliverable,
+                remove_indexed_deliverable,
+            )
+
+            if deliv.status == DeliverableStatus.APPROVED:
+                await index_approved_deliverable(deliv)
+            elif previous_status == DeliverableStatus.APPROVED:
+                await remove_indexed_deliverable(deliv)
+        except Exception as exc:
+            logger.warning("Deliverable RAG auto-indexing skipped for %s: %s", deliv.id, exc)
         return _to_deliverable_response(deliv)
 
     @staticmethod
@@ -121,6 +137,12 @@ class DeliverableController:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Deliverable not found.")
         deliv.is_deleted = True
         await deliv.save()
+        try:
+            from app.services.auto_indexer import remove_indexed_deliverable
+
+            await remove_indexed_deliverable(deliv)
+        except Exception as exc:
+            logger.warning("Deliverable RAG vector purge skipped for %s: %s", deliv.id, exc)
         return {"message": "Deliverable deleted successfully."}
 
     @staticmethod

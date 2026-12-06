@@ -80,7 +80,6 @@ def _build_orchestrator_input(
         query=user_text,
         workspace_id=workspace_id,
         catalog_id=catalog_id,
-        limit=4,
     )
     hired_label = ", ".join(sorted(active_hired_roles)) if active_hired_roles else "cofounder_orchestrator only"
     system_prompt = (
