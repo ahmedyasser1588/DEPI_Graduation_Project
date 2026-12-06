@@ -1,7 +1,4 @@
-/* ==========================================================================
-   Global Styles & Design System
-   Imports all colors, fonts, and motion tokens from ./styles/theme.css
-   ========================================================================== */
+/* Global Styles & Design System - Imports colors, fonts, and motion tokens from ./styles/theme.css */
 @import './styles/theme.css';
 
 *, *::before, *::after {
@@ -37,9 +34,7 @@ b, strong, .font-bold {
   font-weight: var(--weight-extrabold) !important;
 }
 
-/* ==========================================================================
-   Unified Primary Blue / Indigo Buttons (#4F46E5) + Glossy Hover Motion
-   ========================================================================== */
+/* Unified Primary Blue / Indigo Buttons (#4F46E5) + Glossy Hover Motion */
 button.bg-indigo-600,
 a.bg-indigo-600,
 button.bg-blue-600,
@@ -117,9 +112,7 @@ a.bg-brand-600:hover,
   background-size: 24px 24px;
 }
 
-/* ==========================================================================
-   Motion Keyframes & Interactive Classes
-   ========================================================================== */
+/* Motion Keyframes & Interactive Classes */
 @keyframes fadeUp {
   from {
     opacity: 0;
