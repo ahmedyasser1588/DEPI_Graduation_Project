@@ -16,16 +16,27 @@
           Company Knowledge Base &amp; Memory Vault
         </h1>
         <p class="text-sm text-slate-600 max-w-2xl">
-          Upload and monitor company documents indexed in ChromaDB so your AI workforce stays grounded in deterministic ground truth.
+          Upload documents (with OCR &amp; tabular support), crawl your website, sync live connectors, and inspect structured datasets in ChromaDB.
         </p>
       </div>
 
-      <div class="flex flex-wrap items-center gap-3">
+      <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
+        <button
+          type="button"
+          (click)="syncWorkspaceWebsite()"
+          [disabled]="isCrawlingWebsite()"
+          class="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-50 px-4 py-2.5 text-xs font-semibold text-sky-800 shadow-xs transition-colors cursor-pointer">
+          <svg class="h-4 w-4 text-sky-600" [class.animate-spin]="isCrawlingWebsite()" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9" />
+          </svg>
+          {{ isCrawlingWebsite() ? 'Crawling Site...' : 'Sync Website' }}
+        </button>
+
         <button
           type="button"
           (click)="forceVectorSync()"
           [disabled]="isSyncing()"
-          class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-xs transition-colors">
+          class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-xs transition-colors cursor-pointer">
           <svg class="h-4 w-4 text-slate-500" [class.animate-spin]="isSyncing()" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
           </svg>
@@ -37,15 +48,15 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
           </svg>
           Upload Artifact
-          <input type="file" accept=".pdf,.docx,.txt,.csv" (change)="onFileSelected($event)" class="hidden" />
+          <input type="file" accept=".pdf,.txt,.md,.docx,.csv,.xlsx,.xls" (change)="onFileSelected($event)" class="hidden" />
         </label>
       </div>
     </div>
 
     <!-- Action Status Banner -->
-    <div *ngIf="statusBanner()" class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 flex items-center justify-between">
+    <div *ngIf="statusBanner()" class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 flex items-center justify-between gap-2">
       <span>{{ statusBanner() }}</span>
-      <button type="button" (click)="statusBanner.set('')" class="text-emerald-600 hover:text-emerald-900 font-bold">✕</button>
+      <button type="button" (click)="statusBanner.set('')" class="text-emerald-600 hover:text-emerald-900 font-bold cursor-pointer">✕</button>
     </div>
 
     <!-- 4 KPI Cards -->
@@ -61,7 +72,7 @@
           <span class="text-3xl font-bold text-slate-900">{{ documents().length }}</span>
           <span class="text-xs font-semibold text-emerald-600">100% Parsed</span>
         </div>
-        <p class="text-xs text-slate-500">All {{ documents().length }} operational vaults actively mounted</p>
+        <p class="text-xs text-slate-500">{{ connectors().length }} live connectors &bull; {{ structuredDatasets().length }} tables</p>
       </div>
 
       <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
@@ -89,7 +100,7 @@
           <span class="text-3xl font-bold text-emerald-700">0</span>
           <span class="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">Incidents</span>
         </div>
-        <p class="text-xs text-slate-600">Zero divergence across verified agent queries</p>
+        <p class="text-xs text-slate-600">Deterministic tables + OCR + live RAG verified</p>
       </div>
 
       <div class="card-hover rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
@@ -110,288 +121,876 @@
       </div>
     </div>
 
-    <!-- Upload Zone & ChromaDB Engine Grid -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <!-- Left 8 Cols: Interactive Dropzone -->
-      <div class="lg:col-span-8 rounded-2xl border border-slate-200 bg-white p-5 flex">
-        <label
-          (dragover)="onDragOver($event)"
-          (dragleave)="onDragLeave($event)"
-          (drop)="onDrop($event)"
-          class="w-full cursor-pointer rounded-xl border-2 border-dashed p-8 flex flex-col items-center justify-center text-center transition-all"
-          [ngClass]="isDragging()
-            ? 'border-[#4F46E5] bg-indigo-50/70'
-            : 'border-slate-200 bg-slate-50/40 hover:border-indigo-300 hover:bg-indigo-50/20'">
-          <div class="h-12 w-12 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-[#4F46E5] mb-3">
-            <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-            </svg>
-          </div>
-          <h2 class="text-base font-bold text-slate-900">
-            {{ isUploading() ? 'Chunking & Vectorizing Document...' : 'Drag & drop company files here or browse files' }}
-          </h2>
-          <p class="text-xs text-slate-500 mt-1">
-            Accepts PDF, DOCX, TXT, CSV up to 25MB per document
-          </p>
-          <div class="mt-4 inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs text-indigo-800 max-w-md">
-            <svg class="h-4 w-4 shrink-0 text-[#4F46E5]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            <span class="text-left">Files uploaded here are indexed into vector embeddings for accurate, hallucination-free employee reasoning.</span>
-          </div>
-          <input type="file" accept=".pdf,.docx,.txt,.csv" (change)="onFileSelected($event)" class="hidden" />
-        </label>
-      </div>
+    <!-- Section Switcher Tabs -->
+    <nav class="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+      <button
+        type="button"
+        (click)="activeTab.set('documents')"
+        class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold border transition-colors cursor-pointer"
+        [ngClass]="activeTab() === 'documents'
+          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+          : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'">
+        <span>Documents &amp; Website Vault</span>
+        <span class="rounded-md px-1.5 py-0.5 text-[10px] font-mono"
+          [ngClass]="activeTab() === 'documents' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'">
+          {{ documents().length }}
+        </span>
+      </button>
 
-      <!-- Right 4 Cols: ChromaDB Engine Telemetry -->
-      <div class="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-slate-700">
-            <span class="h-2.5 w-2.5 rounded-full bg-indigo-600"></span>
-            CHROMADB ENGINE
+      <button
+        type="button"
+        (click)="activeTab.set('connectors')"
+        class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold border transition-colors cursor-pointer"
+        [ngClass]="activeTab() === 'connectors'
+          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+          : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'">
+        <span>Live Connectors</span>
+        <span class="rounded-md px-1.5 py-0.5 text-[10px] font-mono"
+          [ngClass]="activeTab() === 'connectors' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'">
+          {{ connectors().length }}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        (click)="activeTab.set('tables')"
+        class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold border transition-colors cursor-pointer"
+        [ngClass]="activeTab() === 'tables'
+          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+          : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'">
+        <span>Structured Tables</span>
+        <span class="rounded-md px-1.5 py-0.5 text-[10px] font-mono"
+          [ngClass]="activeTab() === 'tables' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'">
+          {{ structuredDatasets().length }}
+        </span>
+      </button>
+    </nav>
+
+    <!-- ==================== TAB 1: DOCUMENTS & WEBSITE CRAWL ==================== -->
+    @if (activeTab() === 'documents') {
+      <!-- Upload Zone & Website Crawl + ChromaDB Engine Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Left 8 Cols: Interactive Dropzone + Website Sync Bar -->
+        <div class="lg:col-span-8 flex flex-col gap-5">
+          <div class="rounded-2xl border border-slate-200 bg-white p-5 flex">
+            <label
+              (dragover)="onDragOver($event)"
+              (dragleave)="onDragLeave($event)"
+              (drop)="onDrop($event)"
+              class="w-full cursor-pointer rounded-xl border-2 border-dashed p-6 sm:p-8 flex flex-col items-center justify-center text-center transition-all"
+              [ngClass]="isDragging()
+                ? 'border-[#4F46E5] bg-indigo-50/70'
+                : 'border-slate-200 bg-slate-50/40 hover:border-indigo-300 hover:bg-indigo-50/20'">
+              <div class="h-12 w-12 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-[#4F46E5] mb-3">
+                <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                </svg>
+              </div>
+              <h2 class="text-base font-bold text-slate-900">
+                {{ isUploading() ? 'Chunking & Vectorizing Document...' : 'Drag & drop company files here or browse files' }}
+              </h2>
+              <p class="text-xs text-slate-500 mt-1 max-w-xl">
+                Accepts <strong>PDF, TXT, MD, DOCX, CSV, XLSX, XLS</strong> up to 25MB per file.
+              </p>
+              <div class="mt-4 inline-flex items-start sm:items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs text-indigo-800 max-w-lg text-left">
+                <svg class="h-4 w-4 shrink-0 text-[#4F46E5] mt-0.5 sm:mt-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span>Scanned PDFs run automatic OCR, while CSV/Excel files are stored as deterministic structured tables for exact AI math &amp; filtering.</span>
+              </div>
+              <input type="file" accept=".pdf,.txt,.md,.docx,.csv,.xlsx,.xls" (change)="onFileSelected($event)" class="hidden" />
+            </label>
           </div>
-          <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-            Operational
-          </span>
+
+          <!-- Website Auto-Crawl Control Card -->
+          <div class="rounded-2xl border border-slate-200 bg-white p-5 space-y-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-mono font-bold uppercase text-sky-700 bg-sky-50 border border-sky-200 rounded px-2 py-0.5">
+                    WEBSITE URL CRAWLER
+                  </span>
+                  <span *ngIf="workspaceRegisteredWebsite()" class="text-[11px] font-mono text-slate-500 truncate max-w-xs">
+                    Workspace URL: {{ workspaceRegisteredWebsite() }}
+                  </span>
+                </div>
+                <p class="text-xs text-slate-600 mt-1">
+                  Saving <code class="font-mono text-slate-800">website_url</code> on a workspace crawls automatically in background, or click below to crawl on demand.
+                </p>
+              </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <input
+                type="url"
+                [ngModel]="crawlUrlInput()"
+                (ngModelChange)="crawlUrlInput.set($event)"
+                [placeholder]="workspaceRegisteredWebsite() || 'https://your-company.com (optional override)'"
+                class="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+              <div class="flex items-center gap-2">
+                <label class="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-500 shrink-0">
+                  <span>Max pages</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="20"
+                    [ngModel]="crawlMaxPages()"
+                    (ngModelChange)="crawlMaxPages.set($event)"
+                    class="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-mono text-slate-800" />
+                </label>
+                <button
+                  type="button"
+                  (click)="syncWorkspaceWebsite()"
+                  [disabled]="isCrawlingWebsite()"
+                  class="flex-1 sm:flex-initial shrink-0 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white transition-colors cursor-pointer">
+                  {{ isCrawlingWebsite() ? 'Crawling...' : 'Sync Website Now' }}
+                </button>
+              </div>
+            </div>
+
+            <!-- Last Crawl Summary -->
+            <div *ngIf="lastCrawlResult() as crawl" class="rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 text-xs space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-bold text-slate-900 truncate">{{ crawl.website_url }}</span>
+                <span class="px-2 py-0.5 rounded-full bg-white border border-sky-200 text-[10px] font-mono font-bold text-sky-700 uppercase">
+                  {{ crawl.status }}
+                </span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono">
+                <div class="rounded-lg bg-white border border-sky-100 px-2.5 py-1.5">
+                  Crawled: <strong class="text-slate-900">{{ crawl.pages_crawled }}</strong>
+                </div>
+                <div class="rounded-lg bg-white border border-sky-100 px-2.5 py-1.5">
+                  Indexed: <strong class="text-emerald-700">{{ crawl.pages_indexed }}</strong>
+                </div>
+                <div class="rounded-lg bg-white border border-sky-100 px-2.5 py-1.5">
+                  Skipped: <strong class="text-slate-700">{{ crawl.pages_skipped_unchanged }}</strong>
+                </div>
+                <div class="rounded-lg bg-white border border-sky-100 px-2.5 py-1.5">
+                  Chunks: <strong class="text-indigo-700">{{ crawl.total_chunks }}</strong>
+                </div>
+              </div>
+              <div *ngIf="crawl.crawled_urls.length > 0" class="flex flex-wrap gap-1.5 pt-1">
+                <a
+                  *ngFor="let url of crawl.crawled_urls"
+                  [href]="url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-[10px] font-mono text-sky-700 hover:underline bg-white border border-sky-200 rounded px-2 py-0.5 truncate max-w-[240px]">
+                  {{ url }}
+                </a>
+              </div>
+              <div *ngIf="crawl.errors.length > 0" class="text-[11px] text-rose-700 font-mono">
+                Errors: {{ crawl.errors.join(' | ') }}
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div class="space-y-2.5 text-xs">
-          <div class="rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 flex items-center justify-between">
-            <div>
-              <p class="font-semibold text-slate-800">Query Latency</p>
-              <p class="text-[11px] font-mono text-slate-400">P95 Nearest Neighbor</p>
+        <!-- Right 4 Cols: ChromaDB Engine Telemetry -->
+        <div class="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-slate-700">
+              <span class="h-2.5 w-2.5 rounded-full bg-indigo-600"></span>
+              CHROMADB ENGINE
             </div>
-            <div class="text-right font-mono">
-              <p class="font-bold text-slate-900">12ms</p>
-              <p class="text-[11px] text-emerald-600 font-semibold">Optimal</p>
-            </div>
-          </div>
-
-          <div class="rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
-            <div>
-              <p class="font-semibold text-slate-800">Embedding Model</p>
-              <p class="text-[11px] font-mono text-slate-400">OpenAI Dimension 1536</p>
-            </div>
-            <span class="rounded bg-white border border-slate-200 px-2 py-1 text-[11px] font-mono text-indigo-700">
-              text-embedding-3
+            <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+              Operational
             </span>
           </div>
 
-          <div class="rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
-            <div>
-              <p class="font-semibold text-slate-800">Index Architecture</p>
-              <p class="text-[11px] font-mono text-slate-400">Distance: Cosine Sim</p>
+          <div class="space-y-2.5 text-xs">
+            <div class="rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 flex items-center justify-between">
+              <div>
+                <p class="font-semibold text-slate-800">Query Latency</p>
+                <p class="text-[11px] font-mono text-slate-400">P95 Nearest Neighbor</p>
+              </div>
+              <div class="text-right font-mono">
+                <p class="font-bold text-slate-900">12ms</p>
+                <p class="text-[11px] text-emerald-600 font-semibold">Optimal</p>
+              </div>
             </div>
-            <span class="font-mono text-[11px] font-semibold text-slate-700">HNSW (M=16)</span>
-          </div>
-        </div>
 
-        <div class="pt-1 space-y-2">
-          <div class="flex items-center justify-between text-[11px] font-mono">
-            <span class="text-slate-500">Retrieval Query Rate</span>
-            <span class="font-bold text-slate-800">14.2 req/min</span>
+            <div class="rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <div>
+                <p class="font-semibold text-slate-800">Embedding Model</p>
+                <p class="text-[11px] font-mono text-slate-400">OpenAI Dimension 1536</p>
+              </div>
+              <span class="rounded bg-white border border-slate-200 px-2 py-1 text-[11px] font-mono text-indigo-700">
+                text-embedding-3
+              </span>
+            </div>
+
+            <div class="rounded-xl border border-slate-100 bg-slate-50 px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <div>
+                <p class="font-semibold text-slate-800">Index Architecture</p>
+                <p class="text-[11px] font-mono text-slate-400">Hybrid BM25 + Cosine + OCR</p>
+              </div>
+              <span class="font-mono text-[11px] font-semibold text-slate-700">HNSW (M=16)</span>
+            </div>
           </div>
-          <div class="h-8 flex items-end gap-1">
-            <div
-              *ngFor="let h of telemetryBars"
-              class="flex-1 rounded-t bg-[#4F46E5]/85 transition-all"
-              [style.height.%]="h">
+
+          <div class="pt-1 space-y-2">
+            <div class="flex items-center justify-between text-[11px] font-mono">
+              <span class="text-slate-500">Retrieval Query Rate</span>
+              <span class="font-bold text-slate-800">14.2 req/min</span>
+            </div>
+            <div class="h-8 flex items-end gap-1">
+              <div
+                *ngFor="let h of telemetryBars"
+                class="flex-1 rounded-t bg-[#4F46E5]/85 transition-all"
+                [style.height.%]="h">
+              </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
 
-    <!-- Filter Toolbar & Semantic Search Results -->
-    <div class="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-      <div class="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div class="flex flex-col sm:flex-row flex-1 items-stretch sm:items-center gap-2 max-w-2xl">
-          <div class="relative flex-1 min-w-0">
-            <svg class="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+      <!-- Filter Toolbar & Semantic Search Results -->
+      <div class="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+        <div class="p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="flex flex-col sm:flex-row flex-1 items-stretch sm:items-center gap-2 max-w-2xl">
+            <div class="relative flex-1 min-w-0">
+              <svg class="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              <input
+                type="text"
+                [ngModel]="searchQuery()"
+                (ngModelChange)="searchQuery.set($event)"
+                placeholder="Filter documents by name, URL, or run live semantic search..."
+                class="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+            </div>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                (click)="runSemanticSearch()"
+                [disabled]="!searchQuery().trim() || isSearchingRag()"
+                class="flex-1 sm:flex-initial shrink-0 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-45 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors cursor-pointer">
+                {{ isSearchingRag() ? 'Querying...' : 'Query Vectors' }}
+              </button>
+              <button
+                type="button"
+                (click)="askKnowledgeQuestion()"
+                [disabled]="!searchQuery().trim() || isSearchingRag()"
+                class="flex-1 sm:flex-initial shrink-0 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-45 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors cursor-pointer">
+                Ask RAG Q&amp;A
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-medium">
+              <button
+                *ngFor="let t of typeFilters"
+                type="button"
+                (click)="selectedType.set(t)"
+                class="px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+                [ngClass]="selectedType() === t ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'">
+                {{ t === 'ALL' ? 'All' : t }}
+              </button>
+            </div>
+
+            <select
+              [ngModel]="selectedSource()"
+              (ngModelChange)="selectedSource.set($event)"
+              class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#4F46E5]">
+              <option value="ALL">All Sources</option>
+              <option value="file_upload">Uploaded Files</option>
+              <option value="website_crawl">Website Crawls</option>
+              <option value="connector_sync">Connector Syncs</option>
+              <option value="structured_dataset">Structured Tables</option>
+            </select>
+
+            <select
+              [ngModel]="sortBy()"
+              (ngModelChange)="sortBy.set($event)"
+              class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#4F46E5]">
+              <option value="newest">Sort: Newest</option>
+              <option value="chunks">Sort: Chunks</option>
+              <option value="name">Sort: Filename</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Optional Live RAG Answer -->
+        <div *ngIf="ragAnswer() as ans" class="border-b border-emerald-200 bg-emerald-50/50 px-5 py-3.5 space-y-1.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-mono font-bold text-emerald-800 uppercase">RAG Grounded Answer ({{ ans.total_sources }} sources)</span>
+            <button type="button" (click)="ragAnswer.set(null)" class="text-emerald-700 font-semibold cursor-pointer">Clear ✕</button>
+          </div>
+          <p class="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">{{ ans.answer }}</p>
+        </div>
+
+        <!-- Optional Live Vector Query Results -->
+        <div *ngIf="ragResults().length > 0" class="border-b border-indigo-200 bg-indigo-50/50 px-5 py-3.5 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-mono font-bold text-indigo-800 uppercase">Live ChromaDB Retrieval Snippets</span>
+            <button type="button" (click)="ragResults.set([])" class="text-indigo-600 hover:text-indigo-900 font-semibold cursor-pointer">Clear ✕</button>
+          </div>
+          <div *ngFor="let res of ragResults()" class="rounded-lg border border-indigo-200 bg-white p-3 text-xs text-slate-700">
+            <p class="font-mono text-[10px] text-indigo-600 mb-1">
+              Source: {{ res.metadata['filename'] || 'Vault Chunk' }}
+            </p>
+            <p>{{ res.content }}</p>
+          </div>
+        </div>
+
+        <!-- Documents Table -->
+        <div class="overflow-x-auto">
+          <table class="w-full min-w-[780px] text-left text-xs">
+            <thead class="bg-slate-50 border-b border-slate-200 text-[10px] font-mono uppercase tracking-wider text-slate-500">
+              <tr>
+                <th class="px-5 py-3">Document &amp; Origin</th>
+                <th class="px-4 py-3">Source</th>
+                <th class="px-4 py-3">Upload Date</th>
+                <th class="px-4 py-3">Size</th>
+                <th class="px-4 py-3">Chunks</th>
+                <th class="px-4 py-3">Linked Employees</th>
+                <th class="px-5 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <tr *ngFor="let doc of filteredDocuments()" class="hover:bg-slate-50/70 transition-colors">
+                <td class="px-5 py-3.5">
+                  <div class="flex items-center gap-3">
+                    <div class="h-9 w-9 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center font-mono text-[10px] font-bold text-[#4F46E5] shrink-0">
+                      {{ getExtension(doc.filename) }}
+                    </div>
+                    <div class="min-w-0">
+                      <p class="font-semibold text-slate-900 truncate max-w-[260px]">{{ doc.filename }}</p>
+                      <ng-container *ngIf="doc.external_id; else shaId">
+                        <a
+                          *ngIf="isHttpUrl(doc.external_id); else externalLabel"
+                          [href]="doc.external_id"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="text-[11px] font-mono text-sky-700 hover:underline block truncate max-w-[260px]"
+                          [title]="doc.external_id">
+                          {{ doc.external_id }}
+                        </a>
+                        <ng-template #externalLabel>
+                          <p class="text-[11px] font-mono text-slate-500 truncate max-w-[260px]">{{ doc.external_id }}</p>
+                        </ng-template>
+                      </ng-container>
+                      <ng-template #shaId>
+                        <p class="text-[11px] font-mono text-slate-400">{{ getShaPreview(doc.id) }}</p>
+                      </ng-template>
+                    </div>
+                  </div>
+                </td>
+                <td class="px-4 py-3.5">
+                  <span
+                    class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-mono font-semibold whitespace-nowrap"
+                    [ngClass]="getSourceBadge(doc.source_type).classes">
+                    {{ getSourceBadge(doc.source_type).label }}
+                  </span>
+                </td>
+                <td class="px-4 py-3.5 font-mono text-slate-600 whitespace-nowrap">{{ formatDate(doc.created_at) }}</td>
+                <td class="px-4 py-3.5 font-mono text-slate-600 whitespace-nowrap">{{ formatFileSize(doc.file_size_bytes) }}</td>
+                <td class="px-4 py-3.5">
+                  <span class="rounded-md bg-indigo-50 px-2 py-0.5 font-mono font-semibold text-[#4F46E5]">
+                    {{ doc.chunks_count }}
+                  </span>
+                </td>
+                <td class="px-4 py-3.5">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span *ngFor="let emp of getLinkedAgents(doc)" class="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                      {{ emp }}
+                    </span>
+                  </div>
+                </td>
+                <td class="px-5 py-3.5 text-right whitespace-nowrap">
+                  <div class="inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      (click)="reindexDocument(doc)"
+                      title="Re-verify Vector Embeddings"
+                      class="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-[#4F46E5] hover:border-indigo-300 transition-colors cursor-pointer">
+                      <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      (click)="openPreview(doc)"
+                      class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-[#4F46E5] transition-colors cursor-pointer">
+                      Inspect
+                    </button>
+                    <button
+                      type="button"
+                      (click)="deleteDocument(doc)"
+                      class="rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer">
+                      Delete
+                    </button>
+                  </div>
+                </td>
+              </tr>
+              <tr *ngIf="filteredDocuments().length === 0">
+                <td colspan="7" class="px-5 py-10 text-center text-sm text-slate-500">
+                  No documents match the current filter. Try clearing the search or upload a new file above.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="border-t border-slate-200 bg-slate-50 px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-500">
+          <span class="inline-flex items-center gap-1.5 text-emerald-700">
+            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
             </svg>
-            <input
-              type="text"
-              [ngModel]="searchQuery()"
-              (ngModelChange)="searchQuery.set($event)"
-              placeholder="Filter documents by name or run live semantic search..."
-              class="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
-          </div>
-          <div class="flex items-center gap-2">
-            <button
-              type="button"
-              (click)="runSemanticSearch()"
-              [disabled]="!searchQuery().trim() || isSearchingRag()"
-              class="flex-1 sm:flex-initial shrink-0 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-45 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors cursor-pointer">
-              {{ isSearchingRag() ? 'Querying...' : 'Query Vectors' }}
-            </button>
-            <button
-              type="button"
-              (click)="askKnowledgeQuestion()"
-              [disabled]="!searchQuery().trim() || isSearchingRag()"
-              class="flex-1 sm:flex-initial shrink-0 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-45 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors cursor-pointer">
-              Ask RAG Q&amp;A
-            </button>
-          </div>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <div class="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-medium">
-            <button
-              *ngFor="let t of ['ALL', 'PDF', 'DOCX', 'TXT', 'MD']"
-              type="button"
-              (click)="selectedType.set($any(t))"
-              class="px-3 py-1 rounded-lg transition-colors"
-              [ngClass]="selectedType() === t ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'">
-              {{ t === 'ALL' ? 'All Types' : t }}
-            </button>
-          </div>
-
-          <select
-            [ngModel]="sortBy()"
-            (ngModelChange)="sortBy.set($event)"
-            class="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#4F46E5]">
-            <option value="newest">Sort by Date: Newest</option>
-            <option value="chunks">Sort by Chunks</option>
-            <option value="name">Sort by Filename</option>
-          </select>
+            All {{ documents().length }} documents verified under deterministic RAG baseline
+          </span>
+          <span>Showing {{ filteredDocuments().length }} of {{ documents().length }} artifacts</span>
         </div>
       </div>
+    }
 
-      <!-- Optional Live RAG Answer -->
-      <div *ngIf="ragAnswer() as ans" class="border-b border-emerald-200 bg-emerald-50/50 px-5 py-3.5 space-y-1.5">
-        <div class="flex items-center justify-between text-xs">
-          <span class="font-mono font-bold text-emerald-800 uppercase">RAG Grounded Answer ({{ ans.total_sources }} sources)</span>
-          <button type="button" (click)="ragAnswer.set(null)" class="text-emerald-700 font-semibold">Clear ✕</button>
-        </div>
-        <p class="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">{{ ans.answer }}</p>
-      </div>
+    <!-- ==================== TAB 2: LIVE CONNECTORS ==================== -->
+    @if (activeTab() === 'connectors') {
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Create Connector Form -->
+        <form (ngSubmit)="createConnector()" class="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4 shadow-xs">
+          <div>
+            <span class="text-[10px] font-mono font-bold uppercase text-indigo-700 bg-indigo-50 border border-indigo-200 rounded px-2 py-0.5">
+              NEW LIVE CONNECTOR
+            </span>
+            <h2 class="text-base font-bold text-slate-900 mt-2">Connect External Knowledge Source</h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              Auto-sync Notion, Google Drive/Sheets, Shopify, recurring URLs, or real-time Webhook feeds into your tenant vault.
+            </p>
+          </div>
 
-      <!-- Optional Live Vector Query Results -->
-      <div *ngIf="ragResults().length > 0" class="border-b border-indigo-200 bg-indigo-50/50 px-5 py-3.5 space-y-2">
-        <div class="flex items-center justify-between text-xs">
-          <span class="font-mono font-bold text-indigo-800 uppercase">Live ChromaDB Retrieval Snippets</span>
-          <button type="button" (click)="ragResults.set([])" class="text-indigo-600 hover:text-indigo-900 font-semibold">Clear ✕</button>
-        </div>
-        <div *ngFor="let res of ragResults()" class="rounded-lg border border-indigo-200 bg-white p-3 text-xs text-slate-700">
-          <p class="font-mono text-[10px] text-indigo-600 mb-1">
-            Source: {{ res.metadata['filename'] || 'Vault Chunk' }}
-          </p>
-          <p>{{ res.content }}</p>
-        </div>
-      </div>
+          <div class="space-y-3 text-xs">
+            <div>
+              <label class="block font-semibold text-slate-800 mb-1">Provider *</label>
+              <select
+                [ngModel]="connectorProvider()"
+                (ngModelChange)="connectorProvider.set($event)"
+                name="connectorProvider"
+                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none">
+                <option *ngFor="let p of providerOptions" [value]="p.id">{{ p.label }}</option>
+              </select>
+            </div>
 
-      <!-- Documents Table -->
-      <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs">
-          <thead class="bg-slate-50 border-b border-slate-200 text-[10px] font-mono uppercase tracking-wider text-slate-500">
-            <tr>
-              <th class="px-5 py-3">Document Name</th>
-              <th class="px-4 py-3">Upload Date</th>
-              <th class="px-4 py-3">Size</th>
-              <th class="px-4 py-3">Vector Status</th>
-              <th class="px-4 py-3">Chunks</th>
-              <th class="px-4 py-3">Linked Employees</th>
-              <th class="px-5 py-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-100">
-            <tr *ngFor="let doc of filteredDocuments()" class="hover:bg-slate-50/70 transition-colors">
-              <td class="px-5 py-3.5">
-                <div class="flex items-center gap-3">
-                  <div class="h-9 w-9 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center font-mono text-[10px] font-bold text-[#4F46E5] shrink-0">
-                    {{ getExtension(doc.filename) }}
-                  </div>
-                  <div>
-                    <p class="font-semibold text-slate-900">{{ doc.filename }}</p>
-                    <p class="text-[11px] font-mono text-slate-400">{{ getShaPreview(doc.id) }}</p>
-                  </div>
-                </div>
-              </td>
-              <td class="px-4 py-3.5 font-mono text-slate-600">{{ formatDate(doc.created_at) }}</td>
-              <td class="px-4 py-3.5 font-mono text-slate-600">{{ formatFileSize(doc.file_size_bytes) }}</td>
-              <td class="px-4 py-3.5">
-                <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                  Indexed &amp; Ready
-                </span>
-              </td>
-              <td class="px-4 py-3.5">
-                <span class="rounded-md bg-indigo-50 px-2 py-0.5 font-mono font-semibold text-[#4F46E5]">
-                  {{ doc.chunks_count }}
-                </span>
-              </td>
-              <td class="px-4 py-3.5">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span *ngFor="let emp of getLinkedAgents(doc)" class="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                    {{ emp }}
+            <div>
+              <label class="block font-semibold text-slate-800 mb-1">Connector Name *</label>
+              <input
+                type="text"
+                [(ngModel)]="connectorName"
+                name="connectorName"
+                required
+                placeholder="e.g., Product Docs, Q4 Sales Sheet"
+                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+            </div>
+
+            <div>
+              <label class="block font-semibold text-slate-800 mb-1">Source URL</label>
+              <input
+                type="url"
+                [ngModel]="connectorSourceUrl()"
+                (ngModelChange)="connectorSourceUrl.set($event)"
+                name="connectorSourceUrl"
+                [placeholder]="activeProviderMeta().urlPlaceholder"
+                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block font-semibold text-slate-800 mb-1">Target ID (Optional)</label>
+                <input
+                  type="text"
+                  [ngModel]="connectorTargetId()"
+                  (ngModelChange)="connectorTargetId.set($event)"
+                  name="connectorTargetId"
+                  [placeholder]="activeProviderMeta().idPlaceholder"
+                  class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="block font-semibold text-slate-800 mb-1">Sync Interval (mins)</label>
+                <input
+                  type="number"
+                  min="5"
+                  max="10080"
+                  [ngModel]="connectorInterval()"
+                  (ngModelChange)="connectorInterval.set($event)"
+                  name="connectorInterval"
+                  class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+              </div>
+            </div>
+
+            <div *ngIf="connectorProvider() !== 'webhook_feed'">
+              <label class="block font-semibold text-slate-800 mb-1">Access Token (Optional if OAuth linked)</label>
+              <input
+                type="password"
+                [ngModel]="connectorAccessToken()"
+                (ngModelChange)="connectorAccessToken.set($event)"
+                name="connectorAccessToken"
+                autocomplete="new-password"
+                placeholder="Never exposed on GET responses"
+                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+            </div>
+
+            <div *ngIf="connectorProvider() === 'webhook_feed'" class="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-2">
+              <label class="block font-bold text-amber-900">Webhook Secret (Write-Only)</label>
+              <input
+                type="text"
+                [ngModel]="connectorWebhookSecret()"
+                (ngModelChange)="connectorWebhookSecret.set($event)"
+                name="connectorWebhookSecret"
+                placeholder="Enter secret for X-Webhook-Secret header (save a copy!)"
+                class="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-mono text-slate-900 focus:border-[#4F46E5] focus:outline-none" />
+              <p class="text-[11px] text-amber-800 leading-relaxed">
+                For security, the backend never returns secrets in GET responses. Store your webhook secret before creating.
+              </p>
+            </div>
+
+            <label *ngIf="connectorProvider() !== 'webhook_feed'" class="flex items-center gap-2.5 pt-1 cursor-pointer">
+              <input
+                type="checkbox"
+                [ngModel]="connectorSyncImmediately()"
+                (ngModelChange)="connectorSyncImmediately.set($event)"
+                name="connectorSyncImmediately"
+                class="h-4 w-4 accent-[#4F46E5]" />
+              <span class="font-medium text-slate-700">Run initial sync immediately on creation</span>
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            [disabled]="isCreatingConnector()"
+            class="btn-primary w-full rounded-xl py-2.5 text-xs font-bold shadow-sm disabled:opacity-50 cursor-pointer">
+            {{ isCreatingConnector() ? 'Connecting & Syncing...' : '+ Connect & Save Source' }}
+          </button>
+        </form>
+
+        <!-- Configured Connectors List -->
+        <div class="lg:col-span-7 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Active Live Connectors ({{ connectors().length }})</h2>
+              <p class="text-xs text-slate-500">Trigger on-demand incremental syncs or disconnect stale sources</p>
+            </div>
+          </div>
+
+          <div *ngIf="connectors().length === 0" class="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-2">
+            <p class="text-sm font-bold text-slate-900">No live connectors configured yet</p>
+            <p class="text-xs text-slate-500 max-w-md mx-auto">
+              Add Notion, Google Drive, Google Sheets, Shopify, Web URL, or a Webhook Feed using the form to keep your RAG Vault continuously synchronized.
+            </p>
+          </div>
+
+          <div *ngFor="let conn of connectors()" class="rounded-2xl border border-slate-200 bg-white p-5 space-y-3.5 shadow-xs">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="space-y-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="rounded bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-mono font-bold uppercase text-indigo-700">
+                    {{ getProviderLabel(conn.provider) }}
+                  </span>
+                  <span
+                    class="rounded-full border px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase"
+                    [ngClass]="getConnectorStatusClass(conn.last_sync_status)">
+                    {{ conn.last_sync_status }}
                   </span>
                 </div>
-              </td>
-              <td class="px-5 py-3.5 text-right">
-                <div class="inline-flex items-center gap-2">
-                  <button
-                    type="button"
-                    (click)="reindexDocument(doc)"
-                    title="Re-verify Vector Embeddings"
-                    class="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:text-[#4F46E5] hover:border-indigo-300 transition-colors">
-                    <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                      <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    (click)="openPreview(doc)"
-                    class="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-[#4F46E5] transition-colors">
-                    Inspect
-                  </button>
-                  <button
-                    type="button"
-                    (click)="deleteDocument(doc)"
-                    class="rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 transition-colors">
-                    Delete
-                  </button>
-                </div>
-              </td>
-            </tr>
-            <tr *ngIf="filteredDocuments().length === 0">
-              <td colspan="7" class="px-5 py-10 text-center text-sm text-slate-500">
-                No documents match the current filter. Try clearing the search or upload a new file above.
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+                <h3 class="text-sm sm:text-base font-bold text-slate-900 truncate">{{ conn.name }}</h3>
+                <p *ngIf="conn.source_url" class="text-xs font-mono text-sky-700 truncate max-w-md">
+                  {{ conn.source_url }}
+                </p>
+                <p *ngIf="conn.target_id" class="text-[11px] font-mono text-slate-500">
+                  Target ID: {{ conn.target_id }}
+                </p>
+              </div>
 
-      <div class="border-t border-slate-200 bg-slate-50 px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-500">
-        <span class="inline-flex items-center gap-1.5 text-emerald-700">
-          <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-          </svg>
-          All {{ documents().length }} documents verified under deterministic RAG baseline (cosine &gt; 0.82)
-        </span>
-        <span>Showing {{ filteredDocuments().length }} of {{ documents().length }} artifacts</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  (click)="syncConnectorNow(conn)"
+                  [disabled]="syncingConnectorId() === conn.id"
+                  class="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition-colors cursor-pointer">
+                  {{ syncingConnectorId() === conn.id ? 'Syncing...' : 'Sync Now' }}
+                </button>
+                <button
+                  type="button"
+                  (click)="removeConnector(conn)"
+                  [disabled]="deletingConnectorId() === conn.id"
+                  class="rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition-colors cursor-pointer">
+                  {{ deletingConnectorId() === conn.id ? 'Removing...' : 'Disconnect' }}
+                </button>
+              </div>
+            </div>
+
+            <div *ngIf="conn.provider === 'webhook_feed'" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-mono text-slate-700 break-all">
+              Push Endpoint: <strong>POST /api/v1/data/webhooks/{{ conn.id }}</strong> (Header: <code class="text-indigo-700">X-Webhook-Secret</code>)
+            </div>
+
+            <div *ngIf="conn.last_sync_error" class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              Last Sync Error: {{ conn.last_sync_error }}
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-[11px] font-mono text-slate-500">
+              <div>Items Synced: <strong class="text-slate-900">{{ conn.synced_items_count }}</strong></div>
+              <div>Interval: <strong class="text-slate-900">{{ conn.sync_interval_minutes }}m</strong></div>
+              <div class="col-span-2 sm:col-span-1">Last Synced: <strong class="text-slate-900">{{ formatDateTime(conn.last_synced_at) }}</strong></div>
+            </div>
+          </div>
+        </div>
       </div>
-    </div>
+    }
+
+    <!-- ==================== TAB 3: STRUCTURED TABLES ==================== -->
+    @if (activeTab() === 'tables') {
+      <div class="space-y-6">
+        <!-- Datasets Cards -->
+        <div *ngIf="structuredDatasets().length === 0" class="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-2">
+          <p class="text-sm font-bold text-slate-900">No structured tables indexed yet</p>
+          <p class="text-xs text-slate-500 max-w-md mx-auto">
+            Upload a <code class="font-mono">.csv</code>, <code class="font-mono">.xlsx</code>, or <code class="font-mono">.xls</code> file—or sync a Google Sheets connector—to unlock exact tabular queries and aggregations.
+          </p>
+        </div>
+
+        <div *ngIf="structuredDatasets().length > 0" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <!-- Left 5 Cols: Datasets List -->
+          <div class="lg:col-span-5 space-y-3">
+            <h2 class="text-sm font-bold text-slate-900">Available Structured Tables ({{ structuredDatasets().length }})</h2>
+            <div
+              *ngFor="let ds of structuredDatasets()"
+              (click)="selectDatasetForQuery(ds)"
+              class="card-hover cursor-pointer rounded-2xl border bg-white p-4 space-y-2.5 transition-all"
+              [ngClass]="selectedDataset()?.id === ds.id ? 'border-[#4F46E5] ring-2 ring-indigo-100 shadow-sm' : 'border-slate-200'">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <h3 class="text-sm font-bold text-slate-900 truncate">{{ ds.name || ds.filename }}</h3>
+                  <p class="text-[11px] font-mono text-slate-500 truncate">{{ ds.filename }}</p>
+                </div>
+                <span class="rounded-full border px-2.5 py-0.5 text-[10px] font-mono font-bold"
+                  [ngClass]="getSourceBadge(ds.source_type || 'structured_dataset').classes">
+                  {{ ds.row_count | number }} rows
+                </span>
+              </div>
+
+              <div class="flex flex-wrap gap-1">
+                <span
+                  *ngFor="let col of ds.columns.slice(0, 8)"
+                  class="rounded px-2 py-0.5 text-[10px] font-mono border"
+                  [ngClass]="ds.numeric_columns.includes(col)
+                    ? 'bg-indigo-50 border-indigo-200 text-indigo-700 font-semibold'
+                    : 'bg-slate-50 border-slate-200 text-slate-600'">
+                  {{ col }}
+                </span>
+                <span *ngIf="ds.columns.length > 8" class="text-[10px] font-mono text-slate-400 px-1 py-0.5">
+                  +{{ ds.columns.length - 8 }} more
+                </span>
+              </div>
+
+              <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 pt-1 border-t border-slate-100">
+                <span>{{ ds.columns.length }} columns ({{ ds.numeric_columns.length }} numeric)</span>
+                <span>{{ formatDate(ds.created_at) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right 7 Cols: Interactive Query & Preview Panel -->
+          <div *ngIf="selectedDataset() as ds" class="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5 shadow-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div class="min-w-0">
+                <span class="text-[10px] font-mono font-bold uppercase text-[#4F46E5]">DETERMINISTIC TABLE QUERY ENGINE</span>
+                <h2 class="text-base font-bold text-slate-900 truncate">{{ ds.filename }}</h2>
+              </div>
+              <button
+                type="button"
+                (click)="runDatasetQuery()"
+                [disabled]="isQueryingDataset()"
+                class="btn-primary rounded-xl px-4 py-2 text-xs font-bold cursor-pointer disabled:opacity-50">
+                {{ isQueryingDataset() ? 'Running Query...' : 'Run Query' }}
+              </button>
+            </div>
+
+            <!-- Query Controls -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Operation</label>
+                <select
+                  [ngModel]="queryOperation()"
+                  (ngModelChange)="queryOperation.set($event)"
+                  class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none">
+                  <option *ngFor="let op of queryOperations" [value]="op.id">{{ op.label }}</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Target Column</label>
+                <select
+                  [ngModel]="queryColumn()"
+                  (ngModelChange)="queryColumn.set($event)"
+                  class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none">
+                  <option value="">-- Optional / Auto --</option>
+                  <option *ngFor="let col of ds.columns" [value]="col">
+                    {{ col }}{{ ds.numeric_columns.includes(col) ? ' (#)' : '' }}
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Group By Column</label>
+                <select
+                  [ngModel]="queryGroupBy()"
+                  (ngModelChange)="queryGroupBy.set($event)"
+                  class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none">
+                  <option value="">-- Optional --</option>
+                  <option *ngFor="let col of ds.columns" [value]="col">{{ col }}</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Filter Column</label>
+                <select
+                  [ngModel]="queryFilterColumn()"
+                  (ngModelChange)="queryFilterColumn.set($event)"
+                  class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none">
+                  <option value="">No Filter</option>
+                  <option *ngFor="let col of ds.columns" [value]="col">{{ col }}</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Filter Contains Value</label>
+                <input
+                  type="text"
+                  [ngModel]="queryFilterValue()"
+                  (ngModelChange)="queryFilterValue.set($event)"
+                  placeholder="Optional filter match..."
+                  class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Row Limit</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  [ngModel]="queryLimit()"
+                  (ngModelChange)="queryLimit.set($event)"
+                  class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+              </div>
+            </div>
+
+            <!-- Query Output -->
+            <div *ngIf="queryResult() as res" class="space-y-4 pt-2 border-t border-slate-100">
+              <div *ngIf="res.status === 'error' || res.status === 'empty'" class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
+                {{ res.message || 'Query returned no results.' }}
+              </div>
+
+              <div *ngIf="res.value !== undefined || res.count !== undefined" class="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p class="text-[10px] font-mono font-bold uppercase text-indigo-700">
+                    {{ res.operation || 'COUNT' }} {{ res.column ? ('(' + res.column + ')') : '' }}
+                  </p>
+                  <p class="text-2xl font-bold text-slate-900 font-mono">
+                    {{ (res.value ?? res.count) | number:'1.0-4' }}
+                  </p>
+                </div>
+                <span *ngIf="res.row_count !== undefined" class="text-xs font-mono text-slate-600">
+                  Evaluated {{ res.row_count }} numeric rows
+                </span>
+              </div>
+
+              <!-- Numeric Summary Stats -->
+              <div *ngIf="getSummaryEntries(res.numeric_summary).length > 0" class="overflow-x-auto rounded-xl border border-slate-200">
+                <table class="w-full min-w-[440px] text-left text-xs">
+                  <thead class="bg-slate-50 border-b border-slate-200 text-[10px] font-mono uppercase text-slate-500">
+                    <tr>
+                      <th class="px-3.5 py-2.5">Numeric Column</th>
+                      <th class="px-3.5 py-2.5">Sum</th>
+                      <th class="px-3.5 py-2.5">Avg</th>
+                      <th class="px-3.5 py-2.5">Min</th>
+                      <th class="px-3.5 py-2.5">Max</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 font-mono">
+                    <tr *ngFor="let stat of getSummaryEntries(res.numeric_summary)">
+                      <td class="px-3.5 py-2 font-semibold text-slate-900">{{ stat.column }}</td>
+                      <td class="px-3.5 py-2 text-indigo-700 font-bold">{{ stat.sum | number:'1.0-2' }}</td>
+                      <td class="px-3.5 py-2 text-slate-700">{{ stat.avg | number:'1.0-2' }}</td>
+                      <td class="px-3.5 py-2 text-slate-500">{{ stat.min | number:'1.0-2' }}</td>
+                      <td class="px-3.5 py-2 text-slate-500">{{ stat.max | number:'1.0-2' }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <!-- Sample / Filtered / Grouped Rows -->
+              <div *ngIf="getResultRows(res).length > 0" class="overflow-x-auto rounded-xl border border-slate-200 max-h-80">
+                <table class="w-full min-w-[480px] text-left text-xs">
+                  <thead class="bg-slate-50 border-b border-slate-200 text-[10px] font-mono uppercase text-slate-500 sticky top-0">
+                    <tr>
+                      <th *ngFor="let col of getRowColumns(getResultRows(res))" class="px-3.5 py-2.5 whitespace-nowrap">
+                        {{ col }}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100">
+                    <tr *ngFor="let row of getResultRows(res)" class="hover:bg-slate-50/70">
+                      <td *ngFor="let col of getRowColumns(getResultRows(res))" class="px-3.5 py-2 font-mono text-slate-700 whitespace-nowrap">
+                        {{ row[col] ?? '—' }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Dataset Summary Markdown Fallback -->
+            <div *ngIf="ds.summary_markdown" class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
+              <p class="text-[10px] font-mono font-bold uppercase text-slate-500">SCHEMA &amp; SUMMARY MANIFEST</p>
+              <div class="md-prose text-xs text-slate-700 leading-relaxed" [innerHTML]="ds.summary_markdown | markdown"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
   </div>
 
   <!-- Document Inspect Modal -->
   <div *ngIf="previewDoc() as doc" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
-      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-        <div>
-          <span class="text-[10px] font-mono uppercase text-[#4F46E5] font-bold">ChromaDB Vector Manifest</span>
-          <h3 class="text-base font-bold text-slate-900">{{ doc.filename }}</h3>
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="text-[10px] font-mono uppercase text-[#4F46E5] font-bold">ChromaDB Vector Manifest</span>
+            <span
+              class="rounded-full border px-2 py-0.5 text-[10px] font-mono font-semibold"
+              [ngClass]="getSourceBadge(doc.source_type).classes">
+              {{ getSourceBadge(doc.source_type).label }}
+            </span>
+          </div>
+          <h3 class="text-base font-bold text-slate-900 truncate">{{ doc.filename }}</h3>
         </div>
-        <button type="button" (click)="closePreview()" class="text-slate-400 hover:text-slate-700 text-sm font-bold">✕</button>
+        <button type="button" (click)="closePreview()" class="text-slate-400 hover:text-slate-700 text-sm font-bold cursor-pointer">✕</button>
       </div>
       <div class="p-5 space-y-3 text-xs text-slate-700">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-slate-50 border border-slate-200 p-3 font-mono">
-          <div>Collection: <strong class="text-slate-900">{{ doc.chroma_collection_name }}</strong></div>
+          <div class="truncate">Collection: <strong class="text-slate-900">{{ doc.chroma_collection_name }}</strong></div>
           <div>Chunks: <strong class="text-[#4F46E5]">{{ doc.chunks_count }}</strong></div>
-          <div>MIME: <strong class="text-slate-900">{{ doc.mime_type }}</strong></div>
+          <div class="truncate">MIME: <strong class="text-slate-900">{{ doc.mime_type }}</strong></div>
           <div>Size: <strong class="text-slate-900">{{ formatFileSize(doc.file_size_bytes) }}</strong></div>
+        </div>
+        <div *ngIf="doc.external_id" class="space-y-1">
+          <p class="font-semibold text-slate-900">External Source / Page Reference</p>
+          <a
+            *ngIf="isHttpUrl(doc.external_id); else modalExtText"
+            [href]="doc.external_id"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="text-xs font-mono text-sky-700 hover:underline break-all">
+            {{ doc.external_id }}
+          </a>
+          <ng-template #modalExtText>
+            <p class="text-xs font-mono text-slate-600 break-all">{{ doc.external_id }}</p>
+          </ng-template>
         </div>
         <div class="space-y-1">
           <p class="font-semibold text-slate-900">Indexed Ground-Truth Summary</p>
@@ -399,7 +998,7 @@
         </div>
       </div>
       <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
-        <button type="button" (click)="closePreview()" class="rounded-xl bg-[#4F46E5] px-4 py-2 text-xs font-semibold text-white">Done</button>
+        <button type="button" (click)="closePreview()" class="rounded-xl bg-[#4F46E5] px-4 py-2 text-xs font-semibold text-white cursor-pointer">Done</button>
       </div>
     </div>
   </div>

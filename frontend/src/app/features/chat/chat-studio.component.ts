@@ -13,7 +13,7 @@ import { WorkspaceService } from '../../core/services/workspace.service';
 import { formatLocalTime } from '../../shared/helper/date-utils';
 import { HiredAgent } from '../../models/agent.model';
 import { ApprovalResponse } from '../../models/approval.model';
-import { ChatMarketplaceUpsell } from '../../models/chat.model';
+import { ChatMarketplaceUpsell, ChatMessage } from '../../models/chat.model';
 import { Deliverable } from '../../models/deliverable.model';
 import { DeliverableCardComponent } from '../../shared/components/deliverable-card/deliverable-card.component';
 import { copyTextToClipboard } from '../../shared/helper/helper';

@@ -8,7 +8,14 @@ import {
   ProcessKnowledgeRequest,
   ProcessKnowledgeResponse,
   SearchResponse,
-  RAGAnswerResponse
+  RAGAnswerResponse,
+  WebsiteCrawlRequest,
+  WebsiteCrawlResponse,
+  KnowledgeConnector,
+  KnowledgeConnectorCreateRequest,
+  StructuredDataset,
+  StructuredQueryRequest,
+  StructuredQueryResponse
 } from '../../models';
 
 @Injectable({
@@ -19,7 +26,12 @@ export class KnowledgeService {
   private readonly nlpUrl = `${environment.apiBaseUrl}/nlp`;
 
   private documentsSignal = signal<UploadedDocument[]>([]);
+  private connectorsSignal = signal<KnowledgeConnector[]>([]);
+  private structuredDatasetsSignal = signal<StructuredDataset[]>([]);
+
   readonly documents = computed(() => this.documentsSignal());
+  readonly connectors = computed(() => this.connectorsSignal());
+  readonly structuredDatasets = computed(() => this.structuredDatasetsSignal());
 
   constructor(private http: HttpClient) {}
 
@@ -45,9 +57,13 @@ export class KnowledgeService {
           mime_type: file.type || 'application/octet-stream',
           chroma_collection_name: res.chroma_collection_name || `workspace_${workspaceId}`,
           chunks_count: res.chunks_count ?? 0,
+          source_type: res.source_type || 'file_upload',
           created_at: new Date().toISOString()
         };
         this.documentsSignal.update(list => [newDoc, ...list.filter(d => d.id !== newDoc.id)]);
+        if (res.source_type === 'structured_dataset') {
+          this.getStructuredDatasets(workspaceId).subscribe({ error: () => {} });
+        }
       })
     );
   }
@@ -76,8 +92,94 @@ export class KnowledgeService {
       .pipe(
         tap(() => {
           this.documentsSignal.update(list => list.filter(d => d.id !== fileId));
+          this.structuredDatasetsSignal.update(list => list.filter(ds => ds.id !== fileId));
         })
       );
+  }
+
+  crawlWebsite(
+    workspaceId: string,
+    payload: WebsiteCrawlRequest = {}
+  ): Observable<WebsiteCrawlResponse> {
+    return this.http
+      .post<WebsiteCrawlResponse>(`${this.dataUrl}/crawl/${workspaceId}`, payload)
+      .pipe(
+        tap(() => {
+          this.getDocuments(workspaceId).subscribe({ error: () => {} });
+        })
+      );
+  }
+
+  getConnectors(workspaceId: string): Observable<KnowledgeConnector[]> {
+    return this.http.get<KnowledgeConnector[]>(`${this.dataUrl}/connectors/${workspaceId}`).pipe(
+      tap(items => {
+        this.connectorsSignal.set(Array.isArray(items) ? items : []);
+      })
+    );
+  }
+
+  createConnector(
+    workspaceId: string,
+    payload: KnowledgeConnectorCreateRequest
+  ): Observable<KnowledgeConnector> {
+    return this.http
+      .post<KnowledgeConnector>(`${this.dataUrl}/connectors/${workspaceId}`, payload)
+      .pipe(
+        tap(conn => {
+          this.connectorsSignal.update(list => [conn, ...list.filter(c => c.id !== conn.id)]);
+          if (payload.sync_immediately !== false && payload.provider !== 'webhook_feed') {
+            this.getDocuments(workspaceId).subscribe({ error: () => {} });
+            this.getStructuredDatasets(workspaceId).subscribe({ error: () => {} });
+          }
+        })
+      );
+  }
+
+  syncConnector(workspaceId: string, connectorId: string): Observable<Record<string, any>> {
+    return this.http
+      .post<Record<string, any>>(`${this.dataUrl}/connectors/${workspaceId}/${connectorId}/sync`, {})
+      .pipe(
+        tap(() => {
+          this.getConnectors(workspaceId).subscribe({ error: () => {} });
+          this.getDocuments(workspaceId).subscribe({ error: () => {} });
+          this.getStructuredDatasets(workspaceId).subscribe({ error: () => {} });
+        })
+      );
+  }
+
+  deleteConnector(
+    workspaceId: string,
+    connectorId: string
+  ): Observable<{ message?: string; deleted_chunks?: number }> {
+    return this.http
+      .delete<{ message?: string; deleted_chunks?: number }>(
+        `${this.dataUrl}/connectors/${workspaceId}/${connectorId}`
+      )
+      .pipe(
+        tap(() => {
+          this.connectorsSignal.update(list => list.filter(c => c.id !== connectorId));
+          this.getDocuments(workspaceId).subscribe({ error: () => {} });
+          this.getStructuredDatasets(workspaceId).subscribe({ error: () => {} });
+        })
+      );
+  }
+
+  getStructuredDatasets(workspaceId: string): Observable<StructuredDataset[]> {
+    return this.http.get<StructuredDataset[]>(`${this.dataUrl}/structured/${workspaceId}`).pipe(
+      tap(datasets => {
+        this.structuredDatasetsSignal.set(Array.isArray(datasets) ? datasets : []);
+      })
+    );
+  }
+
+  queryStructuredDataset(
+    workspaceId: string,
+    payload: StructuredQueryRequest
+  ): Observable<StructuredQueryResponse> {
+    return this.http.post<StructuredQueryResponse>(
+      `${this.dataUrl}/structured/${workspaceId}/query`,
+      payload
+    );
   }
 
   searchKnowledge(

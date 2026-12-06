@@ -6,13 +6,28 @@ import { AuthService } from '../../core/services/auth.service';
 import { KnowledgeService } from '../../core/services/knowledge.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
-import { RAGAnswerResponse, SearchResultItem, UploadedDocument } from '../../models/knowledge.model';
-import { formatLocalDate, parseUtcDate } from '../../shared/helper/date-utils';
+import {
+  ConnectorProvider,
+  KnowledgeConnector,
+  RAGAnswerResponse,
+  SearchResultItem,
+  StructuredDataset,
+  StructuredQueryOperation,
+  StructuredQueryResponse,
+  UploadedDocument,
+  WebsiteCrawlResponse
+} from '../../models/knowledge.model';
+import { formatLocalDate, formatLocalDateTime, parseUtcDate } from '../../shared/helper/date-utils';
+import { MarkdownPipe } from '../../shared/pipes/markdown.pipe';
+
+export type KnowledgeTab = 'documents' | 'connectors' | 'tables';
+export type DocumentTypeFilter = 'ALL' | 'PDF' | 'DOCX' | 'TXT' | 'MD' | 'CSV' | 'XLSX' | 'XLS';
+export type SourceTypeFilter = 'ALL' | 'file_upload' | 'website_crawl' | 'connector_sync' | 'structured_dataset';
 
 @Component({
   selector: 'app-knowledge-base',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, MarkdownPipe],
   templateUrl: './knowledge-base.component.html',
   styleUrl: './knowledge-base.component.css'
 })
@@ -23,8 +38,11 @@ export class KnowledgeBaseComponent {
   private readonly authService = inject(AuthService);
   private readonly notificationService = inject(NotificationService);
 
+  readonly activeTab = signal<KnowledgeTab>('documents');
+
   searchQuery = signal('');
-  selectedType = signal<'ALL' | 'PDF' | 'DOCX' | 'TXT' | 'MD'>('ALL');
+  selectedType = signal<DocumentTypeFilter>('ALL');
+  selectedSource = signal<SourceTypeFilter>('ALL');
   sortBy = signal<'newest' | 'chunks' | 'name'>('newest');
   isDragging = signal(false);
   isUploading = signal(false);
@@ -35,16 +53,125 @@ export class KnowledgeBaseComponent {
   ragAnswer = signal<RAGAnswerResponse | null>(null);
   previewDoc = signal<UploadedDocument | null>(null);
 
+  // Website Crawl state
+  crawlUrlInput = signal('');
+  crawlMaxPages = signal(6);
+  isCrawlingWebsite = signal(false);
+  lastCrawlResult = signal<WebsiteCrawlResponse | null>(null);
+
+  // Live Connectors state
+  isCreatingConnector = signal(false);
+  syncingConnectorId = signal<string | null>(null);
+  deletingConnectorId = signal<string | null>(null);
+  connectorProvider = signal<ConnectorProvider>('notion');
+  connectorName = signal('');
+  connectorSourceUrl = signal('');
+  connectorTargetId = signal('');
+  connectorAccessToken = signal('');
+  connectorWebhookSecret = signal('');
+  connectorInterval = signal(60);
+  connectorSyncImmediately = signal(true);
+
+  // Structured Tables state
+  selectedDatasetId = signal<string>('');
+  queryOperation = signal<StructuredQueryOperation>('summary');
+  queryColumn = signal<string>('');
+  queryFilterColumn = signal<string>('');
+  queryFilterValue = signal<string>('');
+  queryGroupBy = signal<string>('');
+  queryLimit = signal<number>(20);
+  isQueryingDataset = signal(false);
+  queryResult = signal<StructuredQueryResponse | null>(null);
+
   readonly documents = this.knowledgeService.documents;
+  readonly connectors = this.knowledgeService.connectors;
+  readonly structuredDatasets = this.knowledgeService.structuredDatasets;
   readonly workforce = this.agentService.myWorkforce;
 
+  readonly typeFilters: DocumentTypeFilter[] = ['ALL', 'PDF', 'DOCX', 'TXT', 'MD', 'CSV', 'XLSX', 'XLS'];
+
+  readonly providerOptions: Array<{ id: ConnectorProvider; label: string; urlPlaceholder: string; idPlaceholder: string }> = [
+    {
+      id: 'notion',
+      label: 'Notion Workspace',
+      urlPlaceholder: 'https://www.notion.so/...',
+      idPlaceholder: 'Optional Notion page or database ID'
+    },
+    {
+      id: 'google_drive',
+      label: 'Google Drive',
+      urlPlaceholder: 'https://drive.google.com/...',
+      idPlaceholder: 'Optional Drive folder or file ID'
+    },
+    {
+      id: 'google_sheets',
+      label: 'Google Sheets (Tabular)',
+      urlPlaceholder: 'https://docs.google.com/spreadsheets/d/...',
+      idPlaceholder: 'Optional Spreadsheet ID'
+    },
+    {
+      id: 'shopify',
+      label: 'Shopify Store',
+      urlPlaceholder: 'https://your-store.myshopify.com',
+      idPlaceholder: 'Optional collection or store handle'
+    },
+    {
+      id: 'web_url',
+      label: 'Recurring Web URL',
+      urlPlaceholder: 'https://docs.example.com',
+      idPlaceholder: 'Optional section slug'
+    },
+    {
+      id: 'webhook_feed',
+      label: 'Webhook Feed (Push)',
+      urlPlaceholder: 'https://app.example.com/webhooks',
+      idPlaceholder: 'Optional external stream ID'
+    }
+  ];
+
+  readonly queryOperations: Array<{ id: StructuredQueryOperation; label: string }> = [
+    { id: 'summary', label: 'Summary & Numeric Stats' },
+    { id: 'filter', label: 'Filter Rows' },
+    { id: 'count', label: 'Count Rows' },
+    { id: 'sum', label: 'Sum Column' },
+    { id: 'avg', label: 'Average Column' },
+    { id: 'min', label: 'Min Value' },
+    { id: 'max', label: 'Max Value' },
+    { id: 'group_sum', label: 'Group By Sum' },
+    { id: 'group_count', label: 'Group By Count' }
+  ];
+
+  readonly activeProviderMeta = computed(
+    () => this.providerOptions.find(p => p.id === this.connectorProvider()) || this.providerOptions[0]
+  );
+
+  readonly selectedDataset = computed<StructuredDataset | null>(() => {
+    const list = this.structuredDatasets();
+    if (!list.length) return null;
+    const chosen = this.selectedDatasetId();
+    return list.find(d => d.id === chosen) || list[0];
+  });
+
+  readonly workspaceRegisteredWebsite = computed(
+    () => this.workspaceService.activeWorkspace()?.website_url || ''
+  );
+
   constructor() {
-    effect(() => {
-      const wsId = this.activeWsId;
-      if (wsId && this.authService.isAuthenticated()) {
-        this.knowledgeService.getDocuments(wsId).subscribe({ error: () => {} });
-      }
-    });
+    effect(
+      () => {
+        const ws = this.workspaceService.activeWorkspace();
+        const wsId = ws?.id || this.authService.currentUser()?.current_active_workspace_id || '';
+        if (wsId && this.authService.isAuthenticated()) {
+          this.knowledgeService.getDocuments(wsId).subscribe({ error: () => {} });
+          this.knowledgeService.getConnectors(wsId).subscribe({ error: () => {} });
+          this.knowledgeService.getStructuredDatasets(wsId).subscribe({ error: () => {} });
+        }
+        if (ws?.website_url && !this.crawlUrlInput().trim()) {
+          this.crawlUrlInput.set(ws.website_url);
+        }
+      },
+      { allowSignalWrites: true }
+    );
   }
 
   private get activeWsId(): string {
@@ -72,16 +199,20 @@ export class KnowledgeBaseComponent {
   readonly filteredDocuments = computed(() => {
     const q = this.searchQuery().trim().toLowerCase();
     const type = this.selectedType();
+    const source = this.selectedSource();
     const sort = this.sortBy();
 
     const filtered = this.documents().filter((doc) => {
       const ext = this.getExtension(doc.filename);
+      const docSource = doc.source_type || 'file_upload';
       const matchesType = type === 'ALL' || ext === type;
+      const matchesSource = source === 'ALL' || docSource === source;
       const matchesQuery =
         !q ||
         doc.filename.toLowerCase().includes(q) ||
-        (doc.summary || '').toLowerCase().includes(q);
-      return matchesType && matchesQuery;
+        (doc.summary || '').toLowerCase().includes(q) ||
+        (doc.external_id || '').toLowerCase().includes(q);
+      return matchesType && matchesSource && matchesQuery;
     });
 
     return [...filtered].sort((a, b) => {
@@ -140,7 +271,13 @@ export class KnowledgeBaseComponent {
       next: (res) => {
         this.isUploading.set(false);
         this.knowledgeService.getDocuments(wsId).subscribe({ error: () => {} });
-        const msg = `Vectorized "${res.filename}" into isolated ChromaDB tenant chunks.`;
+        if (res.source_type === 'structured_dataset') {
+          this.knowledgeService.getStructuredDatasets(wsId).subscribe({ error: () => {} });
+        }
+        const msg =
+          res.source_type === 'structured_dataset'
+            ? `Uploaded tabular dataset "${res.filename}" into Structured Tables & schema index.`
+            : `Vectorized "${res.filename}" into isolated ChromaDB tenant chunks.`;
         this.notify(msg);
         this.notificationService.showSuccess('Document Indexed', msg, 'CHROMADB • LAYER-0');
       },
@@ -174,6 +311,181 @@ export class KnowledgeBaseComponent {
         error: (err) => {
           this.isSyncing.set(false);
           this.notificationService.showError('Sync Failed', err?.error?.detail || 'Could not reprocess documents.');
+        }
+      });
+  }
+
+  syncWorkspaceWebsite(): void {
+    const wsId = this.activeWsId;
+    if (!wsId) return;
+
+    const customUrl = this.crawlUrlInput().trim();
+    const targetUrl = customUrl || this.workspaceRegisteredWebsite().trim();
+    if (!targetUrl) {
+      this.notificationService.showError(
+        'Website URL Required',
+        'Enter a website URL or configure website_url in Workspace Settings.'
+      );
+      return;
+    }
+
+    this.isCrawlingWebsite.set(true);
+    this.knowledgeService
+      .crawlWebsite(wsId, {
+        ...(customUrl ? { website_url: customUrl } : {}),
+        max_pages: Math.min(20, Math.max(1, Number(this.crawlMaxPages()) || 6))
+      })
+      .subscribe({
+        next: (res) => {
+          this.isCrawlingWebsite.set(false);
+          this.lastCrawlResult.set(res);
+          const msg = `Crawled ${res.pages_crawled} page(s) (${res.pages_indexed} newly indexed, ${res.total_chunks} chunks) from ${res.website_url}.`;
+          this.notify(msg);
+          this.notificationService.showSuccess('Website Synced to Vault', msg, 'WEB CRAWL');
+        },
+        error: (err) => {
+          this.isCrawlingWebsite.set(false);
+          this.notificationService.showError(
+            'Website Sync Failed',
+            err?.error?.detail || 'Could not crawl the specified website URL.'
+          );
+        }
+      });
+  }
+
+  createConnector(): void {
+    const wsId = this.activeWsId;
+    if (!wsId) return;
+
+    const name = this.connectorName().trim();
+    if (name.length < 2) {
+      this.notificationService.showError('Validation Error', 'Connector name must be at least 2 characters.');
+      return;
+    }
+
+    const provider = this.connectorProvider();
+    this.isCreatingConnector.set(true);
+
+    this.knowledgeService
+      .createConnector(wsId, {
+        provider,
+        name,
+        ...(this.connectorSourceUrl().trim() ? { source_url: this.connectorSourceUrl().trim() } : {}),
+        ...(this.connectorTargetId().trim() ? { target_id: this.connectorTargetId().trim() } : {}),
+        ...(this.connectorAccessToken().trim() ? { access_token: this.connectorAccessToken().trim() } : {}),
+        ...(this.connectorWebhookSecret().trim() ? { webhook_secret: this.connectorWebhookSecret().trim() } : {}),
+        sync_interval_minutes: Math.max(5, Number(this.connectorInterval()) || 60),
+        sync_immediately: provider === 'webhook_feed' ? false : this.connectorSyncImmediately()
+      })
+      .subscribe({
+        next: (conn) => {
+          this.isCreatingConnector.set(false);
+          this.connectorName.set('');
+          this.connectorSourceUrl.set('');
+          this.connectorTargetId.set('');
+          this.connectorAccessToken.set('');
+          this.connectorWebhookSecret.set('');
+          const msg = `Connected "${conn.name}" (${conn.provider}).`;
+          this.notify(msg);
+          this.notificationService.showSuccess('Connector Saved', msg, 'LIVE CONNECTOR');
+        },
+        error: (err) => {
+          this.isCreatingConnector.set(false);
+          this.notificationService.showError(
+            'Connector Failed',
+            err?.error?.detail || 'Could not create knowledge connector.'
+          );
+        }
+      });
+  }
+
+  syncConnectorNow(conn: KnowledgeConnector): void {
+    const wsId = this.activeWsId;
+    if (!wsId) return;
+
+    this.syncingConnectorId.set(conn.id);
+    this.knowledgeService.syncConnector(wsId, conn.id).subscribe({
+      next: () => {
+        this.syncingConnectorId.set(null);
+        const msg = `Triggered incremental sync for "${conn.name}".`;
+        this.notify(msg);
+        this.notificationService.showSuccess('Connector Synced', msg);
+      },
+      error: (err) => {
+        this.syncingConnectorId.set(null);
+        this.notificationService.showError(
+          'Sync Failed',
+          err?.error?.detail || `Could not sync connector "${conn.name}".`
+        );
+      }
+    });
+  }
+
+  removeConnector(conn: KnowledgeConnector): void {
+    const wsId = this.activeWsId;
+    if (!wsId) return;
+
+    this.deletingConnectorId.set(conn.id);
+    this.knowledgeService.deleteConnector(wsId, conn.id).subscribe({
+      next: (res) => {
+        this.deletingConnectorId.set(null);
+        const msg = res?.message || `Disconnected "${conn.name}" and purged synced chunks.`;
+        this.notify(msg);
+        this.notificationService.showInfo('Connector Removed', msg);
+      },
+      error: (err) => {
+        this.deletingConnectorId.set(null);
+        this.notificationService.showError(
+          'Delete Failed',
+          err?.error?.detail || `Could not remove connector "${conn.name}".`
+        );
+      }
+    });
+  }
+
+  selectDatasetForQuery(ds: StructuredDataset): void {
+    this.selectedDatasetId.set(ds.id);
+    this.queryColumn.set(ds.numeric_columns?.[0] || ds.columns?.[0] || '');
+    this.queryFilterColumn.set('');
+    this.queryFilterValue.set('');
+    this.queryGroupBy.set(ds.columns?.[0] || '');
+    this.runDatasetQuery();
+  }
+
+  runDatasetQuery(): void {
+    const wsId = this.activeWsId;
+    const ds = this.selectedDataset();
+    if (!wsId || !ds) return;
+
+    const op = this.queryOperation();
+    this.isQueryingDataset.set(true);
+    this.knowledgeService
+      .queryStructuredDataset(wsId, {
+        dataset_id: ds.id,
+        operation: op,
+        ...(this.queryColumn().trim() ? { column: this.queryColumn().trim() } : {}),
+        ...(this.queryFilterColumn().trim() && this.queryFilterValue().trim()
+          ? {
+              filter_column: this.queryFilterColumn().trim(),
+              filter_value: this.queryFilterValue().trim()
+            }
+          : {}),
+        ...(this.queryGroupBy().trim() && (op === 'group_sum' || op === 'group_count')
+          ? { group_by: this.queryGroupBy().trim() }
+          : {}),
+        limit: Math.min(100, Math.max(1, Number(this.queryLimit()) || 20))
+      })
+      .subscribe({
+        next: (res) => {
+          this.isQueryingDataset.set(false);
+          this.queryResult.set(res);
+        },
+        error: (err) => {
+          this.isQueryingDataset.set(false);
+          this.notificationService.showError(
+            'Dataset Query Failed',
+            err?.error?.detail || 'Could not query structured dataset.'
+          );
         }
       });
   }
@@ -280,6 +592,69 @@ export class KnowledgeBaseComponent {
     return parts.length > 1 ? parts[parts.length - 1].toUpperCase() : 'TXT';
   }
 
+  getSourceBadge(sourceType?: string): { label: string; classes: string } {
+    switch (sourceType) {
+      case 'website_crawl':
+        return {
+          label: 'Website Crawl',
+          classes: 'bg-sky-50 border-sky-200 text-sky-700'
+        };
+      case 'connector_sync':
+        return {
+          label: 'Connector Sync',
+          classes: 'bg-emerald-50 border-emerald-200 text-emerald-700'
+        };
+      case 'structured_dataset':
+        return {
+          label: 'Structured Table',
+          classes: 'bg-amber-50 border-amber-200 text-amber-800'
+        };
+      default:
+        return {
+          label: 'Uploaded File',
+          classes: 'bg-indigo-50 border-indigo-200 text-indigo-700'
+        };
+    }
+  }
+
+  isHttpUrl(value?: string | null): boolean {
+    return !!value && /^https?:\/\//i.test(value.trim());
+  }
+
+  getProviderLabel(provider: ConnectorProvider): string {
+    return this.providerOptions.find(p => p.id === provider)?.label || provider.replace('_', ' ');
+  }
+
+  getConnectorStatusClass(status: string): string {
+    const s = (status || '').toLowerCase();
+    if (s === 'synced' || s === 'ok' || s === 'success') {
+      return 'bg-emerald-50 border-emerald-200 text-emerald-700';
+    }
+    if (s === 'error' || s === 'failed') {
+      return 'bg-rose-50 border-rose-200 text-rose-700';
+    }
+    return 'bg-amber-50 border-amber-200 text-amber-800';
+  }
+
+  getResultRows(res: StructuredQueryResponse): Record<string, any>[] {
+    return res.rows || res.sample_rows || res.groups || [];
+  }
+
+  getRowColumns(rows: Record<string, any>[]): string[] {
+    if (!rows.length) return [];
+    return Object.keys(rows[0]);
+  }
+
+  getSummaryEntries(
+    summary?: Record<string, { sum: number; avg: number; min: number; max: number }>
+  ): Array<{ column: string; sum: number; avg: number; min: number; max: number }> {
+    if (!summary) return [];
+    return Object.entries(summary).map(([column, stats]) => ({
+      column,
+      ...stats
+    }));
+  }
+
   formatFileSize(bytes: number): string {
     if (bytes >= 1024 * 1024) {
       return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
@@ -289,6 +664,10 @@ export class KnowledgeBaseComponent {
 
   formatDate(iso?: string): string {
     return formatLocalDate(iso, 'Today');
+  }
+
+  formatDateTime(iso?: string | null): string {
+    return formatLocalDateTime(iso, 'Never synced');
   }
 
   getShaPreview(id: string): string {
@@ -310,6 +689,6 @@ export class KnowledgeBaseComponent {
       if (this.statusBanner() === msg) {
         this.statusBanner.set('');
       }
-    }, 3500);
+    }, 4500);
   }
 }

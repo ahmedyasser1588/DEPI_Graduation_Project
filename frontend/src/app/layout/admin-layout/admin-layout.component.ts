@@ -3,6 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterModule, RouterOutlet } from '@angular/router';
 import { AdminService } from '../../core/services/admin.service';
 import { AuthService } from '../../core/services/auth.service';
+import { LayoutService } from '../../core/services/layout.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { BrandLogoComponent } from '../../shared/helper/helper';
 
@@ -22,6 +23,7 @@ interface AdminNavItem {
   styleUrl: './admin-layout.component.css'
 })
 export class AdminLayoutComponent {
+  readonly layout = inject(LayoutService);
   readonly adminService = inject(AdminService);
   private readonly authService = inject(AuthService);
   private readonly notificationService = inject(NotificationService);

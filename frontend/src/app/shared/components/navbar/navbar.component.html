@@ -16,6 +16,20 @@
       </svg>
     </button>
 
+    @if (layout.isUserSidebarCollapsed()) {
+      <button
+        type="button"
+        (click)="layout.toggleUserSidebar()"
+        title="Expand sidebar"
+        aria-label="Expand sidebar"
+        class="hidden md:inline-flex items-center justify-center p-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors cursor-pointer flex-shrink-0"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+        </svg>
+      </button>
+    }
+
     <form (ngSubmit)="onGlobalSearch()" class="relative w-full min-w-0">
       <div class="absolute inset-y-0 left-0 pl-3 sm:pl-3.5 flex items-center pointer-events-none text-slate-400">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

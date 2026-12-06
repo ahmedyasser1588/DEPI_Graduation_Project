@@ -12,7 +12,7 @@
         Integrations Hub &amp; OAuth Connectors
       </h1>
       <p class="text-xs sm:text-sm text-slate-500 mt-1">
-        Connect Notion, Gmail, Google Drive, WhatsApp, Slack, and LinkedIn for {{ activeWorkspace().name || 'your workspace' }}.
+        Connect Gmail and Notion via OAuth for {{ activeWorkspace().name || 'your workspace' }}.
       </p>
     </div>
 
@@ -39,8 +39,8 @@
     </div>
   }
 
-  <!-- ==================== 6 INTEGRATION CONNECTOR CARDS ==================== -->
-  <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+  <!-- ==================== 2 OAUTH CONNECTOR CARDS (GMAIL & NOTION) ==================== -->
+  <section class="grid grid-cols-1 md:grid-cols-2 gap-5">
     @for (item of providerCatalog; track item.provider) {
       @let record = getIntegration(item.provider);
       @let connected = isConnected(item.provider);
@@ -117,7 +117,7 @@
         <h2 class="text-base font-bold text-slate-900">Workspace Integration Registry</h2>
         <p class="text-xs text-slate-500 mt-0.5">Live connector records stored in your isolated backend tenant.</p>
       </div>
-      <span class="text-[11px] font-mono text-slate-500">{{ integrations().length }} total entries</span>
+      <span class="text-[11px] font-mono text-slate-500">{{ displayedIntegrations().length }} total entries</span>
     </div>
 
     <div class="overflow-x-auto">
@@ -132,7 +132,7 @@
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100 text-xs">
-          @for (row of integrations(); track row.provider) {
+          @for (row of displayedIntegrations(); track row.provider) {
             <tr class="hover:bg-slate-50/60 transition-colors">
               <td class="py-3.5 px-5 font-mono font-bold text-slate-900 uppercase">{{ row.provider.replace('_', ' ') }}</td>
               <td class="py-3.5 px-4 text-slate-700">{{ row.account_name || '—' }}</td>
@@ -156,7 +156,7 @@
               </td>
             </tr>
           }
-          @if (integrations().length === 0) {
+          @if (displayedIntegrations().length === 0) {
             <tr>
               <td colspan="5" class="py-8 text-center text-xs text-slate-500">
                 No integrations configured yet for this workspace. Connect a provider above to get started.

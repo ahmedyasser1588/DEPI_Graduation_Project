@@ -18,6 +18,7 @@ import { WorkspaceService } from '../src/app/core/services/workspace.service';
 import { KnowledgeService } from '../src/app/core/services/knowledge.service';
 import { IntegrationService } from '../src/app/core/services/integration.service';
 import { NotificationService } from '../src/app/core/services/notification.service';
+import { LayoutService } from '../src/app/core/services/layout.service';
 import { adminGuard } from '../src/app/core/guards/admin.guard';
 import { userGuard } from '../src/app/core/guards/user.guard';
 import { authGuard } from '../src/app/core/guards/auth.guard';
@@ -114,7 +115,8 @@ function setupContainer() {
         provide: BillingService,
         useFactory: (http: HttpClient, agents: AgentService) => new BillingService(http, agents),
         deps: [HttpClient, AgentService]
-      }
+      },
+      { provide: LayoutService, useFactory: () => new LayoutService() }
     ],
     null as unknown as EnvironmentInjector
   );
@@ -133,6 +135,7 @@ function setupContainer() {
     knowledge: injector.get(KnowledgeService),
     integrations: injector.get(IntegrationService),
     billing: injector.get(BillingService),
+    layout: injector.get(LayoutService),
     notifications: injector.get(NotificationService)
   };
 }
@@ -312,7 +315,7 @@ test('3. Core Workspace, Agent, Chat, Approvals, Deliverables, Billing APIs Use 
     chat.createConversation('ws_1', { hired_agent_id: 'h_karim', title: 'Sales Sprint' }).subscribe();
     approvals.reviewApproval('ws_1', 'apr_1', { decision: 'approve' }).subscribe();
     deliverables.syncToNotion('ws_1', 'deliv_1').subscribe();
-    integrations.connect('ws_1', { provider: 'slack', account_name: '#ops' }).subscribe();
+    integrations.connect('ws_1', { provider: 'notion', account_name: 'Product Ops' }).subscribe();
     workspaces.updateWorkspace('ws_1', { brand_tone: 'Bold & Founder-Led' }).subscribe();
   });
 
@@ -450,4 +453,119 @@ test('7. Markdown Parser Formatting, Arabic RTL Mix & XSS Escaping', () => {
   assert.doesNotMatch(html, /<script>/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.doesNotMatch(html, /href="javascript:/);
+});
+
+test('8. KnowledgeService Crawl, Connectors, Structured Tables & Collapsible Sidebar State', () => {
+  const { knowledge, handler, layout } = setupContainer();
+  const wsId = 'ws_test_01';
+
+  handler.responder = (req: HttpRequest<unknown>) => {
+    if (req.url.endsWith(`/api/v1/data/crawl/${wsId}`)) {
+      return {
+        status: 'ok',
+        website_url: 'https://example.com',
+        pages_crawled: 4,
+        pages_indexed: 3,
+        pages_skipped_unchanged: 1,
+        total_chunks: 18,
+        crawled_urls: ['https://example.com/pricing'],
+        errors: []
+      };
+    }
+    if (req.url.endsWith(`/api/v1/data/connectors/${wsId}`) && req.method === 'POST') {
+      return {
+        id: 'conn_01',
+        workspace_id: wsId,
+        provider: 'notion',
+        name: 'Product Docs',
+        sync_interval_minutes: 60,
+        enabled: true,
+        last_sync_status: 'synced',
+        synced_items_count: 5,
+        created_at: new Date().toISOString()
+      };
+    }
+    if (req.url.endsWith(`/api/v1/data/connectors/${wsId}`) && req.method === 'GET') {
+      return [
+        {
+          id: 'conn_01',
+          workspace_id: wsId,
+          provider: 'notion',
+          name: 'Product Docs',
+          sync_interval_minutes: 60,
+          enabled: true,
+          last_sync_status: 'synced',
+          synced_items_count: 5,
+          created_at: new Date().toISOString()
+        }
+      ];
+    }
+    if (req.url.endsWith(`/api/v1/data/structured/${wsId}`) && req.method === 'GET') {
+      return [
+        {
+          id: 'ds_01',
+          workspace_id: wsId,
+          name: 'Q4 Sales',
+          filename: 'q4_sales.csv',
+          columns: ['region', 'revenue'],
+          numeric_columns: ['revenue'],
+          row_count: 12,
+          summary_markdown: 'Rows: 12',
+          source_type: 'structured_dataset',
+          created_at: new Date().toISOString()
+        }
+      ];
+    }
+    if (req.url.endsWith(`/api/v1/data/structured/${wsId}/query`)) {
+      return {
+        status: 'ok',
+        dataset_id: 'ds_01',
+        filename: 'q4_sales.csv',
+        operation: 'sum',
+        column: 'revenue',
+        value: 45000,
+        row_count: 12
+      };
+    }
+    if (req.method === 'DELETE' && req.url.endsWith(`/api/v1/data/connectors/${wsId}/conn_01`)) {
+      return { message: 'Deleted', deleted_chunks: 12 };
+    }
+    return [];
+  };
+
+  knowledge.crawlWebsite(wsId, { website_url: 'https://example.com', max_pages: 6 }).subscribe();
+  knowledge
+    .createConnector(wsId, {
+      provider: 'notion',
+      name: 'Product Docs',
+      sync_interval_minutes: 60,
+      sync_immediately: true
+    })
+    .subscribe();
+  assert.equal(knowledge.connectors().length, 1);
+
+  knowledge.syncConnector(wsId, 'conn_01').subscribe();
+  knowledge.getStructuredDatasets(wsId).subscribe();
+  assert.equal(knowledge.structuredDatasets().length, 1);
+  knowledge.queryStructuredDataset(wsId, { dataset_id: 'ds_01', operation: 'sum', column: 'revenue' }).subscribe();
+  knowledge.deleteConnector(wsId, 'conn_01').subscribe();
+  assert.equal(knowledge.connectors().length, 0);
+
+  const urls = handler.calls.map(c => `${c.method} ${c.url}`);
+  assert.ok(urls.some(u => u.startsWith('POST ') && u.endsWith(`/api/v1/data/crawl/${wsId}`)));
+  assert.ok(urls.some(u => u.startsWith('POST ') && u.endsWith(`/api/v1/data/connectors/${wsId}`)));
+  assert.ok(urls.some(u => u.startsWith('POST ') && u.endsWith(`/api/v1/data/connectors/${wsId}/conn_01/sync`)));
+  assert.ok(urls.some(u => u.startsWith('DELETE ') && u.endsWith(`/api/v1/data/connectors/${wsId}/conn_01`)));
+  assert.ok(urls.some(u => u.startsWith('GET ') && u.endsWith(`/api/v1/data/structured/${wsId}`)));
+  assert.ok(urls.some(u => u.startsWith('POST ') && u.endsWith(`/api/v1/data/structured/${wsId}/query`)));
+
+  assert.equal(layout.isUserSidebarCollapsed(), false);
+  layout.toggleUserSidebar();
+  assert.equal(layout.isUserSidebarCollapsed(), true);
+  layout.toggleUserSidebar();
+  assert.equal(layout.isUserSidebarCollapsed(), false);
+
+  assert.equal(layout.isAdminSidebarCollapsed(), false);
+  layout.toggleAdminSidebar();
+  assert.equal(layout.isAdminSidebarCollapsed(), true);
 });

@@ -7,6 +7,7 @@ import { ApprovalService } from '../../../core/services/approval.service';
 import { DeliverableService } from '../../../core/services/deliverable.service';
 import { NotificationService } from '../../../core/services/notification.service';
 import { WorkspaceService } from '../../../core/services/workspace.service';
+import { LayoutService } from '../../../core/services/layout.service';
 import { Workspace } from '../../../models';
 
 @Component({
@@ -17,6 +18,7 @@ import { Workspace } from '../../../models';
   styleUrl: './navbar.component.css'
 })
 export class NavbarComponent {
+  readonly layout = inject(LayoutService);
   private authService = inject(AuthService);
   private approvalService = inject(ApprovalService);
   private deliverableService = inject(DeliverableService);

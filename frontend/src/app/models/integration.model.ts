@@ -1,10 +1,4 @@
-export type IntegrationProvider =
-  | 'gmail'
-  | 'notion'
-  | 'google_drive'
-  | 'whatsapp'
-  | 'slack'
-  | 'linkedin';
+export type IntegrationProvider = 'gmail' | 'notion';
 
 export type IntegrationStatus = 'connected' | 'disconnected' | 'error';
 

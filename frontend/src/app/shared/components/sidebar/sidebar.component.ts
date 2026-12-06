@@ -4,6 +4,7 @@ import { RouterModule } from '@angular/router';
 import { WorkspaceService } from '../../../core/services/workspace.service';
 import { ApprovalService } from '../../../core/services/approval.service';
 import { BillingService } from '../../../core/services/billing.service';
+import { LayoutService } from '../../../core/services/layout.service';
 import { Workspace } from '../../../models';
 import { BrandLogoComponent } from '../../helper/helper';
 
@@ -24,6 +25,7 @@ interface SidebarNavItem {
   styleUrl: './sidebar.component.css'
 })
 export class SidebarComponent {
+  readonly layout = inject(LayoutService);
   private workspaceService = inject(WorkspaceService);
   private approvalService = inject(ApprovalService);
   private billingService = inject(BillingService);

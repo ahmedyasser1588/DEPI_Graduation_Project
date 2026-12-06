@@ -46,16 +46,6 @@ export class IntegrationsHubComponent {
 
   readonly providerCatalog: ProviderMeta[] = [
     {
-      provider: 'notion',
-      label: 'Notion',
-      tag: 'Docs & DBs',
-      subtitle: 'OAuth 2.0 or Integration Token',
-      description: 'Export sales playbooks, strategy documents, and meeting memos directly into Notion pages.',
-      supportsOAuth: true,
-      iconBg: 'bg-slate-900',
-      iconText: 'text-white'
-    },
-    {
       provider: 'gmail',
       label: 'Gmail',
       tag: 'Cold Outreach',
@@ -66,46 +56,20 @@ export class IntegrationsHubComponent {
       iconText: 'text-rose-600'
     },
     {
-      provider: 'google_drive',
-      label: 'Drive & Sheets',
-      tag: 'Cloud Storage',
-      subtitle: 'Google Cloud Connector',
-      description: 'Back up deliverable files and export financial modeling worksheets to Google Drive.',
-      supportsOAuth: false,
-      iconBg: 'bg-emerald-50 border border-emerald-200',
-      iconText: 'text-emerald-600'
-    },
-    {
-      provider: 'whatsapp',
-      label: 'WhatsApp',
-      tag: 'Founder Alerts',
-      subtitle: 'Business Messaging API',
-      description: 'Send HITL approval notifications and approved outbound WhatsApp messages.',
-      supportsOAuth: false,
-      iconBg: 'bg-teal-50 border border-teal-200',
-      iconText: 'text-teal-700'
-    },
-    {
-      provider: 'slack',
-      label: 'Slack',
-      tag: 'Alert Feed',
-      subtitle: 'Workspace Webhook / Token',
-      description: 'Receive real-time channel alerts when AI employees generate new deliverables or need sign-off.',
-      supportsOAuth: false,
-      iconBg: 'bg-indigo-50 border border-indigo-200',
-      iconText: 'text-indigo-600'
-    },
-    {
-      provider: 'linkedin',
-      label: 'LinkedIn',
-      tag: 'Social Publish',
-      subtitle: 'HITL Social Distribution',
-      description: 'Stage and publish executive thought-leadership posts after human approval.',
-      supportsOAuth: false,
-      iconBg: 'bg-sky-50 border border-sky-200',
-      iconText: 'text-sky-700'
+      provider: 'notion',
+      label: 'Notion',
+      tag: 'Docs & DBs',
+      subtitle: 'OAuth 2.0 or Integration Token',
+      description: 'Export sales playbooks, strategy documents, and meeting memos directly into Notion pages.',
+      supportsOAuth: true,
+      iconBg: 'bg-slate-900',
+      iconText: 'text-white'
     }
   ];
+
+  readonly displayedIntegrations = computed(() =>
+    this.integrations().filter(i => i.provider === 'gmail' || i.provider === 'notion')
+  );
 
   constructor() {
     effect(
@@ -128,11 +92,11 @@ export class IntegrationsHubComponent {
   }
 
   readonly activeCount = computed(() =>
-    this.integrations().filter(i => i.status === 'connected').length
+    this.displayedIntegrations().filter(i => i.status === 'connected').length
   );
 
   getIntegration(provider: IntegrationProvider): UserIntegration | undefined {
-    return this.integrations().find(i => i.provider === provider);
+    return this.displayedIntegrations().find(i => i.provider === provider);
   }
 
   isConnected(provider: IntegrationProvider): boolean {

@@ -1,6 +1,9 @@
 <div class="min-h-[100dvh] flex bg-slate-50 text-slate-900 font-sans overflow-x-clip">
   <!-- Left Sidebar (Desktop/Tablet md+) -->
-  <div class="hidden md:block flex-shrink-0">
+  <div
+    class="hidden md:block flex-shrink-0 overflow-hidden transition-all duration-200 ease-out"
+    [ngClass]="layout.isUserSidebarCollapsed() ? 'md:w-0 md:opacity-0 md:pointer-events-none' : 'md:w-[240px] md:opacity-100'"
+  >
     <app-sidebar></app-sidebar>
   </div>
 

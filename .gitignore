@@ -58,3 +58,6 @@ frontend/.angular/
 frontend/dist/
 .vercel/
 *.log
+.vercel
+.env.local
+.env.*.local

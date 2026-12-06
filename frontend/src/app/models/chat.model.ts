@@ -26,6 +26,7 @@ export interface ChatMarketplaceUpsell {
   agent_id?: string;
   catalog_id?: string;
   agent_name?: string;
+  specialist_role?: string;
   title?: string;
   monthly_price?: number;
   reason?: string;
