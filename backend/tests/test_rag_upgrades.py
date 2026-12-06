@@ -433,3 +433,67 @@ async def test_auto_indexing_chat_facts_deliverable_and_agentic_tools(monkeypatc
     assert "/api/v1/data/connectors/{workspace_id}" in paths
     assert "/api/v1/data/connectors/{workspace_id}/{connector_id}/sync" in paths
     assert "/api/v1/data/webhooks/{connector_id}" in paths
+
+
+@pytest.mark.asyncio
+async def test_karim_error_fallback_orchestrator_node_and_rag_defense_filter(monkeypatch):
+    import importlib
+    from app.ai.agents.sales import agent as sales_agent_mod
+    from app.enums.deliverable_type import DeliverableType
+    from app.ai.schemas.common import DeliverableDraft
+    from langchain_core.messages import HumanMessage
+
+    rt = importlib.import_module("app.ai.tools.rag_tool")
+
+    # 1. Defense-in-depth RAG filter drops cross-tenant chunk
+    monkeypatch.setattr(
+        rt,
+        "_retrieve_scoped_docs",
+        lambda **kw: [
+            Document(page_content="Leak from other brand!", metadata={"workspace_id": "other_ws", "chunk_id": "bad"}),
+            Document(page_content="Valid brand pricing.", metadata={"workspace_id": "ws_good", "chunk_id": "ok"}),
+        ],
+    )
+    filtered = rt.query_workspace_knowledge(query="pricing", workspace_id="ws_good")
+    assert "Valid brand pricing." in filtered
+    assert "Leak from other brand!" not in filtered
+
+    # 2. run_sales_agent error fallback returns friendly reply in Arabic & English
+    monkeypatch.setattr(sales_agent_mod.sales_agent_graph, "ainvoke", AsyncMock(side_effect=RuntimeError("API down")))
+    ar_res = await sales_agent_mod.run_sales_agent(user_message="عايز خطة مبيعات", workspace_id="ws_good")
+    assert "مشكلة مؤقتة" in ar_res.reply
+    en_res = await sales_agent_mod.run_sales_agent(user_message="Build a sales script", workspace_id="ws_good")
+    assert "temporary issue" in en_res.reply.lower()
+
+    # 3. sales_node supports OrchestratorState keys & forwards deliverable / upsell
+    mock_resp = sales_agent_mod.SalesAgentResponse(
+        reply="Done",
+        deliverable=DeliverableDraft(
+            title="B2B Playbook",
+            deliverable_type=DeliverableType.SALES_PLAYBOOK,
+            content="Playbook steps",
+        ),
+        marketplace_upsell={"action": "marketplace_upsell", "target_role": "marketing"},
+    )
+    captured_call = {}
+
+    async def fake_run_sales(**kwargs):
+        captured_call.update(kwargs)
+        return mock_resp
+
+    monkeypatch.setattr(sales_agent_mod, "run_sales_agent", fake_run_sales)
+    node_out = await sales_agent_mod.sales_node(
+        {
+            "workspace_id": "ws_good",
+            "brand_context": "Acme B2B SaaS",
+            "memories_context": "Enterprise focus",
+            "messages": [HumanMessage(content="Create playbook")],
+        },
+        config={"callbacks": ["cb_1"]},
+    )
+    assert node_out["active_agent"] == "sales"
+    assert node_out["delegated_agents"] == ["sales"]
+    assert node_out["deliverable"]["title"] == "B2B Playbook"
+    assert node_out["marketplace_upsell"]["target_role"] == "marketing"
+    assert captured_call["callbacks"] == ["cb_1"]
+    assert "Acme B2B SaaS" in captured_call["conversation_history"][0].content

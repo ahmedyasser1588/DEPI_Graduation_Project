@@ -67,6 +67,38 @@ def _get_rag_service():
     return RAGService()
 
 
+def _filter_docs_by_allowed_scopes(
+    docs: List[Any],
+    effective_workspace_id: Optional[str],
+    effective_catalog_id: Optional[str],
+) -> List[Any]:
+    """Defense-in-depth tenant filter: discards any chunk carrying a mismatched workspace_id."""
+    allowed_scopes: set[str] = set()
+    if effective_workspace_id:
+        allowed_scopes.add(str(effective_workspace_id))
+    if effective_catalog_id:
+        allowed_scopes.add(f"global_agent_{effective_catalog_id}")
+
+    safe_docs: List[Any] = []
+    for doc in docs:
+        meta = getattr(doc, "metadata", {}) or {}
+        doc_ws = meta.get("workspace_id")
+        if doc_ws is not None:
+            doc_ws_str = str(doc_ws)
+            is_valid = (doc_ws_str in allowed_scopes) or (
+                bool(effective_catalog_id) and doc_ws_str.startswith("global_agent_")
+            )
+            if not is_valid:
+                logger.warning(
+                    "Discarding cross-tenant RAG chunk (expected %s, got %s).",
+                    allowed_scopes,
+                    doc_ws_str,
+                )
+                continue
+        safe_docs.append(doc)
+    return safe_docs
+
+
 def _retrieve_scoped_docs(
     query: str,
     scope_value: str,
@@ -222,6 +254,10 @@ def query_workspace_knowledge(
                 strategy=strategy,
             )
 
+        if not docs:
+            return "No documents have been uploaded for this brand workspace yet."
+
+        docs = _filter_docs_by_allowed_scopes(docs, effective_workspace_id, effective_catalog_id)
         if not docs:
             return "No documents have been uploaded for this brand workspace yet."
 

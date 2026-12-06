@@ -440,6 +440,15 @@ def _build_sales_response(graph_output: Dict[str, Any], fallback_text: str = "")
     )
 
 
+_ARABIC_CHAR_RE = re.compile(r"[\u0600-\u06FF]")
+
+
+def _sales_error_fallback_reply(user_message: str) -> str:
+    if _ARABIC_CHAR_RE.search(user_message or ""):
+        return "حصلت مشكلة مؤقتة أثناء التواصل مع خدمة الذكاء الاصطناعي. من فضلك حاول مرة تانية بعد لحظات."
+    return "A temporary issue occurred while processing your sales request. Please try again shortly."
+
+
 async def run_sales_agent(
     user_message: str,
     workspace_id: Optional[str] = None,
@@ -447,7 +456,7 @@ async def run_sales_agent(
     config: Optional[SalesAgentConfig] = None,
     callbacks: Optional[List[Any]] = None,
 ) -> SalesAgentResponse:
-    """Executes Karim via his compiled LangGraph StateGraph."""
+    """Executes Karim via his compiled LangGraph StateGraph with graceful server-error fallback."""
     ws_token = active_workspace_id_ctx.set(workspace_id) if workspace_id else None
     try:
         graph_input, invoke_config = _prepare_sales_invocation(
@@ -464,6 +473,14 @@ async def run_sales_agent(
             else await sales_agent_graph.ainvoke(graph_input)
         )
         return _build_sales_response(graph_output)
+    except Exception:
+        logger.error("Sales agent failed for workspace %s.", workspace_id, exc_info=True)
+        return SalesAgentResponse(
+            reply=_sales_error_fallback_reply(user_message),
+            agent_name="Karim",
+            role="Sales Specialist",
+            follow_up_suggestions=[],
+        )
     finally:
         if ws_token is not None:
             active_workspace_id_ctx.reset(ws_token)
@@ -490,6 +507,7 @@ async def stream_sales_agent(
     streamed_chunks: List[str] = []
     final_output: Dict[str, Any] = {}
     ws_token = active_workspace_id_ctx.set(workspace_id) if workspace_id else None
+    stream_failed = False
     try:
         async for ev in sales_agent_graph.astream_events(
             graph_input,
@@ -514,51 +532,82 @@ async def stream_sales_agent(
                 candidate = ev.get("data", {}).get("output")
                 if isinstance(candidate, dict):
                     final_output = candidate
+    except Exception:
+        logger.error("Sales agent streaming failed for workspace %s.", workspace_id, exc_info=True)
+        stream_failed = True
     finally:
         if ws_token is not None:
             active_workspace_id_ctx.reset(ws_token)
 
-    response = _build_sales_response(final_output, fallback_text="".join(streamed_chunks))
+    fallback = _sales_error_fallback_reply(user_message) if stream_failed else "".join(streamed_chunks)
+    response = _build_sales_response(final_output, fallback_text=fallback)
     if not streamed_chunks and response.reply:
         yield {"event": "token", "data": {"text": response.reply}}
 
     yield {"event": "result", "data": response}
 
 
-async def sales_node(state: Dict[str, Any]) -> Dict[str, Any]:
+async def sales_node(
+    state: Dict[str, Any],
+    config: Optional[RunnableConfig] = None,
+) -> Dict[str, Any]:
     """
-    Standard LangGraph node interface for external orchestration.
+    LangGraph node adapter compatible with OrchestratorState (`brand_context`,
+    `memories_context`, `deliverable`, `pending_approval`, `marketplace_upsell`,
+    `delegated_agents`) and direct sales sub-graph calls.
     """
-    raw_messages = state.get("messages", [])
-    workspace_id = state.get("workspace_id")
+    raw_messages = list(state.get("messages") or [])
+    workspace_id = state.get("workspace_id") or state.get("session_id")
+    explicit_request = state.get("user_request") or state.get("input")
 
-    # Extract last user message
-    last_user_message = ""
-    for msg in reversed(raw_messages):
-        if isinstance(msg, HumanMessage) or (isinstance(msg, dict) and msg.get("role") == "user"):
-            last_user_message = msg.content if hasattr(msg, "content") else msg.get("content", "")
-            break
+    if explicit_request:
+        last_user_message = str(explicit_request)
+        raw_history = raw_messages
+    else:
+        last_user_message = ""
+        last_idx = -1
+        for idx in range(len(raw_messages) - 1, -1, -1):
+            msg = raw_messages[idx]
+            if isinstance(msg, HumanMessage) or (isinstance(msg, dict) and msg.get("role") in {"user", "human"}):
+                last_user_message = msg.content if hasattr(msg, "content") else msg.get("content", "")
+                last_idx = idx
+                break
+        raw_history = raw_messages[:last_idx] if last_idx >= 0 else raw_messages[:-1]
 
     if not last_user_message:
         last_user_message = "أهلاً كريم، ساعدني في تحسين مبيعات شركتي."
 
-    # Convert conversation history
     history: List[BaseMessage] = []
-    for m in raw_messages[:-1]:
+    brand_context = state.get("brand_context") or state.get("business_context") or ""
+    memories_context = state.get("memories_context") or state.get("brand_memory_context") or ""
+    if brand_context or memories_context:
+        history.append(
+            SystemMessage(
+                content=f"Company Profile:\n{brand_context}\n"
+                + (f"\nBrand Memory:\n{memories_context}" if memories_context else "")
+            )
+        )
+
+    for m in raw_history:
         if isinstance(m, BaseMessage):
             history.append(m)
         elif isinstance(m, dict):
             role = m.get("role")
             content = m.get("content", "")
-            if role == "user":
+            if role in {"user", "human"}:
                 history.append(HumanMessage(content=content))
-            elif role == "assistant":
+            elif role in {"assistant", "ai"}:
                 history.append(AIMessage(content=content))
+
+    callbacks = state.get("callbacks")
+    if callbacks is None and isinstance(config, dict):
+        callbacks = config.get("callbacks")
 
     agent_output: SalesAgentResponse = await run_sales_agent(
         user_message=last_user_message,
-        workspace_id=workspace_id,
+        workspace_id=str(workspace_id) if workspace_id else None,
         conversation_history=history,
+        callbacks=callbacks,
     )
 
     new_ai_message = AIMessage(
@@ -568,7 +617,7 @@ async def sales_node(state: Dict[str, Any]) -> Dict[str, Any]:
             "agent_name": "Karim",
             "role": "Sales Specialist",
             "follow_up_suggestions": agent_output.follow_up_suggestions,
-        }
+        },
     )
 
     updated_deliverables = list(state.get("deliverables", []))
@@ -578,5 +627,9 @@ async def sales_node(state: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "messages": [new_ai_message],
         "active_agent": "sales",
+        "delegated_agents": ["sales"],
+        "deliverable": agent_output.deliverable.model_dump() if agent_output.deliverable else None,
         "deliverables": updated_deliverables,
+        "pending_approval": agent_output.pending_approval.model_dump() if agent_output.pending_approval else None,
+        "marketplace_upsell": agent_output.marketplace_upsell,
     }
