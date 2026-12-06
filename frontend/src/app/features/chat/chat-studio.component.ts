@@ -17,11 +17,12 @@ import { ChatMarketplaceUpsell } from '../../models/chat.model';
 import { Deliverable } from '../../models/deliverable.model';
 import { DeliverableCardComponent } from '../../shared/components/deliverable-card/deliverable-card.component';
 import { copyTextToClipboard } from '../../shared/helper/helper';
+import { MarkdownPipe } from '../../shared/pipes/markdown.pipe';
 
 @Component({
   selector: 'app-chat-studio',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, DeliverableCardComponent],
+  imports: [CommonModule, FormsModule, RouterModule, DeliverableCardComponent, MarkdownPipe],
   templateUrl: './chat-studio.component.html',
   styleUrl: './chat-studio.component.css'
 })

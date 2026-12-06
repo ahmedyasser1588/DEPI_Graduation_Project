@@ -28,6 +28,7 @@ import {
   formatLocalTime,
   parseUtcDate
 } from '../src/app/shared/helper/date-utils';
+import { renderMarkdownToHtml } from '../src/app/shared/helper/markdown-parser';
 
 type RecordedCall = { method: string; url: string; body: unknown };
 
@@ -418,4 +419,35 @@ test('6. UTC Date Parsing and Local Formatting Consistency', () => {
   assert.equal(pipe.transform('2026-12-05T23:24:32', 'date'), formatLocalDate('2026-12-05T23:24:32Z'));
   assert.equal(pipe.transform('2026-12-05T23:24:32', 'time'), formatLocalTime('2026-12-05T23:24:32Z'));
   assert.equal(pipe.transform(null, 'datetime', 'Never'), 'Never');
+});
+
+test('7. Markdown Parser Formatting, Arabic RTL Mix & XSS Escaping', () => {
+  const md = [
+    '### 1. خطة **السوشيال**',
+    '',
+    '* **السعر:** `$5/month` [اضغط هنا](https://notion.so/page?a=1&b=2)',
+    '  * نقطة فرعية *مائلة*',
+    '1. الخطوة الأولى',
+    '2. الخطوة الثانية',
+    '',
+    '> نصيحة مهمة',
+    '',
+    '| البند | القيمة |',
+    '| :--- | :---: |',
+    '| ACV | $120,000 |',
+    '',
+    '<script>alert(1)</script> [bad](javascript:alert(1))'
+  ].join('\n');
+
+  const html = renderMarkdownToHtml(md);
+  assert.match(html, /<h3[^>]*>1\. خطة <strong>السوشيال<\/strong><\/h3>/);
+  assert.match(html, /<code class="md-inline-code">\$5\/month<\/code>/);
+  assert.match(html, /<a class="md-link" href="https:\/\/notion\.so\/page\?a=1&amp;b=2"/);
+  assert.match(html, /<li class="md-li-nested"/);
+  assert.match(html, /<ol class="md-ol">/);
+  assert.match(html, /<blockquote class="md-quote"/);
+  assert.match(html, /<table class="md-table"/);
+  assert.doesNotMatch(html, /<script>/);
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(html, /href="javascript:/);
 });

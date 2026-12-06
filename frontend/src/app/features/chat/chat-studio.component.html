@@ -170,9 +170,8 @@
                 </div>
 
                 <div class="rounded-2xl rounded-tl-sm border border-slate-200 bg-white p-4 shadow-xs space-y-3.5">
-                  <p class="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
-                    {{ msg.content }}<span *ngIf="msg.is_streaming" class="inline-block w-1.5 h-4 ml-1 bg-indigo-600 animate-pulse align-middle"></span>
-                  </p>
+                  <div class="md-prose text-sm text-slate-700 leading-relaxed" [innerHTML]="msg.content | markdown"></div>
+                  <span *ngIf="msg.is_streaming" class="inline-block w-1.5 h-4 bg-indigo-600 animate-pulse align-middle rounded-xs"></span>
 
                   <!-- Inline Deliverables Created in this Turn -->
                   <div *ngFor="let deliv of (msg.deliverables || [])" class="rounded-xl border border-indigo-200 bg-indigo-50/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
@@ -431,9 +430,7 @@
             {{ deliv.summary }}
           </div>
 
-          <div class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap font-sans">
-            {{ deliv.content_markdown || deliv.content }}
-          </div>
+          <div class="md-prose md-prose-sm text-xs text-slate-700 leading-relaxed font-sans" [innerHTML]="(deliv.content_markdown || deliv.content) | markdown"></div>
         </div>
 
         <!-- Audit Card View -->
