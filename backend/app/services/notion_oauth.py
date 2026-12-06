@@ -9,7 +9,7 @@ Handles multi-tenant Notion OAuth flows:
 """
 
 import base64
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.parse import urlencode
 
 import httpx
@@ -82,11 +82,27 @@ class NotionOAuthService:
         return resp.json()
 
     @staticmethod
-    async def discover_default_target(access_token: str) -> Tuple[Optional[str], Optional[str]]:
+    def _extract_item_title(item: Dict[str, Any]) -> str:
+        if item.get("object") == "database":
+            parts = item.get("title") or []
+            return "".join(t.get("plain_text", "") for t in parts if isinstance(t, dict)).strip()
+        props = item.get("properties") or {}
+        for prop in props.values():
+            if isinstance(prop, dict) and prop.get("type") == "title":
+                parts = prop.get("title") or []
+                return "".join(t.get("plain_text", "") for t in parts if isinstance(t, dict)).strip()
+        return ""
+
+    @staticmethod
+    async def discover_candidate_targets(
+        access_token: str,
+        exclude_ids: Optional[Set[str]] = None,
+    ) -> List[Tuple[str, str]]:
         """
-        Searches pages/databases shared during the Notion OAuth prompt and returns
-        (target_id, parent_type) where parent_type is 'database_id' or 'page_id'.
+        Discovers writable shared Notion pages/databases ordered from safest
+        (`page` under workspace/page_id) to general databases, skipping archived/People system records.
         """
+        excluded = {str(x).strip() for x in (exclude_ids or set()) if x}
         headers = {
             "Authorization": f"Bearer {access_token}",
             "Notion-Version": "2022-06-28",
@@ -97,22 +113,51 @@ class NotionOAuthService:
                 resp = await client.post(
                     _NOTION_SEARCH_URL,
                     headers=headers,
-                    json={"page_size": 10},
+                    json={"page_size": 25},
                 )
             if resp.status_code >= 400:
-                return None, None
+                return []
 
             results = resp.json().get("results", [])
-            # Prefer a shared database first, otherwise fallback to the first shared page
+            top_pages: List[Tuple[str, str]] = []
+            normal_dbs: List[Tuple[str, str]] = []
+            other_pages: List[Tuple[str, str]] = []
+
             for item in results:
-                if item.get("object") == "database" and item.get("id"):
-                    return item["id"], "database_id"
-            for item in results:
-                if item.get("object") == "page" and item.get("id"):
-                    return item["id"], "page_id"
-            return None, None
+                item_id = item.get("id")
+                if not item_id or str(item_id) in excluded:
+                    continue
+                if item.get("archived") or item.get("in_trash"):
+                    continue
+
+                title_lower = NotionOAuthService._extract_item_title(item).lower()
+                if title_lower in {"people", "people directory"}:
+                    continue
+
+                obj_type = item.get("object")
+                parent_type = (item.get("parent") or {}).get("type", "")
+                if obj_type == "page":
+                    if parent_type in {"workspace", "page_id"}:
+                        top_pages.append((item_id, "page_id"))
+                    else:
+                        other_pages.append((item_id, "page_id"))
+                elif obj_type == "database":
+                    normal_dbs.append((item_id, "database_id"))
+
+            return top_pages + normal_dbs + other_pages
         except Exception:
-            return None, None
+            return []
+
+    @staticmethod
+    async def discover_default_target(access_token: str) -> Tuple[Optional[str], Optional[str]]:
+        """
+        Searches pages/databases shared during the Notion OAuth prompt and returns
+        (target_id, parent_type) where parent_type is 'database_id' or 'page_id'.
+        """
+        candidates = await NotionOAuthService.discover_candidate_targets(access_token)
+        if candidates:
+            return candidates[0]
+        return None, None
 
     @staticmethod
     def create_state(workspace_id: str, user_id: str) -> str:

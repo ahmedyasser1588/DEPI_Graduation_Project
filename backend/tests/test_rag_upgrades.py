@@ -615,16 +615,71 @@ async def test_karim_no_false_nora_or_approval_cards_and_notion_write_tool(monke
     assert no_scope["synced"] is False
     assert no_scope["mode"] == "no_workspace_scope"
 
-    monkeypatch.setattr(
-        "app.ai.tools.notion_tool.ExternalExecutionService.write_markdown_page_to_notion",
-        AsyncMock(return_value={"synced": True, "mode": "live_notion", "url": "https://notion.so/page-123"}),
-    )
-    ws_tok = rt.active_workspace_id_ctx.set(str(PydanticObjectId()))
-    try:
-        synced = await write_to_notion_tool.ainvoke(
-            {"title": "Q4 Plan", "content_markdown": "## Steps\n- Step 1"}
+    with monkeypatch.context() as m:
+        m.setattr(
+            "app.ai.tools.notion_tool.ExternalExecutionService.write_markdown_page_to_notion",
+            AsyncMock(return_value={"synced": True, "mode": "live_notion", "url": "https://notion.so/page-123"}),
         )
-        assert synced["synced"] is True
-        assert synced["url"] == "https://notion.so/page-123"
-    finally:
-        rt.active_workspace_id_ctx.reset(ws_tok)
+        ws_tok = rt.active_workspace_id_ctx.set(str(PydanticObjectId()))
+        try:
+            synced = await write_to_notion_tool.ainvoke(
+                {"title": "Q4 Plan", "content_markdown": "## Steps\n- Step 1"}
+            )
+            assert synced["synced"] is True
+            assert synced["url"] == "https://notion.so/page-123"
+        finally:
+            rt.active_workspace_id_ctx.reset(ws_tok)
+
+    # 4. Notion OAuth target discovery skips People directory & self-heals on 400 validation_error
+    from app.services.external_execution import ExternalExecutionService
+    from app.services.notion_oauth import NotionOAuthService
+
+    ws_id = PydanticObjectId()
+    saved_cfgs = []
+
+    class FakeInteg:
+        workspace_id = MagicMock()
+        provider = MagicMock()
+        status = MagicMock()
+        is_deleted = MagicMock()
+
+        def __init__(self):
+            self.access_token = "secret_tok"
+            self.config = {"database_id": "bad_people_id"}
+
+        async def save(self):
+            saved_cfgs.append(dict(self.config))
+
+        @classmethod
+        async def find_one(cls, *args, **kwargs):
+            return fake_integ
+
+    fake_integ = FakeInteg()
+    monkeypatch.setattr("app.services.external_execution.UserIntegration", FakeInteg)
+    monkeypatch.setattr(
+        NotionOAuthService,
+        "discover_candidate_targets",
+        AsyncMock(return_value=[("good_page_id", "page_id")]),
+    )
+
+    calls = []
+
+    async def fake_post_notion(client, token, target_id, parent_type, safe_title, blocks):
+        calls.append((target_id, parent_type))
+        if target_id == "bad_people_id":
+            return httpx.Response(
+                400,
+                json={"code": "validation_error", "message": "cannot be parented to the People collection record"},
+            )
+        return httpx.Response(200, json={"id": "created_pg_1", "url": "https://notion.so/created_pg_1"})
+
+    monkeypatch.setattr(ExternalExecutionService, "_post_notion_page", staticmethod(fake_post_notion))
+    healed = await ExternalExecutionService.write_markdown_page_to_notion(
+        workspace_id=ws_id,
+        title="Sales Playbook",
+        content_markdown="# Hello\n- Bullet",
+    )
+    assert healed["synced"] is True
+    assert healed["url"] == "https://notion.so/created_pg_1"
+    assert calls == [("bad_people_id", "database_id"), ("good_page_id", "page_id")]
+    assert saved_cfgs[-1] == {"parent_page_id": "good_page_id"}

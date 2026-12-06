@@ -363,6 +363,43 @@ class ExternalExecutionService:
             }
 
     @staticmethod
+    async def _post_notion_page(
+        client: httpx.AsyncClient,
+        token: str,
+        target_id: str,
+        parent_type: str,
+        safe_title: str,
+        blocks: List[Dict[str, Any]],
+    ) -> httpx.Response:
+        parent_obj = {parent_type: target_id}
+        title_key = "Name" if parent_type == "database_id" else "title"
+        request_body = {
+            "parent": parent_obj,
+            "properties": {title_key: {"title": [{"type": "text", "text": {"content": safe_title}}]}},
+            "children": blocks[:100],
+        }
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Notion-Version": "2022-06-28",
+            "Content-Type": "application/json",
+        }
+        resp = await client.post("https://api.notion.com/v1/pages", json=request_body, headers=headers)
+        if resp.status_code == 400 and parent_type == "database_id" and "property" in resp.text.lower():
+            db_resp = await client.get(f"https://api.notion.com/v1/databases/{target_id}", headers=headers)
+            if db_resp.status_code == 200:
+                db_props = db_resp.json().get("properties", {})
+                actual_title_prop = next(
+                    (k for k, v in db_props.items() if isinstance(v, dict) and v.get("type") == "title"),
+                    None,
+                )
+                if actual_title_prop and actual_title_prop != title_key:
+                    request_body["properties"] = {
+                        actual_title_prop: {"title": [{"type": "text", "text": {"content": safe_title}}]}
+                    }
+                    resp = await client.post("https://api.notion.com/v1/pages", json=request_body, headers=headers)
+        return resp
+
+    @staticmethod
     async def write_markdown_page_to_notion(
         workspace_id: PydanticObjectId,
         title: str,
@@ -383,41 +420,51 @@ class ExternalExecutionService:
             }
 
         blocks = _markdown_to_notion_blocks(content_markdown or "")
-        parent_obj = {parent_type: target_id}
         safe_title = (title or "Mowuzzuf AI Export")[:180]
-        title_key = "Name" if parent_type == "database_id" else "title"
-        properties_obj: Dict[str, Any] = {
-            title_key: {"title": [{"type": "text", "text": {"content": safe_title}}]}
-        }
-
-        request_body = {
-            "parent": parent_obj,
-            "properties": properties_obj,
-            "children": blocks[:100],
-        }
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Notion-Version": "2022-06-28",
-            "Content-Type": "application/json",
-        }
 
         try:
             async with httpx.AsyncClient(timeout=20.0) as client:
-                resp = await client.post("https://api.notion.com/v1/pages", json=request_body, headers=headers)
-                # Auto-discover actual database title property name if "Name" differs
-                if resp.status_code == 400 and parent_type == "database_id" and "property" in resp.text.lower():
-                    db_resp = await client.get(f"https://api.notion.com/v1/databases/{target_id}", headers=headers)
-                    if db_resp.status_code == 200:
-                        db_props = db_resp.json().get("properties", {})
-                        actual_title_prop = next(
-                            (k for k, v in db_props.items() if isinstance(v, dict) and v.get("type") == "title"),
-                            None,
+                resp = await ExternalExecutionService._post_notion_page(
+                    client, token, target_id, parent_type, safe_title, blocks
+                )
+
+                # Self-heal if cached target_id is a non-writable People/system collection or missing parent
+                if (
+                    resp.status_code in {400, 404}
+                    and cred_source == "workspace_integration"
+                    and (
+                        "cannot be parented" in resp.text.lower()
+                        or "validation_error" in resp.text.lower()
+                        or "object_not_found" in resp.text.lower()
+                    )
+                ):
+                    candidates = await NotionOAuthService.discover_candidate_targets(
+                        token, exclude_ids={target_id}
+                    )
+                    for cand_id, cand_type in candidates[:5]:
+                        alt_resp = await ExternalExecutionService._post_notion_page(
+                            client, token, cand_id, cand_type, safe_title, blocks
                         )
-                        if actual_title_prop and actual_title_prop != title_key:
-                            request_body["properties"] = {
-                                actual_title_prop: {"title": [{"type": "text", "text": {"content": safe_title}}]}
-                            }
-                            resp = await client.post("https://api.notion.com/v1/pages", json=request_body, headers=headers)
+                        if alt_resp.status_code < 400:
+                            resp = alt_resp
+                            try:
+                                integ = await UserIntegration.find_one(
+                                    UserIntegration.workspace_id == workspace_id,
+                                    UserIntegration.provider == IntegrationType.NOTION,
+                                    UserIntegration.status == IntegrationStatus.CONNECTED,
+                                    UserIntegration.is_deleted == False,
+                                )
+                                if integ:
+                                    new_cfg = dict(integ.config or {})
+                                    new_cfg.pop("database_id", None)
+                                    new_cfg.pop("parent_page_id", None)
+                                    cfg_key = "database_id" if cand_type == "database_id" else "parent_page_id"
+                                    new_cfg[cfg_key] = cand_id
+                                    integ.config = new_cfg
+                                    await integ.save()
+                            except Exception:
+                                pass
+                            break
 
             if resp.status_code >= 400:
                 return {
@@ -425,7 +472,10 @@ class ExternalExecutionService:
                     "mode": "failed",
                     "credential_source": cred_source,
                     "error": resp.text,
-                    "note": f"Notion API returned {resp.status_code}",
+                    "note": (
+                        f"Notion API returned {resp.status_code}. "
+                        "Make sure you selected a regular Notion Page or Database (not the People directory) when connecting Notion."
+                    ),
                 }
             data = resp.json()
             return {
