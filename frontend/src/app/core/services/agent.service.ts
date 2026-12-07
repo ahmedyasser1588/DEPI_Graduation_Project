@@ -71,6 +71,19 @@ export class AgentService {
     );
   }
 
+  findHiredAgent(catalogId?: string, name?: string): HiredAgent | undefined {
+    if (!this.authService.isAuthenticated()) {
+      return undefined;
+    }
+    const list = this.myWorkforceSignal();
+    const normalizedName = name?.trim().toLowerCase();
+    return list.find(
+      agent =>
+        (!!catalogId && agent.catalog_id === catalogId) ||
+        (!!normalizedName && agent.name.trim().toLowerCase() === normalizedName)
+    );
+  }
+
   hireAgent(workspaceId: string, request: AgentHireRequest): Observable<HiredAgent> {
     return this.http.post<HiredAgent>(`${this.baseUrl}/hire`, request, {
       params: { workspace_id: workspaceId }

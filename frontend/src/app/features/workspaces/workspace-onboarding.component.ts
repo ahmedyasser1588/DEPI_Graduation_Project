@@ -173,12 +173,17 @@ export class WorkspaceOnboardingComponent implements OnInit {
     const filesToUpload = this.stagedFiles().map(f => f.file);
     const operations: Observable<unknown>[] = [];
 
+    const rawUrl = this.websiteUrl.trim();
+    const normalizedUrl = rawUrl
+      ? (/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`)
+      : undefined;
+
     if (hasBrandDetails) {
       operations.push(
         this.workspaceService.updateWorkspace(workspaceId, {
           brand_description: this.brandDescription.trim() || undefined,
           target_audience: this.targetAudience.trim() || undefined,
-          website_url: this.websiteUrl.trim() || undefined,
+          website_url: normalizedUrl,
           brand_tone: this.brandTone || undefined
         })
       );

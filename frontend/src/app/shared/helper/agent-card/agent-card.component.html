@@ -77,12 +77,21 @@
       type="button"
       (click)="handleActionClick($event)"
       class="px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer"
-      [class.btn-primary]="!agent.isSupervisor"
-      [class.bg-slate-100]="agent.isSupervisor"
-      [class.text-slate-700]="agent.isSupervisor"
-      [class.hover:bg-slate-200]="agent.isSupervisor"
+      [class.bg-emerald-600]="isHired()"
+      [class.text-white]="isHired()"
+      [class.hover:bg-emerald-700]="isHired()"
+      [class.btn-primary]="!isHired() && !agent.isSupervisor"
+      [class.bg-slate-100]="!isHired() && agent.isSupervisor"
+      [class.text-slate-700]="!isHired() && agent.isSupervisor"
+      [class.hover:bg-slate-200]="!isHired() && agent.isSupervisor"
     >
-      {{ agent.isSupervisor ? 'Pre-Assigned' : 'Hire Specialist' }}
+      @if (isHired()) {
+        <span>✓ Hired • Open →</span>
+      } @else if (agent.isSupervisor) {
+        <span>{{ isAuthenticated() ? 'Open Chat →' : 'Pre-Assigned' }}</span>
+      } @else {
+        <span>Hire Specialist</span>
+      }
     </button>
   </div>
 </div>

@@ -8,6 +8,7 @@ import { Router, ActivatedRouteSnapshot, RouterStateSnapshot } from '@angular/ro
 import { Observable, of } from 'rxjs';
 
 import { AuthService, getInitials } from '../src/app/core/services/auth.service';
+import type { HiredAgent } from '../src/app/models/agent.model';
 import { AdminService } from '../src/app/core/services/admin.service';
 import { AgentService } from '../src/app/core/services/agent.service';
 import { ApprovalService } from '../src/app/core/services/approval.service';
@@ -568,4 +569,230 @@ test('8. KnowledgeService Crawl, Connectors, Structured Tables & Collapsible Sid
   assert.equal(layout.isAdminSidebarCollapsed(), false);
   layout.toggleAdminSidebar();
   assert.equal(layout.isAdminSidebarCollapsed(), true);
+
+  assert.equal(layout.isChatHistoryCollapsed(), false);
+  layout.toggleChatHistory();
+  assert.equal(layout.isChatHistoryCollapsed(), true);
+
+  assert.equal(layout.isChatCanvasCollapsed(), false);
+  layout.toggleChatCanvas();
+  assert.equal(layout.isChatCanvasCollapsed(), true);
+});
+
+test('9. ChatService 24h Auto-Thread, + New Chat, Title Update & Patch Conversation', () => {
+  const { handler, chat } = setupContainer();
+  const wsId = 'ws_chat';
+  const nowIso = new Date().toISOString();
+  const staleIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+
+  const agentFresh: HiredAgent = {
+    id: 'ha_1',
+    workspace_id: wsId,
+    catalog_id: 'cat_1',
+    name: 'Nadia',
+    title: 'Growth Strategist',
+    category: 'marketing_specialist',
+    avatar_url: 'https://example.com/nadia.png',
+    status: 'active',
+    monthly_price: 29,
+    created_at: nowIso
+  };
+
+  const agentStale: HiredAgent = {
+    ...agentFresh,
+    id: 'ha_2',
+    name: 'Karim'
+  };
+
+  handler.responder = (req) => {
+    if (req.method === 'GET' && req.url.endsWith(`/api/v1/chat/${wsId}/conversations`)) {
+      return [
+        {
+          id: 'conv_fresh',
+          workspace_id: wsId,
+          hired_agent_id: 'ha_1',
+          title: 'Recent Thread',
+          is_pinned: false,
+          created_at: nowIso,
+          updated_at: nowIso
+        },
+        {
+          id: 'conv_stale',
+          workspace_id: wsId,
+          hired_agent_id: 'ha_2',
+          title: 'Old Thread',
+          is_pinned: false,
+          created_at: staleIso,
+          updated_at: staleIso
+        }
+      ];
+    }
+    if (req.method === 'GET' && req.url.includes('/messages')) {
+      return [
+        {
+          id: 'm1',
+          conversation_id: 'conv_fresh',
+          sender: 'user',
+          sender_name: 'Founder',
+          content: 'Hello',
+          created_at: nowIso
+        }
+      ];
+    }
+    if (req.method === 'POST' && req.url.endsWith(`/api/v1/chat/${wsId}/conversations`)) {
+      return {
+        id: 'conv_new_ha2',
+        workspace_id: wsId,
+        hired_agent_id: 'ha_2',
+        title: 'New Chat with Karim',
+        is_pinned: false,
+        created_at: nowIso,
+        updated_at: nowIso
+      };
+    }
+    if (req.method === 'POST' && req.url.endsWith(`/api/v1/chat/${wsId}/conversations/conv_fresh/send`)) {
+      return {
+        user_message: { id: 'um1', conversation_id: 'conv_fresh', sender: 'user', content: 'Plan Q1', created_at: nowIso },
+        assistant_message: {
+          id: 'am1',
+          conversation_id: 'conv_fresh',
+          sender: 'agent',
+          content: 'Here is the plan.',
+          created_at: nowIso
+        },
+        conversation_title: 'Q1 Launch Plan'
+      };
+    }
+    if (req.method === 'PATCH' && req.url.endsWith(`/api/v1/chat/${wsId}/conversations/conv_fresh`)) {
+      return {
+        id: 'conv_fresh',
+        workspace_id: wsId,
+        hired_agent_id: 'ha_1',
+        title: 'Renamed Pinned Plan',
+        is_pinned: true,
+        created_at: nowIso,
+        updated_at: nowIso
+      };
+    }
+    return {};
+  };
+
+  chat.loadConversations(wsId).subscribe();
+  assert.equal(chat.conversations().length, 2);
+
+  // < 24h conversation is reused without creating a new thread
+  chat.openChatWithAgent(agentFresh).subscribe();
+  assert.equal(chat.activeConversationId(), 'conv_fresh');
+  assert.equal(
+    handler.calls.some(c => c.method === 'POST' && c.url.endsWith(`/api/v1/chat/${wsId}/conversations`)),
+    false
+  );
+
+  // Send message updates conversation title from conversation_title
+  chat.sendMessageSync(wsId, 'conv_fresh', 'Plan Q1').subscribe();
+  assert.equal(chat.conversations().find(c => c.id === 'conv_fresh')?.title, 'Q1 Launch Plan');
+
+  // PATCH updates title and pin state
+  chat.updateConversation(wsId, 'conv_fresh', { title: 'Renamed Pinned Plan', is_pinned: true }).subscribe();
+  const updated = chat.conversations().find(c => c.id === 'conv_fresh');
+  assert.equal(updated?.title, 'Renamed Pinned Plan');
+  assert.equal(updated?.is_pinned, true);
+
+  // > 24h stale conversation starts a fresh thread
+  chat.openChatWithAgent(agentStale).subscribe();
+  assert.equal(chat.activeConversationId(), 'conv_new_ha2');
+  assert.ok(handler.calls.some(c => c.method === 'POST' && c.url.endsWith(`/api/v1/chat/${wsId}/conversations`)));
+});
+
+test('10. WorkspaceService Falls Back to getWorkspace When List Is Empty', () => {
+  const { handler, auth, workspaces } = setupContainer();
+
+  handler.responder = (req) => {
+    if (req.url.endsWith('/auth/login')) {
+      return {
+        access_token: 'jwt_ws',
+        token_type: 'bearer',
+        user: {
+          id: 'u_ws',
+          email: 'founder@daz.io',
+          full_name: 'Founder',
+          role: 'USER',
+          is_active: true,
+          current_active_workspace_id: 'ws_pref'
+        }
+      };
+    }
+    if (req.method === 'GET' && req.url.endsWith('/api/v1/workspaces/')) {
+      return [];
+    }
+    if (req.method === 'GET' && req.url.endsWith('/api/v1/workspaces/ws_pref')) {
+      return {
+        id: 'ws_pref',
+        name: 'Daz Store',
+        slug: 'daz-store',
+        owner_id: 'u_ws',
+        website_url: 'https://www.daz-eg.net/',
+        industry: 'E-Commerce',
+        brand_tone: 'Modern',
+        created_at: new Date().toISOString()
+      };
+    }
+    return {};
+  };
+
+  auth.login({ email: 'founder@daz.io', password: 'pw' }).subscribe();
+  workspaces.loadWorkspaces().subscribe();
+
+  assert.equal(workspaces.activeWorkspace().id, 'ws_pref');
+  assert.equal(workspaces.activeWorkspace().website_url, 'https://www.daz-eg.net/');
+  assert.ok(handler.calls.some(c => c.method === 'GET' && c.url.endsWith('/api/v1/workspaces/ws_pref')));
+});
+
+test('11. AgentService.findHiredAgent Requires Auth and Matches by Catalog ID or Name', () => {
+  const { handler, auth, agents } = setupContainer();
+  const wsId = 'ws_agents';
+
+  handler.responder = (req) => {
+    if (req.url.endsWith('/auth/login')) {
+      return {
+        access_token: 'jwt_ag',
+        token_type: 'bearer',
+        user: {
+          id: 'u_ag',
+          email: 'founder@ola.io',
+          full_name: 'Founder',
+          role: 'USER',
+          is_active: true,
+          current_active_workspace_id: wsId
+        }
+      };
+    }
+    if (req.method === 'GET' && req.url.endsWith(`/api/v1/agents/my-workforce/${wsId}`)) {
+      return [
+        {
+          id: 'hired_karim_1',
+          workspace_id: wsId,
+          catalog_id: 'cat_karim_03',
+          name: 'Karim',
+          title: 'Sales Specialist',
+          category: 'sales_specialist',
+          avatar_url: 'assets/agents/karim.jpg',
+          status: 'active',
+          monthly_price: 5
+        }
+      ];
+    }
+    return {};
+  };
+
+  // Logged out -> always returns undefined
+  assert.equal(agents.findHiredAgent('cat_karim_03', 'Karim'), undefined);
+
+  // Logged in & workforce loaded -> finds Karim by catalog_id or name (case-insensitive)
+  auth.login({ email: 'founder@ola.io', password: 'pw' }).subscribe();
+  agents.getMyWorkforce(wsId).subscribe();
+
+  assert.equal(agents.findHiredAgent('cat_karim_03')?.id, 'hired_karim_1');
+  assert.equal(agents.findHiredAgent(undefined, 'karim')?.id, 'hired_karim_1');
+  assert.equal(agents.findHiredAgent('cat_other', 'Nora'), undefined);
 });

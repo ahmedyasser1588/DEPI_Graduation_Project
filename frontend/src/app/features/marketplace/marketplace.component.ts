@@ -175,11 +175,19 @@ export class MarketplaceComponent implements OnInit {
       this.agentService.getCatalog().subscribe({ error: () => {} });
     }
 
+    const wsId =
+      this.workspaceService.activeWorkspace()?.id ||
+      this.authService.currentUser()?.current_active_workspace_id ||
+      '';
+    if (this.authService.isAuthenticated() && wsId && this.agentService.myWorkforce().length === 0) {
+      this.agentService.getMyWorkforce(wsId).subscribe({ error: () => {} });
+    }
+
     const intent = this.route.snapshot.queryParams['intent'];
     const agentId = this.route.snapshot.queryParams['agent'];
     if (intent === 'hire' && agentId && this.authService.isAuthenticated()) {
       const target = this.agents().find(a => a.id === agentId || a.catalogId === agentId);
-      if (target && !this.isHired(target.id)) {
+      if (target && !this.isHiredAgent(target)) {
         this.hireIntoWorkspace(target);
       }
     }
@@ -219,6 +227,23 @@ export class MarketplaceComponent implements OnInit {
     return this.hiredAgentNames().has(agentId.toLowerCase()) || this.hiredCatalogIds().has(agentId);
   }
 
+  isHiredAgent(agent: MarketplaceAgent): boolean {
+    return !!this.agentService.findHiredAgent(agent.catalogId, agent.name);
+  }
+
+  openAgentChat(agent: MarketplaceAgent): void {
+    const hired = this.agentService.findHiredAgent(agent.catalogId, agent.name);
+    if (hired) {
+      this.router.navigate(['/chat'], { queryParams: { agentId: hired.id } });
+      return;
+    }
+    if (this.authService.isAuthenticated()) {
+      this.router.navigate(['/chat']);
+      return;
+    }
+    this.router.navigate(['/employees']);
+  }
+
   toggleHire(agent: MarketplaceAgent): void {
     if (!agent.isEnabled) {
       this.notificationService.showWarning(
@@ -255,12 +280,9 @@ export class MarketplaceComponent implements OnInit {
       return;
     }
 
-    if (this.isHired(agent.catalogId) || this.isHired(agent.id)) {
-      this.notificationService.showInfo(
-        `${agent.name} Already Active`,
-        'Opening your Workforce Directory to manage or chat with this specialist.'
-      );
-      this.router.navigate(['/employees']);
+    const hired = this.agentService.findHiredAgent(agent.catalogId, agent.name);
+    if (hired) {
+      this.router.navigate(['/chat'], { queryParams: { agentId: hired.id } });
       return;
     }
 

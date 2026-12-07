@@ -19,6 +19,7 @@ import {
 } from '../../models/knowledge.model';
 import { formatLocalDate, formatLocalDateTime, parseUtcDate } from '../../shared/helper/date-utils';
 import { MarkdownPipe } from '../../shared/pipes/markdown.pipe';
+import { environment } from '../../../environments/environment';
 
 export type KnowledgeTab = 'documents' | 'connectors' | 'tables';
 export type DocumentTypeFilter = 'ALL' | 'PDF' | 'DOCX' | 'TXT' | 'MD' | 'CSV' | 'XLSX' | 'XLS';
@@ -55,11 +56,15 @@ export class KnowledgeBaseComponent {
 
   // Website Crawl state
   crawlUrlInput = signal('');
+  crawlUrlTouched = signal(false);
   crawlMaxPages = signal(6);
   isCrawlingWebsite = signal(false);
   lastCrawlResult = signal<WebsiteCrawlResponse | null>(null);
 
-  // Live Connectors state
+  // Live Connectors & Modals state
+  showConnectModal = signal(false);
+  showCrawlModal = signal(false);
+  createdWebhookConnector = signal<KnowledgeConnector | null>(null);
   isCreatingConnector = signal(false);
   syncingConnectorId = signal<string | null>(null);
   deletingConnectorId = signal<string | null>(null);
@@ -90,42 +95,61 @@ export class KnowledgeBaseComponent {
 
   readonly typeFilters: DocumentTypeFilter[] = ['ALL', 'PDF', 'DOCX', 'TXT', 'MD', 'CSV', 'XLSX', 'XLS'];
 
-  readonly providerOptions: Array<{ id: ConnectorProvider; label: string; urlPlaceholder: string; idPlaceholder: string }> = [
+  readonly providerOptions: Array<{
+    id: ConnectorProvider;
+    label: string;
+    urlPlaceholder: string;
+    idLabel: string;
+    idPlaceholder: string;
+    hint: string;
+  }> = [
     {
       id: 'notion',
       label: 'Notion Workspace',
       urlPlaceholder: 'https://www.notion.so/...',
-      idPlaceholder: 'Optional Notion page or database ID'
+      idLabel: 'Notion Page / Database ID (Optional)',
+      idPlaceholder: 'Optional Notion page or database ID',
+      hint: 'Uses your connected Notion OAuth token automatically, or provide an internal integration token for private pages.'
     },
     {
       id: 'google_drive',
       label: 'Google Drive',
-      urlPlaceholder: 'https://drive.google.com/...',
-      idPlaceholder: 'Optional Drive folder or file ID'
+      urlPlaceholder: 'https://drive.google.com/drive/folders/...',
+      idLabel: 'Drive Folder / File ID (Optional)',
+      idPlaceholder: 'Optional Drive folder or file ID',
+      hint: 'Syncs Docs, PDFs, and text files from a Drive folder or shared file URL.'
     },
     {
       id: 'google_sheets',
       label: 'Google Sheets (Tabular)',
       urlPlaceholder: 'https://docs.google.com/spreadsheets/d/...',
-      idPlaceholder: 'Optional Spreadsheet ID'
+      idLabel: 'Spreadsheet ID (Optional)',
+      idPlaceholder: 'Optional Spreadsheet ID',
+      hint: 'Imports sheets into both ChromaDB vectors and Structured Tables for exact math & filtering.'
     },
     {
       id: 'shopify',
       label: 'Shopify Store',
       urlPlaceholder: 'https://your-store.myshopify.com',
-      idPlaceholder: 'Optional collection or store handle'
+      idLabel: 'Collection Handle (Optional)',
+      idPlaceholder: 'Optional collection or store handle',
+      hint: 'Syncs products, SKUs, pricing, and store policies into your workspace knowledge base.'
     },
     {
       id: 'web_url',
       label: 'Recurring Web URL',
       urlPlaceholder: 'https://docs.example.com',
-      idPlaceholder: 'Optional section slug'
+      idLabel: 'Section Slug (Optional)',
+      idPlaceholder: 'Optional section slug',
+      hint: 'Periodically re-crawls documentation, pricing, or FAQ URLs on your configured interval.'
     },
     {
       id: 'webhook_feed',
       label: 'Webhook Feed (Push)',
       urlPlaceholder: 'https://app.example.com/webhooks',
-      idPlaceholder: 'Optional external stream ID'
+      idLabel: 'External Stream ID (Optional)',
+      idPlaceholder: 'Optional external stream ID',
+      hint: 'Creates a push endpoint (/data/webhooks/{id}) that accepts real-time JSON events via X-Webhook-Secret.'
     }
   ];
 
@@ -161,12 +185,17 @@ export class KnowledgeBaseComponent {
       () => {
         const ws = this.workspaceService.activeWorkspace();
         const wsId = ws?.id || this.authService.currentUser()?.current_active_workspace_id || '';
-        if (wsId && this.authService.isAuthenticated()) {
-          this.knowledgeService.getDocuments(wsId).subscribe({ error: () => {} });
-          this.knowledgeService.getConnectors(wsId).subscribe({ error: () => {} });
-          this.knowledgeService.getStructuredDatasets(wsId).subscribe({ error: () => {} });
+        if (this.authService.isAuthenticated()) {
+          if (!ws?.id && typeof this.workspaceService.loadWorkspaces === 'function') {
+            this.workspaceService.loadWorkspaces().subscribe({ error: () => {} });
+          }
+          if (wsId) {
+            this.knowledgeService.getDocuments(wsId).subscribe({ error: () => {} });
+            this.knowledgeService.getConnectors(wsId).subscribe({ error: () => {} });
+            this.knowledgeService.getStructuredDatasets(wsId).subscribe({ error: () => {} });
+          }
         }
-        if (ws?.website_url && !this.crawlUrlInput().trim()) {
+        if (ws?.website_url && !this.crawlUrlTouched()) {
           this.crawlUrlInput.set(ws.website_url);
         }
       },
@@ -315,11 +344,19 @@ export class KnowledgeBaseComponent {
       });
   }
 
+  onCrawlUrlChange(value: string): void {
+    this.crawlUrlTouched.set(true);
+    this.crawlUrlInput.set(value);
+  }
+
   syncWorkspaceWebsite(): void {
     const wsId = this.activeWsId;
     if (!wsId) return;
 
-    const customUrl = this.crawlUrlInput().trim();
+    const rawCustom = this.crawlUrlInput().trim();
+    const customUrl = rawCustom
+      ? (/^https?:\/\//i.test(rawCustom) ? rawCustom : `https://${rawCustom}`)
+      : '';
     const targetUrl = customUrl || this.workspaceRegisteredWebsite().trim();
     if (!targetUrl) {
       this.notificationService.showError(
@@ -351,6 +388,52 @@ export class KnowledgeBaseComponent {
           );
         }
       });
+  }
+
+  openConnectModal(provider?: ConnectorProvider): void {
+    if (provider) {
+      this.connectorProvider.set(provider);
+    }
+    this.createdWebhookConnector.set(null);
+    this.showConnectModal.set(true);
+  }
+
+  closeConnectModal(): void {
+    this.showConnectModal.set(false);
+    this.createdWebhookConnector.set(null);
+  }
+
+  openCrawlModal(): void {
+    this.showCrawlModal.set(true);
+  }
+
+  closeCrawlModal(): void {
+    this.showCrawlModal.set(false);
+  }
+
+  getWebhookEndpointUrl(connectorId: string): string {
+    const base = environment.apiBaseUrl || '/api/v1';
+    if (/^https?:\/\//i.test(base)) {
+      return `${base.replace(/\/$/, '')}/data/webhooks/${connectorId}`;
+    }
+    const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+    return `${origin}${base.startsWith('/') ? '' : '/'}${base.replace(/\/$/, '')}/data/webhooks/${connectorId}`;
+  }
+
+  copyWebhookUrl(connectorId: string): void {
+    const url = this.getWebhookEndpointUrl(connectorId);
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(url)
+        .then(() => {
+          this.notificationService.showSuccess('Copied', 'Webhook push endpoint copied to clipboard.');
+        })
+        .catch(() => {
+          this.notificationService.showInfo('Webhook Endpoint', url);
+        });
+      return;
+    }
+    this.notificationService.showInfo('Webhook Endpoint', url);
   }
 
   createConnector(): void {
@@ -385,6 +468,12 @@ export class KnowledgeBaseComponent {
           this.connectorTargetId.set('');
           this.connectorAccessToken.set('');
           this.connectorWebhookSecret.set('');
+          this.activeTab.set('connectors');
+          if (conn.provider === 'webhook_feed') {
+            this.createdWebhookConnector.set(conn);
+          } else if (this.showConnectModal()) {
+            this.showConnectModal.set(false);
+          }
           const msg = `Connected "${conn.name}" (${conn.provider}).`;
           this.notify(msg);
           this.notificationService.showSuccess('Connector Saved', msg, 'LIVE CONNECTOR');
@@ -405,9 +494,17 @@ export class KnowledgeBaseComponent {
 
     this.syncingConnectorId.set(conn.id);
     this.knowledgeService.syncConnector(wsId, conn.id).subscribe({
-      next: () => {
+      next: (res) => {
         this.syncingConnectorId.set(null);
-        const msg = `Triggered incremental sync for "${conn.name}".`;
+        const parts: string[] = [];
+        if (typeof res?.['added_or_updated'] === 'number') parts.push(`${res['added_or_updated']} updated`);
+        if (typeof res?.['skipped_unchanged'] === 'number') parts.push(`${res['skipped_unchanged']} unchanged`);
+        if (typeof res?.['deleted'] === 'number' && res['deleted'] > 0) parts.push(`${res['deleted']} removed`);
+        if (typeof res?.['total_chunks_indexed'] === 'number') {
+          parts.push(`${res['total_chunks_indexed']} chunks indexed`);
+        }
+        const detail = parts.length ? ` (${parts.join(', ')})` : '';
+        const msg = `Synced "${conn.name}"${detail}.`;
         this.notify(msg);
         this.notificationService.showSuccess('Connector Synced', msg);
       },

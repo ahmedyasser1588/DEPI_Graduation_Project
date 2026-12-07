@@ -1,117 +1,168 @@
 <div class="min-h-[100dvh] flex bg-slate-50 text-slate-900 font-sans overflow-x-clip">
-  <!-- Dedicated Admin Sidebar (Matches User Sidebar Clean Design System) -->
+  <!-- Dedicated Admin Sidebar (Expands to 240px or collapses to 68px icon rail) -->
   <aside
-    class="flex-shrink-0 bg-white hidden md:flex flex-col justify-between h-[100dvh] sticky top-0 z-40 select-none overflow-hidden transition-all duration-200 ease-out"
-    [ngClass]="layout.isAdminSidebarCollapsed() ? 'md:w-0 md:border-r-0 md:opacity-0 md:pointer-events-none' : 'md:w-[240px] md:border-r md:border-slate-200 md:opacity-100'"
+    class="flex-shrink-0 bg-white border-r border-slate-200 hidden md:flex flex-col justify-between h-[100dvh] sticky top-0 z-40 select-none overflow-hidden transition-all duration-200 ease-out"
+    [ngClass]="layout.isAdminSidebarCollapsed() ? 'md:w-[68px]' : 'md:w-[240px]'"
   >
     <!-- Top Section: Brand, Control Plane Card & Navigation -->
-    <div class="p-4 space-y-4 flex-1 overflow-y-auto w-[240px]">
-      <!-- Brand Logo & Collapse Button -->
-      <div class="flex items-center justify-between px-1 pt-1">
-        <app-brand-logo size="lg"></app-brand-logo>
-        <button
-          type="button"
-          (click)="layout.toggleAdminSidebar()"
-          title="Collapse admin sidebar"
-          aria-label="Collapse admin sidebar"
-          class="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-        >
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
-          </svg>
-        </button>
-      </div>
+    <div class="space-y-4 flex-1 overflow-y-auto overflow-x-hidden" [ngClass]="layout.isAdminSidebarCollapsed() ? 'p-2.5' : 'p-4'">
+      <!-- Brand Logo & Collapse/Expand Button -->
+      @if (layout.isAdminSidebarCollapsed()) {
+        <div class="flex flex-col items-center gap-2 pt-1">
+          <button
+            type="button"
+            (click)="layout.toggleAdminSidebar()"
+            title="Expand admin sidebar"
+            aria-label="Expand admin sidebar"
+            class="w-10 h-10 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:text-indigo-700 hover:border-indigo-200 hover:bg-indigo-50 flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+      } @else {
+        <div class="flex items-center justify-between px-1 pt-1">
+          <app-brand-logo size="lg"></app-brand-logo>
+          <button
+            type="button"
+            (click)="layout.toggleAdminSidebar()"
+            title="Collapse admin sidebar"
+            aria-label="Collapse admin sidebar"
+            class="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+            </svg>
+          </button>
+        </div>
 
-      <!-- Admin Control Plane Box (Matches User Workspace Selector Box) -->
-      <div class="w-full p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 text-left">
-        <div class="flex items-center justify-between gap-2">
-          <span class="block text-xs font-bold text-slate-900 truncate">
-            Admin Control Plane
-          </span>
-          <span class="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-emerald-600">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            LIVE
+        <!-- Admin Control Plane Box -->
+        <div class="w-full p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 text-left">
+          <div class="flex items-center justify-between gap-2">
+            <span class="block text-xs font-bold text-slate-900 truncate">
+              Admin Control Plane
+            </span>
+            <span class="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-emerald-600">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              LIVE
+            </span>
+          </div>
+          <span class="block text-[10px] text-slate-400 font-mono tracking-tight truncate">
+            [{{ currentUser()?.email || 'admin' }}]
           </span>
         </div>
-        <span class="block text-[10px] text-slate-400 font-mono tracking-tight truncate">
-          [{{ currentUser()?.email || 'admin' }}]
-        </span>
-      </div>
+      }
 
       <!-- Admin Navigation Section -->
       <nav class="space-y-1 pt-1">
-        <div class="px-2 pb-1.5 text-[10px] font-mono font-bold tracking-wider text-slate-400 uppercase">
-          Administration
-        </div>
+        @if (!layout.isAdminSidebarCollapsed()) {
+          <div class="px-2 pb-1.5 text-[10px] font-mono font-bold tracking-wider text-slate-400 uppercase">
+            Administration
+          </div>
+        }
 
         @for (item of navItems; track item.route) {
           <a
             [routerLink]="item.route"
             routerLinkActive="active-nav-item"
             [routerLinkActiveOptions]="{ exact: !!item.exact }"
-            class="nav-item flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-slate-50 transition-colors group"
+            [title]="item.label"
+            [attr.aria-label]="item.label"
+            class="nav-item relative flex items-center rounded-lg text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-slate-50 transition-colors group"
+            [ngClass]="layout.isAdminSidebarCollapsed() ? 'justify-center w-10 h-10 mx-auto px-0' : 'justify-between px-3 py-2'"
           >
             <div class="flex items-center gap-3 min-w-0">
               <svg class="w-4 h-4 flex-shrink-0 text-slate-500 group-hover:text-slate-900 nav-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" [attr.d]="item.iconPath" />
               </svg>
-              <span class="truncate">{{ item.label }}</span>
+              @if (!layout.isAdminSidebarCollapsed()) {
+                <span class="truncate">{{ item.label }}</span>
+              }
             </div>
-            @if (item.route === '/admin/logs' && blockedBadge()) {
+            @if (!layout.isAdminSidebarCollapsed() && item.route === '/admin/logs' && blockedBadge()) {
               <span class="rounded-full bg-rose-100 text-rose-700 px-1.5 py-0.5 text-[10px] font-mono font-bold">
+                {{ blockedBadge() }}
+              </span>
+            } @else if (layout.isAdminSidebarCollapsed() && item.route === '/admin/logs' && blockedBadge()) {
+              <span class="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[9px] font-mono font-bold text-white flex items-center justify-center">
                 {{ blockedBadge() }}
               </span>
             }
           </a>
         }
 
-        <div class="px-2 pt-4 pb-1.5 text-[10px] font-mono font-bold tracking-wider text-slate-400 uppercase">
-          Public Storefront
-        </div>
+        @if (!layout.isAdminSidebarCollapsed()) {
+          <div class="px-2 pt-4 pb-1.5 text-[10px] font-mono font-bold tracking-wider text-slate-400 uppercase">
+            Public Storefront
+          </div>
+        } @else {
+          <div class="border-t border-slate-100 my-2"></div>
+        }
 
         <a
           routerLink="/"
-          class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-slate-50 transition-colors group"
+          title="View Public Home"
+          aria-label="View Public Home"
+          class="nav-item flex items-center rounded-lg text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-slate-50 transition-colors group"
+          [ngClass]="layout.isAdminSidebarCollapsed() ? 'justify-center w-10 h-10 mx-auto px-0' : 'gap-3 px-3 py-2'"
         >
           <svg class="w-4 h-4 flex-shrink-0 text-slate-500 group-hover:text-slate-900 nav-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
           </svg>
-          <span>View Public Home</span>
+          @if (!layout.isAdminSidebarCollapsed()) {
+            <span>View Public Home</span>
+          }
         </a>
 
         <a
           routerLink="/marketplace"
-          class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-slate-50 transition-colors group"
+          title="View Marketplace"
+          aria-label="View Marketplace"
+          class="nav-item flex items-center rounded-lg text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-slate-50 transition-colors group"
+          [ngClass]="layout.isAdminSidebarCollapsed() ? 'justify-center w-10 h-10 mx-auto px-0' : 'gap-3 px-3 py-2'"
         >
           <svg class="w-4 h-4 flex-shrink-0 text-slate-500 group-hover:text-slate-900 nav-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
           </svg>
-          <span>View Marketplace</span>
+          @if (!layout.isAdminSidebarCollapsed()) {
+            <span>View Marketplace</span>
+          }
         </a>
       </nav>
     </div>
 
-    <!-- Bottom Section: Telemetry Quota & Admin Kernel Footer (Matches User Sidebar) -->
-    <div class="p-4 space-y-3 pb-6 border-t border-slate-100">
-      <div class="space-y-1.5">
-        <div class="flex items-center justify-between text-[10px] font-mono">
-          <span class="text-slate-500 font-medium">Active Visitors</span>
-          <span class="text-slate-800 font-bold">{{ activeOnlineNow() }} live</span>
-        </div>
-        <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-          <div class="bg-indigo-600 h-full rounded-full transition-all" [style.width.%]="activeOnlineNow() > 0 ? 18 : 0"></div>
-        </div>
-      </div>
-
-      <div class="flex items-center justify-between text-[10px] text-slate-400 font-mono pt-1">
-        <span class="tracking-wider">ADMIN KERNEL v4.18</span>
-        <span class="flex items-center text-emerald-600" title="Admin Role Enforced">
-          <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
+    <!-- Bottom Section: Telemetry Quota & Admin Kernel Footer -->
+    @if (layout.isAdminSidebarCollapsed()) {
+      <div class="p-3 border-t border-slate-100 flex justify-center">
+        <span class="flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600" title="ADMIN KERNEL v4.18">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
             <path fill-rule="evenodd" d="M10 1.944A11.954 11.954 0 012.166 5C2.056 5.649 2 6.319 2 7c0 5.225 3.34 9.67 8 11.317C14.66 16.67 18 12.225 18 7c0-.682-.057-1.35-.166-2.001A11.954 11.954 0 0110 1.944zM11 14a1 1 0 11-2 0 1 1 0 012 0zm0-7a1 1 0 10-2 0v3a1 1 0 102 0V7z" clip-rule="evenodd" />
           </svg>
         </span>
       </div>
-    </div>
+    } @else {
+      <div class="p-4 space-y-3 pb-6 border-t border-slate-100">
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-[10px] font-mono">
+            <span class="text-slate-500 font-medium">Active Visitors</span>
+            <span class="text-slate-800 font-bold">{{ activeOnlineNow() }} live</span>
+          </div>
+          <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+            <div class="bg-indigo-600 h-full rounded-full transition-all" [style.width.%]="activeOnlineNow() > 0 ? 18 : 0"></div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between text-[10px] text-slate-400 font-mono pt-1">
+          <span class="tracking-wider">ADMIN KERNEL v4.18</span>
+          <span class="flex items-center text-emerald-600" title="Admin Role Enforced">
+            <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
+              <path fill-rule="evenodd" d="M10 1.944A11.954 11.954 0 012.166 5C2.056 5.649 2 6.319 2 7c0 5.225 3.34 9.67 8 11.317C14.66 16.67 18 12.225 18 7c0-.682-.057-1.35-.166-2.001A11.954 11.954 0 0110 1.944zM11 14a1 1 0 11-2 0 1 1 0 012 0zm0-7a1 1 0 10-2 0v3a1 1 0 102 0V7z" clip-rule="evenodd" />
+            </svg>
+          </span>
+        </div>
+      </div>
+    }
   </aside>
 
   <!-- Right Admin Content Shell -->
@@ -133,19 +184,6 @@
             }
           </svg>
         </button>
-        @if (layout.isAdminSidebarCollapsed()) {
-          <button
-            type="button"
-            (click)="layout.toggleAdminSidebar()"
-            title="Expand admin sidebar"
-            aria-label="Expand admin sidebar"
-            class="hidden md:inline-flex items-center justify-center p-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors cursor-pointer flex-shrink-0"
-          >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
-            </svg>
-          </button>
-        }
         <span class="md:hidden text-xs font-bold text-slate-900 truncate">Admin Console</span>
       </div>
 

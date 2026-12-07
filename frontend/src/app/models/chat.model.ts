@@ -3,6 +3,11 @@ import { ApprovalResponse } from './approval.model';
 
 export type MessageSender = 'user' | 'agent' | 'system';
 
+export interface ConversationUpdateRequest {
+  title?: string;
+  is_pinned?: boolean;
+}
+
 export interface Conversation {
   id: string;
   workspace_id: string;
@@ -63,9 +68,12 @@ export interface SendMessageRequest {
 }
 
 export interface ChatTurnResponse {
-  conversation_id: string;
+  conversation_id?: string;
+  conversation_title?: string | null;
   user_message?: ChatMessage;
-  agent_message: ChatMessage;
+  assistant_message?: ChatMessage;
+  agent_message?: ChatMessage;
+  deliverable?: Deliverable | null;
   deliverables?: Deliverable[];
   pending_approval?: ApprovalResponse;
   marketplace_upsell?: ChatMarketplaceUpsell;

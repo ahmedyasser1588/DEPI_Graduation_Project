@@ -28,6 +28,7 @@ export class WorkspaceListComponent implements OnInit {
   readonly activeTab = signal<SettingsTab>('general');
   readonly saveBanner = signal<string | null>(null);
   readonly isCreatingWorkspace = signal<boolean>(false);
+  readonly isSavingGeneral = signal<boolean>(false);
   readonly memories = signal<WorkspaceMemory[]>([]);
 
   readonly activeWorkspace = this.workspaceService.activeWorkspace;
@@ -97,23 +98,43 @@ export class WorkspaceListComponent implements OnInit {
     { id: 'scale', title: 'Enterprise Scale', price: '$49/mo', summary: 'Multi-tenant vaults + full API' }
   ];
 
+  readonly resolvedWorkspaceId = computed(
+    () => this.activeWorkspace().id || this.currentUser()?.current_active_workspace_id || ''
+  );
+
   constructor() {
-    effect(() => {
-      const ws = this.activeWorkspace();
-      this.syncFormFromWorkspace(ws);
-      if (ws?.id && this.authService.isAuthenticated()) {
-        this.workspaceService.getMemories(ws.id).subscribe({
-          next: list => this.memories.set(Array.isArray(list) ? list : []),
-          error: () => {}
-        });
-        this.billingService.getBilling(ws.id).subscribe({ error: () => {} });
-      }
-    });
+    effect(
+      () => {
+        const ws = this.activeWorkspace();
+        const wsId = ws?.id || this.currentUser()?.current_active_workspace_id || '';
+        if (ws?.id) {
+          this.syncFormFromWorkspace(ws);
+        }
+        if (wsId && this.authService.isAuthenticated()) {
+          this.workspaceService.getMemories(wsId).subscribe({
+            next: list => this.memories.set(Array.isArray(list) ? list : []),
+            error: () => {}
+          });
+          this.billingService.getBilling(wsId).subscribe({ error: () => {} });
+        }
+      },
+      { allowSignalWrites: true }
+    );
   }
 
   ngOnInit(): void {
-    this.syncFormFromWorkspace(this.activeWorkspace());
+    if (this.activeWorkspace().id) {
+      this.syncFormFromWorkspace(this.activeWorkspace());
+    } else if (this.authService.isAuthenticated()) {
+      this.workspaceService.loadWorkspaces().subscribe({ error: () => {} });
+    }
     this.profileFullName = this.currentUser()?.full_name || '';
+  }
+
+  private normalizeWebsiteUrl(raw: string): string | undefined {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   }
 
   private syncFormFromWorkspace(ws: Workspace): void {
@@ -132,34 +153,48 @@ export class WorkspaceListComponent implements OnInit {
   }
 
   saveGeneralSettings(): void {
-    const wsId = this.activeWorkspace().id;
-    if (!wsId) return;
+    const wsId = this.resolvedWorkspaceId();
+    if (!wsId) {
+      this.notificationService.showError(
+        'Workspace Unavailable',
+        'No active workspace was loaded yet. Refresh the page or create a workspace in the Workspaces tab.'
+      );
+      return;
+    }
     if (!this.wsName.trim()) {
       this.notificationService.showError('Workspace Name Required', 'Please provide a workspace name before saving.');
       return;
     }
 
+    const normalizedUrl = this.normalizeWebsiteUrl(this.wsWebsite);
+    if (normalizedUrl) {
+      this.wsWebsite = normalizedUrl;
+    }
+
+    this.isSavingGeneral.set(true);
     this.workspaceService
       .updateWorkspace(wsId, {
         name: this.wsName.trim(),
         industry: this.wsIndustry || undefined,
-        website_url: this.wsWebsite.trim() || undefined,
+        website_url: normalizedUrl,
         target_audience: this.wsTargetAudience.trim() || undefined,
         brand_description: this.wsDescription.trim() || undefined,
         brand_tone: this.brandTone || undefined
       })
       .subscribe({
         next: () => {
+          this.isSavingGeneral.set(false);
           this.showSavedToast('Workspace profile & brand metadata updated.');
         },
         error: (err) => {
+          this.isSavingGeneral.set(false);
           this.notificationService.showError('Update Failed', err?.error?.detail || 'Could not update workspace.');
         }
       });
   }
 
   addBrandMemory(): void {
-    const wsId = this.activeWorkspace().id;
+    const wsId = this.resolvedWorkspaceId();
     if (!wsId || !this.newMemoryTitle.trim() || !this.newMemoryContent.trim()) {
       this.notificationService.showError('Memory Incomplete', 'Provide both title and content.');
       return;
@@ -186,7 +221,7 @@ export class WorkspaceListComponent implements OnInit {
   }
 
   removeBrandMemory(memoryId: string): void {
-    const wsId = this.activeWorkspace().id;
+    const wsId = this.resolvedWorkspaceId();
     if (!wsId) return;
     this.workspaceService.deleteMemory(wsId, memoryId).subscribe({
       next: () => {
@@ -237,7 +272,7 @@ export class WorkspaceListComponent implements OnInit {
     this.workspaceService.createWorkspace({
       name: this.newWsName.trim(),
       industry: this.newWsIndustry || 'Enterprise AI & SaaS',
-      website_url: this.newWsWebsite.trim() || undefined,
+      website_url: this.normalizeWebsiteUrl(this.newWsWebsite),
       target_audience: this.newWsAudience.trim() || undefined,
       brand_description: `${this.newWsName.trim()} autonomous operations workspace.`
     }).subscribe({
@@ -252,7 +287,7 @@ export class WorkspaceListComponent implements OnInit {
   }
 
   selectPlan(plan: PlanTier): void {
-    const wsId = this.activeWorkspace().id;
+    const wsId = this.resolvedWorkspaceId();
     if (!wsId) return;
     this.billingService.setPlan(wsId, plan).subscribe({
       next: () => this.showSavedToast('Subscription tier updated.'),

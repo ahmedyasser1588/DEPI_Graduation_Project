@@ -1,6 +1,6 @@
 import { Injectable, signal, computed, effect } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, tap } from 'rxjs';
+import { Observable, catchError, map, of, switchMap, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   Workspace,
@@ -38,9 +38,10 @@ export class WorkspaceService {
       effect(
         () => {
           const authed = this.authService.isAuthenticated();
+          const preferredId = this.authService.currentUser()?.current_active_workspace_id;
           if (authed && typeof this.http?.get === 'function') {
             this.loadWorkspaces().subscribe({ error: () => {} });
-          } else if (!authed) {
+          } else if (!authed && !preferredId) {
             this.workspacesListSignal.set([]);
             this.activeWorkspaceSignal.set(EMPTY_WORKSPACE);
           }
@@ -51,18 +52,42 @@ export class WorkspaceService {
   }
 
   loadWorkspaces(): Observable<Workspace[]> {
+    const preferredId = this.authService.currentUser()?.current_active_workspace_id;
     return this.http.get<Workspace[]>(`${this.workspacesUrl}/`).pipe(
-      tap(list => {
+      switchMap(list => {
         const safeList = Array.isArray(list) ? list : [];
+        if (safeList.length > 0) {
+          return of(safeList);
+        }
+        if (preferredId && typeof this.http?.get === 'function') {
+          return this.getWorkspace(preferredId).pipe(
+            map(ws => (ws && ws.id ? [ws] : [])),
+            catchError(() => of([] as Workspace[]))
+          );
+        }
+        return of([] as Workspace[]);
+      }),
+      catchError(err => {
+        if (preferredId && typeof this.http?.get === 'function') {
+          return this.getWorkspace(preferredId).pipe(
+            map(ws => (ws && ws.id ? [ws] : [])),
+            catchError(() => {
+              throw err;
+            })
+          );
+        }
+        throw err;
+      }),
+      tap(safeList => {
         this.workspacesListSignal.set(safeList);
         if (safeList.length > 0) {
-          const preferredId = this.authService.currentUser()?.current_active_workspace_id;
+          const currentPreferredId = this.authService.currentUser()?.current_active_workspace_id;
           const match =
-            safeList.find(w => w.id === preferredId) ||
+            safeList.find(w => w.id === currentPreferredId) ||
             safeList.find(w => w.id === this.activeWorkspaceSignal().id) ||
             safeList[0];
           this.activeWorkspaceSignal.set(match);
-          if (match.id && match.id !== preferredId) {
+          if (match.id && match.id !== currentPreferredId) {
             this.authService.updateActiveWorkspace(match.id);
           }
         } else {

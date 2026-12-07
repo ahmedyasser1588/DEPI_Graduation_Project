@@ -106,6 +106,7 @@ export class KnowledgeService {
       .pipe(
         tap(() => {
           this.getDocuments(workspaceId).subscribe({ error: () => {} });
+          this.getStructuredDatasets(workspaceId).subscribe({ error: () => {} });
         })
       );
   }

@@ -9,12 +9,21 @@
 .chat-scroll-area {
   scrollbar-width: thin;
   scrollbar-color: #cbd5e1 transparent;
-  max-height: calc(100dvh - 20rem);
+}
+
+@media (max-width: 1023px) {
+  .chat-scroll-area {
+    max-height: calc(100dvh - 18rem);
+  }
 }
 
 @media (min-width: 1024px) {
-  .chat-scroll-area {
-    max-height: calc(100dvh - 15.5rem);
+  .chat-studio-shell {
+    height: calc(100dvh - 4.5rem);
+    max-height: calc(100dvh - 4.5rem);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
   }
 }
 

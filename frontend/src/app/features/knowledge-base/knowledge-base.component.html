@@ -23,13 +23,23 @@
       <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
         <button
           type="button"
-          (click)="syncWorkspaceWebsite()"
+          (click)="openConnectModal()"
+          class="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-4 py-2.5 text-xs font-semibold text-indigo-800 shadow-xs transition-colors cursor-pointer">
+          <svg class="h-4 w-4 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+          </svg>
+          + Connect Data Source
+        </button>
+
+        <button
+          type="button"
+          (click)="openCrawlModal()"
           [disabled]="isCrawlingWebsite()"
           class="inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-50 px-4 py-2.5 text-xs font-semibold text-sky-800 shadow-xs transition-colors cursor-pointer">
           <svg class="h-4 w-4 text-sky-600" [class.animate-spin]="isCrawlingWebsite()" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9" />
           </svg>
-          {{ isCrawlingWebsite() ? 'Crawling Site...' : 'Sync Website' }}
+          {{ isCrawlingWebsite() ? 'Crawling Site...' : '+ Crawl Website' }}
         </button>
 
         <button
@@ -224,7 +234,7 @@
               <input
                 type="url"
                 [ngModel]="crawlUrlInput()"
-                (ngModelChange)="crawlUrlInput.set($event)"
+                (ngModelChange)="onCrawlUrlChange($event)"
                 [placeholder]="workspaceRegisteredWebsite() || 'https://your-company.com (optional override)'"
                 class="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
               <div class="flex items-center gap-2">
@@ -563,101 +573,7 @@
             </p>
           </div>
 
-          <div class="space-y-3 text-xs">
-            <div>
-              <label class="block font-semibold text-slate-800 mb-1">Provider *</label>
-              <select
-                [ngModel]="connectorProvider()"
-                (ngModelChange)="connectorProvider.set($event)"
-                name="connectorProvider"
-                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none">
-                <option *ngFor="let p of providerOptions" [value]="p.id">{{ p.label }}</option>
-              </select>
-            </div>
-
-            <div>
-              <label class="block font-semibold text-slate-800 mb-1">Connector Name *</label>
-              <input
-                type="text"
-                [(ngModel)]="connectorName"
-                name="connectorName"
-                required
-                placeholder="e.g., Product Docs, Q4 Sales Sheet"
-                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
-            </div>
-
-            <div>
-              <label class="block font-semibold text-slate-800 mb-1">Source URL</label>
-              <input
-                type="url"
-                [ngModel]="connectorSourceUrl()"
-                (ngModelChange)="connectorSourceUrl.set($event)"
-                name="connectorSourceUrl"
-                [placeholder]="activeProviderMeta().urlPlaceholder"
-                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label class="block font-semibold text-slate-800 mb-1">Target ID (Optional)</label>
-                <input
-                  type="text"
-                  [ngModel]="connectorTargetId()"
-                  (ngModelChange)="connectorTargetId.set($event)"
-                  name="connectorTargetId"
-                  [placeholder]="activeProviderMeta().idPlaceholder"
-                  class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
-              </div>
-
-              <div>
-                <label class="block font-semibold text-slate-800 mb-1">Sync Interval (mins)</label>
-                <input
-                  type="number"
-                  min="5"
-                  max="10080"
-                  [ngModel]="connectorInterval()"
-                  (ngModelChange)="connectorInterval.set($event)"
-                  name="connectorInterval"
-                  class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
-              </div>
-            </div>
-
-            <div *ngIf="connectorProvider() !== 'webhook_feed'">
-              <label class="block font-semibold text-slate-800 mb-1">Access Token (Optional if OAuth linked)</label>
-              <input
-                type="password"
-                [ngModel]="connectorAccessToken()"
-                (ngModelChange)="connectorAccessToken.set($event)"
-                name="connectorAccessToken"
-                autocomplete="new-password"
-                placeholder="Never exposed on GET responses"
-                class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
-            </div>
-
-            <div *ngIf="connectorProvider() === 'webhook_feed'" class="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-2">
-              <label class="block font-bold text-amber-900">Webhook Secret (Write-Only)</label>
-              <input
-                type="text"
-                [ngModel]="connectorWebhookSecret()"
-                (ngModelChange)="connectorWebhookSecret.set($event)"
-                name="connectorWebhookSecret"
-                placeholder="Enter secret for X-Webhook-Secret header (save a copy!)"
-                class="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-mono text-slate-900 focus:border-[#4F46E5] focus:outline-none" />
-              <p class="text-[11px] text-amber-800 leading-relaxed">
-                For security, the backend never returns secrets in GET responses. Store your webhook secret before creating.
-              </p>
-            </div>
-
-            <label *ngIf="connectorProvider() !== 'webhook_feed'" class="flex items-center gap-2.5 pt-1 cursor-pointer">
-              <input
-                type="checkbox"
-                [ngModel]="connectorSyncImmediately()"
-                (ngModelChange)="connectorSyncImmediately.set($event)"
-                name="connectorSyncImmediately"
-                class="h-4 w-4 accent-[#4F46E5]" />
-              <span class="font-medium text-slate-700">Run initial sync immediately on creation</span>
-            </label>
-          </div>
+          <ng-container *ngTemplateOutlet="connectorFormFields"></ng-container>
 
           <button
             type="submit"
@@ -674,6 +590,12 @@
               <h2 class="text-base font-bold text-slate-900">Active Live Connectors ({{ connectors().length }})</h2>
               <p class="text-xs text-slate-500">Trigger on-demand incremental syncs or disconnect stale sources</p>
             </div>
+            <button
+              type="button"
+              (click)="openConnectModal()"
+              class="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition-colors cursor-pointer">
+              + Connect Data Source
+            </button>
           </div>
 
           <div *ngIf="connectors().length === 0" class="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-2">
@@ -697,7 +619,15 @@
                   </span>
                 </div>
                 <h3 class="text-sm sm:text-base font-bold text-slate-900 truncate">{{ conn.name }}</h3>
-                <p *ngIf="conn.source_url" class="text-xs font-mono text-sky-700 truncate max-w-md">
+                <a
+                  *ngIf="conn.source_url && isHttpUrl(conn.source_url)"
+                  [href]="conn.source_url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="block text-xs font-mono text-sky-700 hover:underline truncate max-w-md">
+                  {{ conn.source_url }}
+                </a>
+                <p *ngIf="conn.source_url && !isHttpUrl(conn.source_url)" class="text-xs font-mono text-sky-700 truncate max-w-md">
                   {{ conn.source_url }}
                 </p>
                 <p *ngIf="conn.target_id" class="text-[11px] font-mono text-slate-500">
@@ -723,8 +653,17 @@
               </div>
             </div>
 
-            <div *ngIf="conn.provider === 'webhook_feed'" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-mono text-slate-700 break-all">
-              Push Endpoint: <strong>POST /api/v1/data/webhooks/{{ conn.id }}</strong> (Header: <code class="text-indigo-700">X-Webhook-Secret</code>)
+            <div *ngIf="conn.provider === 'webhook_feed'" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-700">
+              <div class="min-w-0 break-all">
+                Push Endpoint: <strong>POST {{ getWebhookEndpointUrl(conn.id) }}</strong>
+                <span class="text-slate-500"> (Header: <code class="text-indigo-700">X-Webhook-Secret</code>)</span>
+              </div>
+              <button
+                type="button"
+                (click)="copyWebhookUrl(conn.id)"
+                class="shrink-0 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-700 cursor-pointer">
+                Copy URL
+              </button>
             </div>
 
             <div *ngIf="conn.last_sync_error" class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
@@ -999,6 +938,230 @@
       </div>
       <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
         <button type="button" (click)="closePreview()" class="rounded-xl bg-[#4F46E5] px-4 py-2 text-xs font-semibold text-white cursor-pointer">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shared Dynamic Connector Form Fields -->
+  <ng-template #connectorFormFields>
+    <div class="space-y-3 text-xs">
+      <div>
+        <label class="block font-semibold text-slate-800 mb-1">Provider *</label>
+        <select
+          [ngModel]="connectorProvider()"
+          (ngModelChange)="connectorProvider.set($event)"
+          name="connectorProvider"
+          class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none">
+          <option *ngFor="let p of providerOptions" [value]="p.id">{{ p.label }}</option>
+        </select>
+        <p class="mt-1 text-[11px] text-slate-500 leading-relaxed">{{ activeProviderMeta().hint }}</p>
+      </div>
+
+      <div>
+        <label class="block font-semibold text-slate-800 mb-1">Connector Name *</label>
+        <input
+          type="text"
+          [ngModel]="connectorName()"
+          (ngModelChange)="connectorName.set($event)"
+          name="connectorName"
+          required
+          placeholder="e.g., Product Docs, Q4 Sales Sheet"
+          class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+      </div>
+
+      <div *ngIf="connectorProvider() !== 'webhook_feed'">
+        <label class="block font-semibold text-slate-800 mb-1">
+          {{ connectorProvider() === 'notion' ? 'Notion Page / Workspace URL (Optional)' : 'Source URL *' }}
+        </label>
+        <input
+          type="url"
+          [ngModel]="connectorSourceUrl()"
+          (ngModelChange)="connectorSourceUrl.set($event)"
+          name="connectorSourceUrl"
+          [placeholder]="activeProviderMeta().urlPlaceholder"
+          class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+      </div>
+
+      <div *ngIf="connectorProvider() !== 'webhook_feed'" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div *ngIf="connectorProvider() !== 'web_url'">
+          <label class="block font-semibold text-slate-800 mb-1">{{ activeProviderMeta().idLabel }}</label>
+          <input
+            type="text"
+            [ngModel]="connectorTargetId()"
+            (ngModelChange)="connectorTargetId.set($event)"
+            name="connectorTargetId"
+            [placeholder]="activeProviderMeta().idPlaceholder"
+            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+        </div>
+
+        <div [class.sm:col-span-2]="connectorProvider() === 'web_url'">
+          <label class="block font-semibold text-slate-800 mb-1">Sync Interval (mins)</label>
+          <input
+            type="number"
+            min="5"
+            max="10080"
+            [ngModel]="connectorInterval()"
+            (ngModelChange)="connectorInterval.set($event)"
+            name="connectorInterval"
+            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+        </div>
+      </div>
+
+      <div *ngIf="connectorProvider() !== 'webhook_feed' && connectorProvider() !== 'web_url'">
+        <label class="block font-semibold text-slate-800 mb-1">
+          {{ connectorProvider() === 'notion' ? 'Access Token (Optional if Notion OAuth is connected)' : connectorProvider() === 'shopify' ? 'Shopify Storefront / Admin Token' : 'Access Token (Optional if public / OAuth linked)' }}
+        </label>
+        <input
+          type="password"
+          [ngModel]="connectorAccessToken()"
+          (ngModelChange)="connectorAccessToken.set($event)"
+          name="connectorAccessToken"
+          autocomplete="new-password"
+          placeholder="Write-only — never exposed on GET responses"
+          class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+      </div>
+
+      <div *ngIf="connectorProvider() === 'webhook_feed'" class="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-2">
+        <label class="block font-bold text-amber-900">Webhook Secret (Write-Only)</label>
+        <input
+          type="text"
+          [ngModel]="connectorWebhookSecret()"
+          (ngModelChange)="connectorWebhookSecret.set($event)"
+          name="connectorWebhookSecret"
+          placeholder="Enter secret for X-Webhook-Secret header (save a copy!)"
+          class="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-mono text-slate-900 focus:border-[#4F46E5] focus:outline-none" />
+        <p class="text-[11px] text-amber-800 leading-relaxed">
+          For security, the backend never returns secrets in GET responses. Store your webhook secret before creating.
+        </p>
+      </div>
+
+      <div *ngIf="createdWebhookConnector() as wh" class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold text-emerald-900">Webhook Push Endpoint Ready</span>
+          <button
+            type="button"
+            (click)="copyWebhookUrl(wh.id)"
+            class="rounded-lg border border-emerald-300 bg-white hover:bg-emerald-100 px-2.5 py-1 text-[10px] font-semibold text-emerald-800 cursor-pointer">
+            Copy Endpoint
+          </button>
+        </div>
+        <p class="text-[11px] font-mono text-emerald-900 break-all">
+          POST {{ getWebhookEndpointUrl(wh.id) }}
+        </p>
+        <p class="text-[11px] text-emerald-800">
+          Send JSON payloads with header <code class="font-mono font-bold">X-Webhook-Secret</code>.
+        </p>
+      </div>
+
+      <label *ngIf="connectorProvider() !== 'webhook_feed'" class="flex items-center gap-2.5 pt-1 cursor-pointer">
+        <input
+          type="checkbox"
+          [ngModel]="connectorSyncImmediately()"
+          (ngModelChange)="connectorSyncImmediately.set($event)"
+          name="connectorSyncImmediately"
+          class="h-4 w-4 accent-[#4F46E5]" />
+        <span class="font-medium text-slate-700">Run initial sync immediately on creation</span>
+      </label>
+    </div>
+  </ng-template>
+
+  <!-- Connect Data Source Modal -->
+  <div *ngIf="showConnectModal()" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <form (ngSubmit)="createConnector()" class="w-full max-w-xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div>
+          <span class="text-[10px] font-mono uppercase text-[#4F46E5] font-bold">Live Knowledge Connector</span>
+          <h3 class="text-base font-bold text-slate-900">Connect External Data Source</h3>
+        </div>
+        <button type="button" (click)="closeConnectModal()" class="text-slate-400 hover:text-slate-700 text-sm font-bold cursor-pointer">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto">
+        <ng-container *ngTemplateOutlet="connectorFormFields"></ng-container>
+      </div>
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+        <button
+          type="button"
+          (click)="closeConnectModal()"
+          class="rounded-xl border border-slate-200 bg-white hover:bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-700 cursor-pointer">
+          Close
+        </button>
+        <button
+          type="submit"
+          [disabled]="isCreatingConnector()"
+          class="btn-primary rounded-xl px-4 py-2 text-xs font-bold shadow-sm disabled:opacity-50 cursor-pointer">
+          {{ isCreatingConnector() ? 'Connecting & Syncing...' : '+ Connect & Save Source' }}
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Crawl Website Modal -->
+  <div *ngIf="showCrawlModal()" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div>
+          <span class="text-[10px] font-mono uppercase text-sky-700 font-bold">Live Web Ingestion</span>
+          <h3 class="text-base font-bold text-slate-900">Crawl Company Website</h3>
+        </div>
+        <button type="button" (click)="closeCrawlModal()" class="text-slate-400 hover:text-slate-700 text-sm font-bold cursor-pointer">✕</button>
+      </div>
+      <div class="p-5 space-y-4 overflow-y-auto text-xs">
+        <p class="text-slate-600 leading-relaxed">
+          Leave Website URL blank to crawl your workspace’s configured <code class="font-mono text-indigo-700">website_url</code>, or enter a custom domain below.
+        </p>
+        <div>
+          <label class="block font-semibold text-slate-800 mb-1">Website URL (Optional override)</label>
+          <input
+            type="url"
+            [ngModel]="crawlUrlInput()"
+            (ngModelChange)="onCrawlUrlChange($event)"
+            name="modalCrawlUrlInput"
+            placeholder="https://your-company.com"
+            class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-800 mb-1">Max Pages to Crawl (1–20)</label>
+          <input
+            type="number"
+            min="1"
+            max="20"
+            [ngModel]="crawlMaxPages()"
+            (ngModelChange)="crawlMaxPages.set($event)"
+            name="modalCrawlMaxPages"
+            class="w-32 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-mono text-slate-900 focus:bg-white focus:border-[#4F46E5] focus:outline-none" />
+        </div>
+
+        <div *ngIf="lastCrawlResult() as cr" class="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-bold text-sky-950">{{ cr.website_url }}</span>
+            <span class="font-mono text-[11px] font-bold text-sky-800 uppercase">{{ cr.status }}</span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px] text-slate-700">
+            <div>Crawled: <strong>{{ cr.pages_crawled }}</strong></div>
+            <div>Indexed: <strong class="text-emerald-700">{{ cr.pages_indexed }}</strong></div>
+            <div>Skipped: <strong>{{ cr.pages_skipped_unchanged }}</strong></div>
+            <div>Chunks: <strong class="text-[#4F46E5]">{{ cr.total_chunks }}</strong></div>
+          </div>
+          <div *ngIf="cr.crawled_urls.length > 0" class="max-h-28 overflow-y-auto pt-1 border-t border-sky-200/80 space-y-1">
+            <p class="text-[10px] font-mono font-bold uppercase text-sky-800">Crawled URLs</p>
+            <p *ngFor="let u of cr.crawled_urls" class="text-[11px] font-mono text-slate-700 truncate">{{ u }}</p>
+          </div>
+        </div>
+      </div>
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+        <button
+          type="button"
+          (click)="closeCrawlModal()"
+          class="rounded-xl border border-slate-200 bg-white hover:bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-700 cursor-pointer">
+          Close
+        </button>
+        <button
+          type="button"
+          (click)="syncWorkspaceWebsite()"
+          [disabled]="isCrawlingWebsite()"
+          class="btn-primary rounded-xl px-4 py-2 text-xs font-bold shadow-sm disabled:opacity-50 cursor-pointer">
+          {{ isCrawlingWebsite() ? 'Crawling Website...' : 'Sync Website Now' }}
+        </button>
       </div>
     </div>
   </div>

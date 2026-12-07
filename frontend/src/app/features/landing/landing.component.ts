@@ -34,6 +34,7 @@ export class LandingComponent {
     const list = this.agentService.catalog();
     return list.map(item => ({
       id: item.name.toLowerCase(),
+      catalogId: item.id,
       name: item.name,
       code: item.category.replace(/_/g, ' ').toUpperCase(),
       role: item.title,

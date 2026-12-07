@@ -1,8 +1,8 @@
 <div class="min-h-[100dvh] flex bg-slate-50 text-slate-900 font-sans overflow-x-clip">
-  <!-- Left Sidebar (Desktop/Tablet md+) -->
+  <!-- Left Sidebar (Desktop/Tablet md+: Expands to 240px or collapses to 68px icon rail) -->
   <div
-    class="hidden md:block flex-shrink-0 overflow-hidden transition-all duration-200 ease-out"
-    [ngClass]="layout.isUserSidebarCollapsed() ? 'md:w-0 md:opacity-0 md:pointer-events-none' : 'md:w-[240px] md:opacity-100'"
+    class="hidden md:block flex-shrink-0 transition-all duration-200 ease-out"
+    [ngClass]="layout.isUserSidebarCollapsed() ? 'md:w-[68px]' : 'md:w-[240px]'"
   >
     <app-sidebar></app-sidebar>
   </div>

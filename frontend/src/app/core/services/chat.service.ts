@@ -4,6 +4,7 @@ import { Observable, of, tap, switchMap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   Conversation,
+  ConversationUpdateRequest,
   ChatMessage,
   ChatTurnResponse,
   Deliverable,
@@ -11,6 +12,7 @@ import {
   ApprovalResponse,
   ChatMarketplaceUpsell
 } from '../../models';
+import { parseUtcDate } from '../../shared/helper/date-utils';
 import { DeliverableService } from './deliverable.service';
 import { ApprovalService } from './approval.service';
 import { AuthService } from './auth.service';
@@ -115,6 +117,37 @@ export class ChatService {
       );
   }
 
+  updateConversation(
+    workspaceId: string,
+    conversationId: string,
+    payload: ConversationUpdateRequest
+  ): Observable<Conversation> {
+    return this.http
+      .patch<Conversation>(`${this.baseUrl}/${workspaceId}/conversations/${conversationId}`, payload)
+      .pipe(
+        tap(updated => {
+          this.conversationsSignal.update(list =>
+            list.map(c => (c.id === conversationId ? { ...c, ...updated } : c))
+          );
+        })
+      );
+  }
+
+  startNewConversation(agent: HiredAgent): Observable<Conversation> {
+    return this.createConversation(agent.workspace_id, {
+      hired_agent_id: agent.id,
+      title: `New Chat with ${agent.name}`
+    }).pipe(
+      tap(conv => {
+        this.messagesSignal.update(map => ({
+          ...map,
+          [conv.id]: []
+        }));
+        this.activeConversationIdSignal.set(conv.id);
+      })
+    );
+  }
+
   deleteConversation(workspaceId: string, conversationId: string): Observable<{ message?: string }> {
     return this.http
       .delete<{ message?: string }>(`${this.baseUrl}/${workspaceId}/conversations/${conversationId}`)
@@ -138,22 +171,30 @@ export class ChatService {
   }
 
   openChatWithAgent(agent: HiredAgent): Observable<Conversation> {
-    const existing = this.conversationsSignal().find(c => c.hired_agent_id === agent.id);
-    if (existing) {
-      this.selectConversation(agent.workspace_id, existing.id);
-      return of(existing);
+    const dayMs = 24 * 60 * 60 * 1000;
+    const nowMs = Date.now();
+
+    const agentConvs = this.conversationsSignal()
+      .filter(c => c.hired_agent_id === agent.id)
+      .sort((a, b) => {
+        const tA = parseUtcDate(a.updated_at || a.created_at)?.getTime() ?? 0;
+        const tB = parseUtcDate(b.updated_at || b.created_at)?.getTime() ?? 0;
+        return tB - tA;
+      });
+
+    const recent = agentConvs[0];
+    if (recent) {
+      const updatedMs = parseUtcDate(recent.updated_at || recent.created_at)?.getTime() ?? 0;
+      const isFresh = updatedMs > 0 && nowMs - updatedMs <= dayMs;
+      const cachedMsgs = this.messagesSignal()[recent.id];
+      const hasMessagesOrUnchecked = cachedMsgs === undefined || cachedMsgs.length > 0;
+      if (isFresh && hasMessagesOrUnchecked) {
+        this.selectConversation(agent.workspace_id, recent.id);
+        return of(recent);
+      }
     }
 
-    return this.createConversation(agent.workspace_id, {
-      hired_agent_id: agent.id,
-      title: `Chat with ${agent.name}`
-    }).pipe(
-      switchMap(conv =>
-        this.loadMessages(agent.workspace_id, conv.id).pipe(
-          switchMap(() => of(conv))
-        )
-      )
-    );
+    return this.startNewConversation(agent);
   }
 
   sendMessageSync(
@@ -180,36 +221,52 @@ export class ChatService {
       )
       .pipe(
         tap(res => {
-          if (res.deliverables?.length) {
-            res.deliverables.forEach(d => this.deliverableService.upsertLocalDeliverable(d));
+          const replyMsg = res.agent_message || res.assistant_message;
+          const delivs = res.deliverables?.length
+            ? res.deliverables
+            : res.deliverable
+              ? [res.deliverable]
+              : replyMsg?.deliverables;
+
+          if (delivs?.length) {
+            delivs.forEach(d => this.deliverableService.upsertLocalDeliverable(d));
           }
           if (res.pending_approval) {
             this.approvalService.prependApproval(res.pending_approval);
           }
+
+          this.applyConversationUpdate(
+            conversationId,
+            res.conversation_title || replyMsg?.metadata?.['conversation_title']
+          );
+
           const upsells =
             res.marketplace_upsells?.length
               ? res.marketplace_upsells
-              : res.agent_message.metadata?.marketplace_upsells?.length
-                ? res.agent_message.metadata.marketplace_upsells
+              : replyMsg?.metadata?.marketplace_upsells?.length
+                ? replyMsg.metadata.marketplace_upsells
                 : res.marketplace_upsell
                   ? [res.marketplace_upsell]
-                  : res.agent_message.metadata?.marketplace_upsell
-                    ? [res.agent_message.metadata.marketplace_upsell]
+                  : replyMsg?.metadata?.marketplace_upsell
+                    ? [replyMsg.metadata.marketplace_upsell]
                     : undefined;
-          const agentMsg: ChatMessage = {
-            ...res.agent_message,
-            deliverables: res.deliverables || res.agent_message.deliverables,
-            metadata: {
-              ...(res.agent_message.metadata || {}),
-              pending_approval: res.pending_approval || res.agent_message.metadata?.pending_approval,
-              marketplace_upsell:
-                res.marketplace_upsell || res.agent_message.metadata?.marketplace_upsell || upsells?.[0],
-              ...(upsells ? { marketplace_upsells: upsells } : {}),
-              follow_up_suggestions:
-                res.follow_up_suggestions || res.agent_message.metadata?.follow_up_suggestions
-            }
-          };
-          this.appendMessage(conversationId, agentMsg);
+
+          if (replyMsg) {
+            const agentMsg: ChatMessage = {
+              ...replyMsg,
+              deliverables: delivs,
+              metadata: {
+                ...(replyMsg.metadata || {}),
+                pending_approval: res.pending_approval || replyMsg.metadata?.pending_approval,
+                marketplace_upsell:
+                  res.marketplace_upsell || replyMsg.metadata?.marketplace_upsell || upsells?.[0],
+                ...(upsells ? { marketplace_upsells: upsells } : {}),
+                follow_up_suggestions:
+                  res.follow_up_suggestions || replyMsg.metadata?.follow_up_suggestions
+              }
+            };
+            this.appendMessage(conversationId, agentMsg);
+          }
         })
       );
   }
@@ -406,6 +463,12 @@ export class ChatService {
       });
     } else if (eventName === 'done') {
       const doneMeta = payload.metadata || payload.assistant_message?.metadata || {};
+      const resolvedTitle =
+        payload.conversation_title ||
+        payload.assistant_message?.conversation_title ||
+        doneMeta.conversation_title;
+      this.applyConversationUpdate(conversationId, resolvedTitle);
+
       const doneUpsells: ChatMarketplaceUpsell[] | undefined =
         payload.marketplace_upsells?.length
           ? payload.marketplace_upsells
@@ -432,6 +495,8 @@ export class ChatService {
             msg.metadata?.follow_up_suggestions
         }
       }));
+    } else if (eventName === 'conversation_title') {
+      this.applyConversationUpdate(conversationId, payload.title || payload.conversation_title);
     } else if (eventName === 'error') {
       this.patchMessage(conversationId, agentMsgId, msg => ({
         ...msg,
@@ -440,6 +505,22 @@ export class ChatService {
         content: (msg.content ? msg.content + '\n\n' : '') + (payload.detail || payload.message || 'Streaming error occurred.')
       }));
     }
+  }
+
+  private applyConversationUpdate(conversationId: string, newTitle?: string | null): void {
+    const nowIso = new Date().toISOString();
+    const cleanedTitle = newTitle?.trim();
+    this.conversationsSignal.update(list =>
+      list.map(c =>
+        c.id === conversationId
+          ? {
+              ...c,
+              ...(cleanedTitle ? { title: cleanedTitle } : {}),
+              updated_at: nowIso
+            }
+          : c
+      )
+    );
   }
 
   private appendMessage(conversationId: string, message: ChatMessage): void {

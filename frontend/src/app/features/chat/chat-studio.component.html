@@ -1,20 +1,59 @@
 <div class="chat-studio-shell bg-[#F8FAFC] text-slate-900">
   <!-- Top Session Telemetry Strip -->
-  <div class="border-b border-slate-200 bg-white px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-    <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-[11px] font-mono min-w-0">
-      <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-semibold text-emerald-700">
+  <div class="shrink-0 border-b border-slate-200 bg-white px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono min-w-0">
+      <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-semibold text-emerald-700">
         <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
         SESSION ACTIVE
       </span>
-      <span class="text-slate-600 truncate max-w-[240px] sm:max-w-none">
-        Grounded Agent: <strong class="text-slate-900">{{ activeAgent()?.name || 'Alex' }}</strong> ({{ activeAgent()?.title || 'AI Cofounder' }})
-      </span>
-      <span class="hidden sm:inline-block rounded-md bg-slate-100 px-2 py-0.5 text-slate-600 border border-slate-200">
+      <span class="hidden md:inline-block rounded-md bg-slate-100 px-2 py-0.5 text-slate-600 border border-slate-200 truncate max-w-[240px]">
         RAG: {{ workspaceRagNamespace() }}
       </span>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono text-slate-500">
+    <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] font-mono text-slate-500">
+      <!-- Desktop Panel Toggles -->
+      <div class="hidden lg:inline-flex items-center gap-1.5">
+        <button
+          type="button"
+          (click)="layout.toggleChatHistory()"
+          class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-sans font-semibold transition-colors cursor-pointer"
+          [ngClass]="layout.isChatHistoryCollapsed()
+            ? 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+            : 'border-indigo-200 bg-indigo-50 text-indigo-700'"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          History ({{ scopedConversations().length }})
+        </button>
+
+        <button
+          type="button"
+          (click)="layout.toggleChatCanvas()"
+          class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-sans font-semibold transition-colors cursor-pointer"
+          [ngClass]="layout.isChatCanvasCollapsed()
+            ? 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+            : 'border-indigo-200 bg-indigo-50 text-indigo-700'"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+          Deliverables ({{ deliverables().length }})
+        </button>
+      </div>
+
+      <button
+        type="button"
+        (click)="mobileHistoryOpen.set(true)"
+        class="inline-flex lg:hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-[11px] font-sans font-semibold text-slate-700 cursor-pointer"
+      >
+        <svg class="w-3.5 h-3.5 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        History ({{ scopedConversations().length }})
+      </button>
+
       <div class="inline-flex lg:hidden rounded-lg border border-slate-200 bg-slate-50 p-0.5 font-sans font-semibold">
         <button
           type="button"
@@ -40,86 +79,248 @@
   </div>
 
   <!-- Feedback Toast -->
-  <div *ngIf="actionFeedback()" class="mx-5 mt-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-medium text-indigo-800 flex items-center justify-between">
+  <div *ngIf="actionFeedback()" class="shrink-0 mx-5 mt-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-medium text-indigo-800 flex items-center justify-between">
     <span>{{ actionFeedback() }}</span>
     <button type="button" (click)="actionFeedback.set('')" class="text-indigo-500 hover:text-indigo-800 font-semibold">✕</button>
   </div>
 
-  <!-- Main 2-Column Split Studio -->
-  <div class="grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100dvh-10rem)]">
-    <!-- Left Column: Direct 1-on-1 Agent Thread (7 cols) -->
+  <!-- Main 3-Column Flexible Split Studio (Collapsible History + Flexible Thread + Collapsible Canvas) -->
+  <div class="grid grid-cols-1 lg:flex lg:flex-1 lg:min-h-0 lg:overflow-hidden">
+    <!-- Left Column: ChatGPT-style Chat History Sidebar (Desktop Collapsible Icon Rail or Full Panel) -->
+    @if (layout.isChatHistoryCollapsed()) {
+      <aside class="hidden lg:flex lg:h-full w-12 shrink-0 flex-col items-center py-3 gap-2.5 border-r border-slate-200 bg-white select-none">
+        <button
+          type="button"
+          (click)="layout.toggleChatHistory()"
+          title="Expand Chat History"
+          aria-label="Expand Chat History"
+          class="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:text-indigo-700 hover:border-indigo-200 hover:bg-indigo-50 flex items-center justify-center transition-colors cursor-pointer"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          (click)="layout.toggleChatHistory()"
+          title="Chat History"
+          class="mt-1 flex flex-col items-center gap-1 text-slate-400 hover:text-indigo-700 cursor-pointer"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span class="text-[9px] font-mono font-bold">{{ scopedConversations().length }}</span>
+        </button>
+      </aside>
+    } @else {
+      <aside class="hidden lg:flex lg:h-full lg:min-h-0 w-[250px] xl:w-[270px] shrink-0 flex-col border-r border-slate-200 bg-white min-w-0">
+        <div class="shrink-0 h-[56px] px-3 border-b border-slate-200 flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-slate-900">Chat History</span>
+          <button
+            type="button"
+            (click)="layout.toggleChatHistory()"
+            title="Collapse Chat History"
+            aria-label="Collapse Chat History"
+            class="p-1 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="shrink-0 p-2 border-b border-slate-100">
+          <div class="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
+            <button
+              type="button"
+              (click)="historyScope.set('all')"
+              class="py-1 rounded-md transition-colors cursor-pointer"
+              [ngClass]="historyScope() === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'">
+              All Chats
+            </button>
+            <button
+              type="button"
+              (click)="historyScope.set('agent')"
+              class="py-1 rounded-md transition-colors truncate px-1 cursor-pointer"
+              [ngClass]="historyScope() === 'agent' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'">
+              {{ activeAgent()?.name || 'Active Agent' }}
+            </button>
+          </div>
+        </div>
+
+        <div class="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-4 chat-scroll-area">
+          <div *ngIf="historySections().length === 0" class="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
+            No previous chats yet. Click <strong>+ New Chat</strong> to start.
+          </div>
+
+          <div *ngFor="let section of historySections()" class="space-y-1.5">
+            <div class="px-2 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+              {{ section.label }}
+            </div>
+
+            <div
+              *ngFor="let conv of section.items"
+              (click)="selectHistoryConversation(conv)"
+              class="group rounded-xl border p-2.5 cursor-pointer transition-all space-y-1.5"
+              [ngClass]="conv.id === activeConversationId()
+                ? 'border-indigo-300 bg-indigo-50/70 shadow-xs'
+                : 'border-transparent hover:border-slate-200 hover:bg-slate-50'">
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-start gap-2 min-w-0 flex-1">
+                  <img
+                    [src]="getAgentForConversation(conv)?.avatar_url || conv.agent_avatar || 'assets/agents/alex.jpg'"
+                    [alt]="getAgentForConversation(conv)?.name || 'Agent'"
+                    class="w-6 h-6 rounded-md object-cover border border-slate-200 shrink-0 mt-0.5"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <ng-container *ngIf="renamingConvId() === conv.id; else convTitleLabel">
+                      <div (click)="$event.stopPropagation()" class="flex items-center gap-1">
+                        <input
+                          type="text"
+                          [(ngModel)]="renameTitleDraft"
+                          (keydown.enter)="saveRenameConversation(conv, $event)"
+                          (keydown.escape)="cancelRenameConversation($event)"
+                          class="w-full rounded border border-indigo-300 bg-white px-2 py-0.5 text-xs text-slate-900 focus:outline-none"
+                        />
+                        <button type="button" (click)="saveRenameConversation(conv, $event)" class="text-[10px] font-bold text-emerald-700 px-1 cursor-pointer">✓</button>
+                        <button type="button" (click)="cancelRenameConversation($event)" class="text-[10px] font-bold text-slate-400 px-1 cursor-pointer">✕</button>
+                      </div>
+                    </ng-container>
+                    <ng-template #convTitleLabel>
+                      <p class="text-xs font-semibold text-slate-900 truncate">{{ conv.title || 'New Conversation' }}</p>
+                    </ng-template>
+                    <p class="text-[10px] font-mono text-slate-400 truncate mt-0.5">
+                      {{ getAgentForConversation(conv)?.name || conv.agent_name || 'AI Specialist' }} &bull; {{ formatHistoryTime(conv.updated_at || conv.created_at) }}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-end gap-1 opacity-100 lg:opacity-0 group-hover:opacity-100 transition-opacity">
+                <button
+                  type="button"
+                  (click)="togglePinConversation(conv, $event)"
+                  [title]="conv.is_pinned ? 'Unpin conversation' : 'Pin conversation'"
+                  class="px-1.5 py-0.5 rounded text-[10px] font-mono border transition-colors cursor-pointer"
+                  [ngClass]="conv.is_pinned ? 'bg-indigo-100 border-indigo-200 text-indigo-700 font-bold' : 'bg-white border-slate-200 text-slate-500 hover:text-indigo-700'">
+                  {{ conv.is_pinned ? 'Pinned' : 'Pin' }}
+                </button>
+                <button
+                  type="button"
+                  (click)="startRenameConversation(conv, $event)"
+                  title="Rename conversation"
+                  class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-white border border-slate-200 text-slate-500 hover:text-slate-900 cursor-pointer">
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  (click)="removeConversation(conv, $event)"
+                  title="Delete conversation"
+                  class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer">
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    }
+
+    <!-- Middle Column: Direct 1-on-1 Agent Thread (Grows automatically when sidebars collapse) -->
     <section
-      class="lg:col-span-7 flex flex-col border-b lg:border-b-0 lg:border-r border-slate-200 bg-[#F8FAFC] min-w-0"
+      class="flex-1 lg:h-full lg:min-h-0 flex flex-col border-b lg:border-b-0 bg-[#F8FAFC] min-w-0 overflow-hidden"
       [class.hidden]="mobilePane() !== 'chat'"
       [class.lg:flex]="true"
     >
-      <!-- Active Employee Switcher + Directives Bar -->
-      <div class="bg-white border-b border-slate-200 px-3 sm:px-5 py-3.5 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-3">
-            <div class="relative">
+      <!-- Compact & Organized Active Employee + Roster + Quick Directives Header -->
+      <div class="shrink-0 bg-white border-b border-slate-200 px-3 sm:px-4">
+        <div class="min-h-[56px] py-1.5 flex flex-wrap items-center justify-between gap-2">
+          <!-- Agent Identity (Compact) -->
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="relative shrink-0">
               <img
                 [src]="activeAgent()?.avatar_url || 'assets/agents/alex.jpg'"
                 [alt]="activeAgent()?.name || 'Agent'"
-                class="h-11 w-11 rounded-xl object-cover border border-slate-200 bg-slate-100"
+                class="h-9 w-9 rounded-xl object-cover border border-slate-200 bg-slate-100"
               />
-              <span class="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 border-2 border-white"></span>
+              <span class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 border-2 border-white"></span>
             </div>
-            <div>
-              <div class="flex items-center gap-2">
-                <h1 class="text-base font-bold text-slate-900">{{ activeAgent()?.name || 'Loading...' }}</h1>
-                <span class="rounded-md px-2 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider"
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <h1 class="text-sm font-bold text-slate-900 truncate">{{ activeAgent()?.name || 'Loading...' }}</h1>
+                <span class="rounded px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase tracking-wider shrink-0"
                   [ngClass]="activeAgent()?.category === 'cofounder_orchestrator' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'">
-                  {{ activeAgent()?.category === 'cofounder_orchestrator' ? 'SUPERVISOR' : 'AI SPECIALIST' }}
+                  {{ activeAgent()?.category === 'cofounder_orchestrator' ? 'SUPERVISOR' : 'SPECIALIST' }}
                 </span>
               </div>
-              <p class="text-xs text-slate-500">{{ activeAgent()?.title || 'Select an AI employee to chat' }}</p>
+              <p class="text-[11px] text-slate-500 truncate">
+                {{ activeAgent()?.title || 'AI Specialist' }} &bull;
+                <span class="font-mono text-slate-600">{{ (activeAgent()?.monthly_price || 0) === 0 ? 'Included' : ('$' + activeAgent()?.monthly_price + '/mo') }}</span>
+              </p>
             </div>
           </div>
 
-          <div class="flex items-center gap-2">
-            <span class="text-xs font-mono text-slate-500">
-              Compute Seat:
-              <strong class="text-slate-900">{{ (activeAgent()?.monthly_price || 0) === 0 ? 'Included' : ('$' + activeAgent()?.monthly_price + '/mo Active') }}</strong>
-            </span>
+          <!-- Organized Roster Switcher + Actions -->
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100/90 border border-slate-200/80 p-0.5">
+              <button
+                *ngFor="let emp of workforce()"
+                type="button"
+                (click)="switchAgent(emp)"
+                class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer"
+                [ngClass]="emp.id === activeAgent()?.id
+                  ? 'bg-[#4F46E5] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'">
+                <span class="h-1.5 w-1.5 rounded-full" [ngClass]="emp.id === activeAgent()?.id ? 'bg-emerald-300' : 'bg-emerald-500'"></span>
+                {{ emp.name }}
+              </button>
+              <a routerLink="/marketplace" class="px-2 py-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 whitespace-nowrap">+ Hire</a>
+            </div>
+
+            <button
+              type="button"
+              (click)="showDirectivesMenu.set(!showDirectivesMenu())"
+              class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer"
+              [ngClass]="showDirectivesMenu()
+                ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'"
+            >
+              <svg class="h-3.5 w-3.5 text-[#4F46E5]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+              </svg>
+              Directives
+            </button>
+
+            <button
+              type="button"
+              (click)="startNewChat()"
+              class="btn-primary px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap"
+            >
+              + New Chat
+            </button>
           </div>
         </div>
 
-        <!-- Employee Quick Switcher Strip -->
-        <div class="flex flex-wrap items-center gap-1.5 pt-1">
-          <span class="text-[10px] font-mono font-semibold uppercase tracking-wider text-slate-400 mr-1">ROSTER:</span>
-          <button
-            *ngFor="let emp of workforce()"
-            type="button"
-            (click)="switchAgent(emp)"
-            class="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium border transition-colors cursor-pointer"
-            [ngClass]="emp.id === activeAgent()?.id
-              ? 'bg-[#4F46E5] text-white border-[#4F46E5] shadow-sm'
-              : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40'">
-            <span class="h-1.5 w-1.5 rounded-full" [ngClass]="emp.id === activeAgent()?.id ? 'bg-emerald-300' : 'bg-emerald-500'"></span>
-            {{ emp.name }}
-          </button>
-          <a routerLink="/marketplace" class="text-[11px] font-semibold text-indigo-600 hover:underline ml-1">+ Hire</a>
-        </div>
-
-        <!-- Directives Strip -->
-        <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
-          <span class="text-[10px] font-mono font-semibold uppercase tracking-wider text-slate-400">DIRECTIVES:</span>
-          <button
-            *ngFor="let dir of activeDirectives()"
-            type="button"
-            (click)="applyDirective(dir)"
-            class="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 px-2.5 py-1 text-[11px] font-mono text-slate-700 transition-colors cursor-pointer">
-            <svg class="h-3 w-3 text-[#4F46E5]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-            </svg>
-            {{ dir }}
-          </button>
-        </div>
+        <!-- Collapsible Directives Drawer Strip (Saves vertical chat space when closed) -->
+        @if (showDirectivesMenu()) {
+          <div class="flex flex-wrap items-center gap-1.5 py-2 border-t border-slate-100">
+            <span class="text-[10px] font-mono font-semibold uppercase tracking-wider text-slate-400 mr-1">QUICK PROMPTS:</span>
+            <button
+              *ngFor="let dir of activeDirectives()"
+              type="button"
+              (click)="applyDirective(dir)"
+              class="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-200 px-2.5 py-1 text-[11px] font-mono text-slate-700 transition-colors cursor-pointer">
+              <svg class="h-3 w-3 text-[#4F46E5]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+              </svg>
+              {{ dir }}
+            </button>
+          </div>
+        }
       </div>
 
       <!-- Conversation Timeline -->
-      <div class="flex-1 overflow-y-auto px-3 sm:px-5 py-4 sm:py-5 space-y-5 chat-scroll-area">
+      <div class="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-4 space-y-5 chat-scroll-area">
         <div *ngIf="activeMessages().length === 0" class="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center space-y-2">
           <p class="text-sm font-bold text-slate-900">Start chatting with {{ activeAgent()?.name || 'Alex' }}</p>
           <p class="text-xs text-slate-500">Click one of the quick directives above or type your prompt below to begin streaming.</p>
@@ -231,8 +432,9 @@
                     <button
                       type="button"
                       (click)="hireUpsellAgent(upsell)"
-                      class="btn-primary px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer">
-                      {{ upsell.already_hired ? 'Open Chat →' : ('Hire Specialist ($' + (upsell.monthly_price ?? 5) + '/mo)') }}
+                      class="px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors"
+                      [ngClass]="isUpsellHired(upsell) ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'btn-primary'">
+                      {{ isUpsellHired(upsell) ? '✓ Hired • Open Chat →' : ('Hire Specialist ($' + (upsell.monthly_price ?? 5) + '/mo)') }}
                     </button>
                   </div>
 
@@ -262,7 +464,7 @@
       </div>
 
       <!-- Prompt Composer -->
-      <div class="bg-white border-t border-slate-200 px-3 sm:px-5 py-3.5 relative">
+      <div class="shrink-0 bg-white border-t border-slate-200 px-3 sm:px-4 py-2.5 relative">
         <div *ngIf="showAttachmentPicker()" class="absolute bottom-full left-3 sm:left-5 mb-2 w-[calc(100vw-1.5rem)] sm:w-80 rounded-xl border border-slate-200 bg-white shadow-lg p-3 z-20 space-y-2">
           <div class="flex items-center justify-between text-xs font-semibold text-slate-700">
             <span>Attach Grounded Vault Document</span>
@@ -320,25 +522,71 @@
       </div>
     </section>
 
-    <!-- Right Column: Structured Deliverable Preview & Approval Canvas (5 cols) -->
-    <aside
-      class="lg:col-span-5 bg-white flex flex-col min-w-0"
-      [class.hidden]="mobilePane() !== 'canvas'"
-      [class.lg:flex]="true"
-    >
-      <div *ngIf="activeDeliverable() as deliv; else emptyCanvas" class="flex-1 flex flex-col min-w-0">
-        <div class="border-b border-slate-200 px-3 sm:px-5 py-3.5 space-y-3 bg-white sticky top-0 z-10">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
+    <!-- Right Column: Collapsible Deliverable Preview & Approval Canvas -->
+    @if (layout.isChatCanvasCollapsed()) {
+      <!-- Collapsed Right Edge Icon Rail (Desktop lg+) -->
+      <aside
+        class="hidden lg:flex lg:h-full w-12 shrink-0 flex-col items-center py-3 gap-3 border-l border-slate-200 bg-white select-none"
+      >
+        <button
+          type="button"
+          (click)="layout.toggleChatCanvas()"
+          title="Show Deliverable Canvas"
+          aria-label="Show Deliverable Canvas"
+          class="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:text-indigo-700 hover:border-indigo-200 hover:bg-indigo-50 flex items-center justify-center transition-colors cursor-pointer"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          (click)="layout.toggleChatCanvas()"
+          title="Open Deliverables Panel"
+          class="flex flex-col items-center gap-1.5 text-slate-500 hover:text-indigo-700 cursor-pointer"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+          <span class="rounded-full bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 text-[9px] font-mono font-bold text-indigo-700">
+            {{ deliverables().length }}
+          </span>
+        </button>
+      </aside>
+    } @else {
+      <aside
+        class="w-full lg:h-full lg:min-h-0 lg:w-[360px] xl:w-[420px] shrink-0 bg-white lg:border-l border-slate-200 flex flex-col min-w-0 overflow-hidden"
+        [class.hidden]="mobilePane() !== 'canvas'"
+        [class.lg:flex]="true"
+      >
+        <div *ngIf="activeDeliverable() as deliv; else emptyCanvas" class="flex-1 min-h-0 flex flex-col min-w-0">
+          <div class="shrink-0 h-[56px] border-b border-slate-200 px-3 sm:px-4 flex items-center justify-between gap-2 bg-white">
+            <div class="flex items-center gap-2 min-w-0">
               <span class="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-mono font-bold text-indigo-700">
                 {{ deliv.tracking_code }}
               </span>
-              <span class="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold" [ngClass]="getStatusBadgeClass(deliv.status)">
+              <span class="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold truncate" [ngClass]="getStatusBadgeClass(deliv.status)">
                 {{ getStatusLabel(deliv.status) }}
               </span>
             </div>
-            <span class="text-[11px] font-mono text-slate-400">{{ formatTimestamp(deliv.updated_at || deliv.created_at) }}</span>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-[11px] font-mono text-slate-400">{{ formatTimestamp(deliv.updated_at || deliv.created_at) }}</span>
+              <button
+                type="button"
+                (click)="layout.toggleChatCanvas()"
+                title="Collapse Deliverable Canvas"
+                aria-label="Collapse Deliverable Canvas"
+                class="hidden lg:inline-flex p-1 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
           </div>
+
+          <div class="shrink-0 border-b border-slate-100 px-3 sm:px-4 py-2 space-y-2 bg-slate-50/50">
 
           <!-- Action Buttons Row -->
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -413,7 +661,7 @@
         </div>
 
         <!-- Structured Document Preview Canvas -->
-        <div class="flex-1 overflow-y-auto p-5 space-y-5 chat-scroll-area" *ngIf="canvasMode() === 'document'">
+        <div class="flex-1 min-h-0 overflow-y-auto p-5 space-y-5 chat-scroll-area" *ngIf="canvasMode() === 'document'">
           <div class="space-y-2 border-b border-slate-200 pb-4">
             <span class="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-[#4F46E5]">
               WORKFORCE DELIVERABLE
@@ -434,7 +682,7 @@
         </div>
 
         <!-- Audit Card View -->
-        <div class="flex-1 overflow-y-auto p-5 chat-scroll-area" *ngIf="canvasMode() === 'card'">
+        <div class="flex-1 min-h-0 overflow-y-auto p-5 chat-scroll-area" *ngIf="canvasMode() === 'card'">
           <app-deliverable-card
             [deliverable]="deliv"
             (approve)="approveCurrentDeliverable($event)"
@@ -443,7 +691,7 @@
         </div>
 
         <!-- Footer -->
-        <div class="border-t border-slate-200 bg-slate-50 px-5 py-2.5 flex items-center justify-between text-[11px] font-mono text-slate-500">
+        <div class="shrink-0 border-t border-slate-200 bg-slate-50 px-5 py-2.5 flex items-center justify-between text-[11px] font-mono text-slate-500">
           <span>Synced to Workspace Vault</span>
           <div class="flex items-center gap-3">
             <button type="button" (click)="exportDeliverableSummary()" class="hover:text-[#4F46E5] font-semibold cursor-pointer">Export Markdown</button>
@@ -452,11 +700,96 @@
         </div>
       </div>
 
-      <ng-template #emptyCanvas>
-        <div class="p-8 text-center text-sm text-slate-500 my-auto">
-          Start instructing {{ activeAgent()?.name || 'Alex' }} to generate a structured deliverable here.
-        </div>
-      </ng-template>
-    </aside>
+        <ng-template #emptyCanvas>
+          <div class="shrink-0 h-[56px] flex items-center justify-between px-4 border-b border-slate-200 bg-white">
+            <span class="text-xs font-bold text-slate-700">Deliverable Canvas</span>
+            <button
+              type="button"
+              (click)="layout.toggleChatCanvas()"
+              title="Collapse Deliverable Canvas"
+              class="hidden lg:inline-flex p-1 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+          <div class="p-8 text-center text-sm text-slate-500 my-auto">
+            Start instructing {{ activeAgent()?.name || 'Alex' }} to generate a structured deliverable here.
+          </div>
+        </ng-template>
+      </aside>
+    }
   </div>
+
+  <!-- Mobile Slide-Over Chat History Drawer (< lg) -->
+  @if (mobileHistoryOpen()) {
+    <div
+      (click)="mobileHistoryOpen.set(false)"
+      class="lg:hidden fixed inset-0 bg-slate-900/40 backdrop-blur-[1px] z-40"
+    ></div>
+    <div class="lg:hidden fixed top-0 left-0 bottom-0 w-[min(20rem,88vw)] bg-white border-r border-slate-200 shadow-2xl z-50 flex flex-col">
+      <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
+        <span class="text-sm font-bold text-slate-900">Chat History</span>
+        <div class="flex items-center gap-2">
+          <button type="button" (click)="startNewChat()" class="btn-primary px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer">
+            + New Chat
+          </button>
+          <button type="button" (click)="mobileHistoryOpen.set(false)" class="p-1 text-slate-400 hover:text-slate-700 font-bold cursor-pointer">
+            ✕
+          </button>
+        </div>
+      </div>
+
+      <div class="p-2.5 border-b border-slate-100">
+        <div class="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
+          <button
+            type="button"
+            (click)="historyScope.set('all')"
+            class="py-1 rounded-md cursor-pointer"
+            [ngClass]="historyScope() === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'">
+            All Chats
+          </button>
+          <button
+            type="button"
+            (click)="historyScope.set('agent')"
+            class="py-1 rounded-md truncate px-1 cursor-pointer"
+            [ngClass]="historyScope() === 'agent' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'">
+            {{ activeAgent()?.name || 'Active Agent' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-3 space-y-4">
+        <div *ngIf="historySections().length === 0" class="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
+          No conversations found.
+        </div>
+
+        <div *ngFor="let section of historySections()" class="space-y-1.5">
+          <div class="px-1 text-[10px] font-mono font-bold uppercase text-slate-400">{{ section.label }}</div>
+          <div
+            *ngFor="let conv of section.items"
+            (click)="selectHistoryConversation(conv)"
+            class="rounded-xl border p-2.5 space-y-1.5 cursor-pointer"
+            [ngClass]="conv.id === activeConversationId() ? 'border-indigo-300 bg-indigo-50/70' : 'border-slate-200 bg-white'">
+            <p class="text-xs font-semibold text-slate-900 truncate">{{ conv.title || 'New Conversation' }}</p>
+            <p class="text-[10px] font-mono text-slate-400 truncate">
+              {{ getAgentForConversation(conv)?.name || conv.agent_name || 'AI Specialist' }} &bull; {{ formatHistoryTime(conv.updated_at || conv.created_at) }}
+            </p>
+            <div class="flex items-center justify-end gap-1.5">
+              <button type="button" (click)="togglePinConversation(conv, $event)" class="px-2 py-0.5 rounded text-[10px] font-mono border border-slate-200 bg-white text-slate-600">
+                {{ conv.is_pinned ? 'Unpin' : 'Pin' }}
+              </button>
+              <button type="button" (click)="startRenameConversation(conv, $event)" class="px-2 py-0.5 rounded text-[10px] font-mono border border-slate-200 bg-white text-slate-600">
+                Rename
+              </button>
+              <button type="button" (click)="removeConversation(conv, $event)" class="px-2 py-0.5 rounded text-[10px] font-mono border border-rose-200 bg-rose-50 text-rose-600">
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  }
 </div>

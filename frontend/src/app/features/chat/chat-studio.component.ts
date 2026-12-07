@@ -8,12 +8,13 @@ import { AuthService } from '../../core/services/auth.service';
 import { ChatService } from '../../core/services/chat.service';
 import { DeliverableService } from '../../core/services/deliverable.service';
 import { KnowledgeService } from '../../core/services/knowledge.service';
+import { LayoutService } from '../../core/services/layout.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { WorkspaceService } from '../../core/services/workspace.service';
-import { formatLocalTime } from '../../shared/helper/date-utils';
+import { formatLocalDateTime, formatLocalTime, parseUtcDate } from '../../shared/helper/date-utils';
 import { HiredAgent } from '../../models/agent.model';
 import { ApprovalResponse } from '../../models/approval.model';
-import { ChatMarketplaceUpsell, ChatMessage } from '../../models/chat.model';
+import { ChatMarketplaceUpsell, ChatMessage, Conversation } from '../../models/chat.model';
 import { Deliverable } from '../../models/deliverable.model';
 import { DeliverableCardComponent } from '../../shared/components/deliverable-card/deliverable-card.component';
 import { copyTextToClipboard } from '../../shared/helper/helper';
@@ -34,6 +35,7 @@ export class ChatStudioComponent implements OnInit {
   readonly deliverableService = inject(DeliverableService);
   readonly knowledgeService = inject(KnowledgeService);
   readonly workspaceService = inject(WorkspaceService);
+  readonly layout = inject(LayoutService);
   private readonly notificationService = inject(NotificationService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -42,16 +44,22 @@ export class ChatStudioComponent implements OnInit {
   revisionNotes = '';
   isSending = signal(false);
   showRevisionBox = signal(false);
+  showDirectivesMenu = signal(false);
   reactExpanded = signal(true);
   showAttachmentPicker = signal(false);
   selectedAttachmentName = signal<string>('');
   canvasMode = signal<'document' | 'card'>('document');
   mobilePane = signal<'chat' | 'canvas'>('chat');
+  mobileHistoryOpen = signal(false);
+  historyScope = signal<'all' | 'agent'>('all');
+  renamingConvId = signal<string | null>(null);
+  renameTitleDraft = '';
   selectedDeliverableId = signal<string>('');
   actionFeedback = signal<string>('');
 
   readonly workforce = this.agentService.myWorkforce;
   readonly conversations = this.chatService.conversations;
+  readonly activeConversationId = this.chatService.activeConversationId;
   readonly activeMessages = this.chatService.activeMessages;
   readonly documents = this.knowledgeService.documents;
   readonly deliverables = this.deliverableService.deliverables;
@@ -129,6 +137,53 @@ export class ChatStudioComponent implements OnInit {
     () => this.selectedAttachmentName() || this.documents()[0]?.filename || 'Workspace Brand Context'
   );
 
+  readonly scopedConversations = computed<Conversation[]>(() => {
+    const scope = this.historyScope();
+    const activeAgId = this.activeAgent()?.id;
+    const list = this.conversations().filter(
+      c => scope === 'all' || !activeAgId || c.hired_agent_id === activeAgId
+    );
+    return [...list].sort((a, b) => {
+      if (!!a.is_pinned !== !!b.is_pinned) return a.is_pinned ? -1 : 1;
+      const tA = parseUtcDate(a.updated_at || a.created_at)?.getTime() ?? 0;
+      const tB = parseUtcDate(b.updated_at || b.created_at)?.getTime() ?? 0;
+      return tB - tA;
+    });
+  });
+
+  readonly historySections = computed<Array<{ key: string; label: string; items: Conversation[] }>>(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
+
+    const pinned: Conversation[] = [];
+    const today: Conversation[] = [];
+    const yesterday: Conversation[] = [];
+    const earlier: Conversation[] = [];
+
+    for (const conv of this.scopedConversations()) {
+      if (conv.is_pinned) {
+        pinned.push(conv);
+        continue;
+      }
+      const ts = parseUtcDate(conv.updated_at || conv.created_at)?.getTime() ?? 0;
+      if (ts >= startOfToday) {
+        today.push(conv);
+      } else if (ts >= startOfYesterday) {
+        yesterday.push(conv);
+      } else {
+        earlier.push(conv);
+      }
+    }
+
+    return [
+      { key: 'pinned', label: 'Pinned', items: pinned },
+      { key: 'today', label: 'Today', items: today },
+      { key: 'yesterday', label: 'Yesterday', items: yesterday },
+      { key: 'earlier', label: 'Earlier', items: earlier }
+    ].filter(sec => sec.items.length > 0);
+  });
+
   constructor() {
     effect(() => {
       const wsId = this.wsId;
@@ -162,6 +217,8 @@ export class ChatStudioComponent implements OnInit {
   switchAgent(agent: HiredAgent): void {
     this.chatService.openChatWithAgent(agent).subscribe({
       next: () => {
+        this.mobileHistoryOpen.set(false);
+        this.mobilePane.set('chat');
         const matchingDeliv = this.deliverables().find((d) => d.hired_agent_id === agent.id);
         if (matchingDeliv) {
           this.selectedDeliverableId.set(matchingDeliv.id);
@@ -176,9 +233,112 @@ export class ChatStudioComponent implements OnInit {
     });
   }
 
+  startNewChat(): void {
+    const agent = this.activeAgent() || this.workforce()[0];
+    if (!agent) return;
+
+    this.chatService.startNewConversation(agent).subscribe({
+      next: () => {
+        this.mobileHistoryOpen.set(false);
+        this.mobilePane.set('chat');
+        this.notify(`Started a new thread with ${agent.name}.`);
+      },
+      error: (err) => {
+        this.notificationService.showError(
+          'New Chat Failed',
+          err?.error?.detail || 'Could not start a new conversation thread.'
+        );
+      }
+    });
+  }
+
+  selectHistoryConversation(conv: Conversation): void {
+    const wsId = this.wsId || conv.workspace_id;
+    if (!wsId) return;
+    this.renamingConvId.set(null);
+    this.chatService.selectConversation(wsId, conv.id);
+    this.mobileHistoryOpen.set(false);
+    this.mobilePane.set('chat');
+  }
+
+  togglePinConversation(conv: Conversation, event: Event): void {
+    event.stopPropagation();
+    const wsId = this.wsId || conv.workspace_id;
+    if (!wsId) return;
+    this.chatService
+      .updateConversation(wsId, conv.id, { is_pinned: !conv.is_pinned })
+      .subscribe({
+        next: () => {
+          this.notify(conv.is_pinned ? 'Conversation unpinned.' : 'Conversation pinned to top.');
+        },
+        error: (err) => {
+          this.notificationService.showError('Update Failed', err?.error?.detail || 'Could not update pin state.');
+        }
+      });
+  }
+
+  startRenameConversation(conv: Conversation, event: Event): void {
+    event.stopPropagation();
+    this.renamingConvId.set(conv.id);
+    this.renameTitleDraft = conv.title || '';
+  }
+
+  cancelRenameConversation(event?: Event): void {
+    event?.stopPropagation();
+    this.renamingConvId.set(null);
+    this.renameTitleDraft = '';
+  }
+
+  saveRenameConversation(conv: Conversation, event?: Event): void {
+    event?.stopPropagation();
+    const trimmed = this.renameTitleDraft.trim();
+    const wsId = this.wsId || conv.workspace_id;
+    if (!trimmed || !wsId) {
+      this.cancelRenameConversation();
+      return;
+    }
+    this.chatService
+      .updateConversation(wsId, conv.id, { title: trimmed })
+      .subscribe({
+        next: () => {
+          this.renamingConvId.set(null);
+          this.notify('Conversation title updated.');
+        },
+        error: (err) => {
+          this.notificationService.showError('Rename Failed', err?.error?.detail || 'Could not rename conversation.');
+        }
+      });
+  }
+
+  removeConversation(conv: Conversation, event: Event): void {
+    event.stopPropagation();
+    const wsId = this.wsId || conv.workspace_id;
+    if (!wsId) return;
+    this.chatService.deleteConversation(wsId, conv.id).subscribe({
+      next: () => {
+        if (this.renamingConvId() === conv.id) {
+          this.renamingConvId.set(null);
+        }
+        this.notify('Conversation deleted.');
+      },
+      error: (err) => {
+        this.notificationService.showError('Delete Failed', err?.error?.detail || 'Could not delete conversation.');
+      }
+    });
+  }
+
+  getAgentForConversation(conv: Conversation): HiredAgent | undefined {
+    return this.workforce().find(a => a.id === conv.hired_agent_id);
+  }
+
+  formatHistoryTime(iso?: string): string {
+    return formatLocalDateTime(iso, 'Just now');
+  }
+
   applyDirective(directive: string): void {
     const agentName = this.activeAgent()?.name || 'Alex';
     this.draftMessage = `${agentName}, ${directive.toLowerCase()} using our workspace context and deliverables.`;
+    this.showDirectivesMenu.set(false);
   }
 
   useSuggestion(suggestion: string): void {
@@ -250,6 +410,7 @@ export class ChatStudioComponent implements OnInit {
 
   selectDeliverable(id: string): void {
     this.selectedDeliverableId.set(id);
+    this.layout.isChatCanvasCollapsed.set(false);
     this.mobilePane.set('canvas');
   }
 
@@ -261,8 +422,22 @@ export class ChatStudioComponent implements OnInit {
     return msg.metadata?.marketplace_upsell ? [msg.metadata.marketplace_upsell] : [];
   }
 
+  isUpsellHired(upsell: ChatMarketplaceUpsell): boolean {
+    if (upsell.already_hired) {
+      return true;
+    }
+    const catalogId = upsell.recommended_agent_id || upsell.catalog_id || upsell.agent_id;
+    return !!this.agentService.findHiredAgent(catalogId, upsell.agent_name);
+  }
+
   hireUpsellAgent(upsell: ChatMarketplaceUpsell): void {
     const catalogId = upsell.recommended_agent_id || upsell.catalog_id || upsell.agent_id;
+    const existing = this.agentService.findHiredAgent(catalogId, upsell.agent_name);
+    if (existing) {
+      this.switchAgent(existing);
+      return;
+    }
+
     const wsId = this.wsId;
     if (!catalogId || !wsId) {
       this.router.navigate(['/marketplace']);
