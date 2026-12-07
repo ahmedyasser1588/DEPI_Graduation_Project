@@ -10,6 +10,7 @@ has not connected its own integration and system fallback keys are configured.
 import asyncio
 import base64
 import logging
+import re
 import smtplib
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -122,47 +123,108 @@ async def _send_via_gmail_oauth_api(
     }
 
 
+# Inline Markdown -> Notion rich text: **bold**, *italic*, `code`, [text](https://link)
+_INLINE_MD = re.compile(r"\*\*(.+?)\*\*|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])|`([^`]+)`|\[([^\]]+)\]\((https?://[^)\s]+)\)")
+_TABLE_SEPARATOR = re.compile(r"^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$")
+_NUMBERED_ITEM = re.compile(r"^\d+[.)]\s+")
+
+
+def _rich_text(text: str, chunk_limit: int = 1800) -> List[Dict[str, Any]]:
+    """Notion rich text for one line, keeping bold/italic/code/links instead of showing the Markdown symbols."""
+    pieces: List[Tuple[str, Dict[str, bool], Optional[str]]] = []
+    pos = 0
+    for match in _INLINE_MD.finditer(text):
+        if match.start() > pos:
+            pieces.append((text[pos:match.start()], {}, None))
+        bold, italic, code, link_text, url = match.groups()
+        if bold is not None:
+            pieces.append((bold, {"bold": True}, None))
+        elif italic is not None:
+            pieces.append((italic, {"italic": True}, None))
+        elif code is not None:
+            pieces.append((code, {"code": True}, None))
+        else:
+            pieces.append((link_text, {}, url))
+        pos = match.end()
+    if pos < len(text):
+        pieces.append((text[pos:], {}, None))
+
+    rich: List[Dict[str, Any]] = []
+    for content, annotations, url in pieces:
+        # Notion rejects rich text elements over 2000 characters, so long runs are split.
+        for start in range(0, len(content), chunk_limit):
+            element: Dict[str, Any] = {"type": "text", "text": {"content": content[start:start + chunk_limit]}}
+            if url:
+                element["text"]["link"] = {"url": url}
+            if annotations:
+                element["annotations"] = annotations
+            rich.append(element)
+    return rich or [{"type": "text", "text": {"content": ""}}]
+
+
+def _table_block(lines: List[str], chunk_limit: int) -> Dict[str, Any]:
+    """Markdown table (| a | b |) -> Notion table block with a header row."""
+    rows: List[List[str]] = []
+    for line in lines:
+        if _TABLE_SEPARATOR.match(line):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        rows.append(cells)
+    width = max(len(r) for r in rows)
+    return {
+        "object": "block",
+        "type": "table",
+        "table": {
+            "table_width": width,
+            "has_column_header": True,
+            "has_row_header": False,
+            # Every row needs exactly table_width cells; Notion caps children per request at 100.
+            "children": [
+                {
+                    "object": "block",
+                    "type": "table_row",
+                    "table_row": {"cells": [_rich_text(c, chunk_limit) for c in row + [""] * (width - len(row))]},
+                }
+                for row in rows[:100]
+            ],
+        },
+    }
+
+
 def _markdown_to_notion_blocks(markdown_text: str, chunk_limit: int = 1800) -> List[Dict[str, Any]]:
-    """Converts Markdown text into valid Notion API paragraph/heading blocks."""
+    """Converts Markdown into Notion blocks: headings, bullets, numbered items, tables and formatted paragraphs."""
     blocks: List[Dict[str, Any]] = []
-    for raw_line in markdown_text.splitlines():
-        line = raw_line.strip()
+    lines = markdown_text.splitlines()
+    i = 0
+    while i < len(lines) and len(blocks) < 95:  # Notion max 100 children per page creation call
+        line = lines[i].strip()
+        i += 1
         if not line:
             continue
-        # Notion API enforces a 2000-char limit per rich_text element
-        text = line[:chunk_limit]
-        if line.startswith("### "):
-            blocks.append({
-                "object": "block",
-                "type": "heading_3",
-                "heading_3": {"rich_text": [{"type": "text", "text": {"content": text[4:]}}]},
-            })
-        elif line.startswith("## "):
-            blocks.append({
-                "object": "block",
-                "type": "heading_2",
-                "heading_2": {"rich_text": [{"type": "text", "text": {"content": text[3:]}}]},
-            })
-        elif line.startswith("# "):
-            blocks.append({
-                "object": "block",
-                "type": "heading_1",
-                "heading_1": {"rich_text": [{"type": "text", "text": {"content": text[2:]}}]},
-            })
-        elif line.startswith("- ") or line.startswith("* "):
-            blocks.append({
-                "object": "block",
-                "type": "bulleted_list_item",
-                "bulleted_list_item": {"rich_text": [{"type": "text", "text": {"content": text[2:]}}]},
-            })
+        if line.startswith("|"):
+            table_lines = [line]
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                table_lines.append(lines[i].strip())
+                i += 1
+            if len(table_lines) >= 2 and any(_TABLE_SEPARATOR.match(t) for t in table_lines):
+                blocks.append(_table_block(table_lines, chunk_limit))
+            else:
+                for t in table_lines:
+                    blocks.append({"object": "block", "type": "paragraph", "paragraph": {"rich_text": _rich_text(t, chunk_limit)}})
+            continue
+        for prefix, block_type in (("### ", "heading_3"), ("## ", "heading_2"), ("# ", "heading_1")):
+            if line.startswith(prefix):
+                blocks.append({"object": "block", "type": block_type, block_type: {"rich_text": _rich_text(line[len(prefix):], chunk_limit)}})
+                break
         else:
-            blocks.append({
-                "object": "block",
-                "type": "paragraph",
-                "paragraph": {"rich_text": [{"type": "text", "text": {"content": text}}]},
-            })
-        if len(blocks) >= 95:  # Notion max 100 children per page creation call
-            break
+            if line.startswith("- ") or line.startswith("* "):
+                blocks.append({"object": "block", "type": "bulleted_list_item",
+                               "bulleted_list_item": {"rich_text": _rich_text(line[2:], chunk_limit)}})
+            elif _NUMBERED_ITEM.match(line):
+                blocks.append({"object": "block", "type": "numbered_list_item",
+                               "numbered_list_item": {"rich_text": _rich_text(_NUMBERED_ITEM.sub("", line, count=1), chunk_limit)}})
+            else:
+                blocks.append({"object": "block", "type": "paragraph", "paragraph": {"rich_text": _rich_text(line, chunk_limit)}})
     return blocks
 
 
