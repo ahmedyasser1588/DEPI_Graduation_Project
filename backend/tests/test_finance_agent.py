@@ -804,3 +804,53 @@ def test_break_even_uses_monthly_costs_filed_as_expenses():
     assert res.status == "done", res.reply
     assert res.metrics["finance.break_even_units"] == 67
     assert any("fixed costs for break-even" in a for a in res.analysis.assumptions)
+
+
+# ==============================================================================
+# 10. Follow-up questions keep the previous task
+# ==============================================================================
+
+RUNWAY_HISTORY = [
+    HumanMessage(content="We have 120,000 EGP in the bank, spend 35,000 a month and make 22,000 a month in sales. What's our runway?"),
+    AIMessage(content="Net burn is 13,000 EGP a month, giving about 9.2 months of runway."),
+]
+
+
+def test_what_if_follow_up_stays_a_runway_question():
+    fake = FakeLLM(
+        task="forecast",  # what the LLM classifier said live; the follow-up rule must win
+        extracted=FinancialInputs(cash_balance=120000, monthly_expenses=30000, monthly_revenue=22000, currency="EGP"),
+        text="Cutting spend to 30,000 EGP brings burn to 8,000 EGP and runway to 15 months.",
+    )
+    res = _run(fake, user_message="What if we cut spending to 30,000?", conversation_history=RUNWAY_HISTORY)
+    assert res.task == "runway" and res.status == "done", res.reply
+    assert res.metrics["finance.runway_months"] == 15
+    assert "_FinanceIntent" not in fake.calls  # decided without the classifier
+
+
+def test_follow_up_rule_detection():
+    from app.ai.agents.finance.agent import _follow_up_task
+    hist = "We have 120k and spend 35k. What's our runway?"
+    assert _follow_up_task({"user_message": "What if we cut spending to 30,000?", "history_text": hist}) == "runway"
+    assert _follow_up_task({"user_message": "طب لو قللنا المصاريف لـ ٣٠ ألف؟", "history_text": hist}) == "runway"
+    # Names a new task itself, so the classifier decides (no forced follow-up).
+    assert _follow_up_task({"user_message": "What if we build a forecast instead?", "history_text": hist}) is None
+    assert _follow_up_task({"user_message": "What if we cut spending to 30,000?", "history_text": ""}) is None
+    assert _follow_up_task({"user_message": "How many units to break even?", "history_text": hist}) is None
+
+
+def test_classifier_sees_earlier_messages():
+    seen = []
+
+    class Recording(FakeLLM):
+        class _Structured(FakeLLM._Structured):
+            async def ainvoke(self, messages):
+                seen.append(str(messages))
+                return await super().ainvoke(messages)
+
+        def with_structured_output(self, schema):
+            return Recording._Structured(self, schema)
+
+    _run(Recording(task="runway", extracted=FinancialInputs(cash_balance=120000, monthly_expenses=30000)),
+         user_message="And the cash we have is 120k, spend 30k", conversation_history=RUNWAY_HISTORY)
+    assert "Founder's earlier messages" in seen[0] and "What's our runway?" in seen[0]

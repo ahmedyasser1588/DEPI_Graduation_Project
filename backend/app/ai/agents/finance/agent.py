@@ -125,12 +125,40 @@ _KEYWORDS: List[tuple] = [
 ]
 
 
-def _keyword_task(message: str, explicit_inputs: Dict[str, Any]) -> FinanceTask:
-    """Keyword fallback when the LLM classifier is unavailable."""
+def _keyword_match(message: str) -> Optional[FinanceTask]:
     text = message.lower()
     for task, words in _KEYWORDS:
         if any(w in text for w in words):
             return task  # type: ignore[return-value]
+    return None
+
+
+# "What if we cut spending to 30k?" changes a number in the previous question; it is not a new kind of question.
+_FOLLOW_UP = re.compile(
+    r"^\s*(and\s+)?(what if|what about|how about|suppose|instead|if we|and if|then what)\b"
+    r"|^\s*(و?طب|و?طيب)?\s*(لو|ولو)\b|^\s*وماذا لو|^\s*ماذا لو",
+    re.IGNORECASE,
+)
+
+
+def _follow_up_task(state: FinanceState) -> Optional[FinanceTask]:
+    """The previous question's task when the current message is a follow-up that names no new task."""
+    message = state["user_message"]
+    history = [line for line in (state.get("history_text") or "").splitlines() if line.strip()]
+    if not history or not _FOLLOW_UP.search(message) or _keyword_match(message):
+        return None
+    for previous in reversed(history):
+        task = _keyword_match(previous)
+        if task and task != "concept":
+            return task
+    return None
+
+
+def _keyword_task(message: str, explicit_inputs: Dict[str, Any]) -> FinanceTask:
+    """Keyword fallback when the LLM classifier is unavailable."""
+    matched = _keyword_match(message)
+    if matched:
+        return matched
     # Infer from the shape of explicit form inputs.
     if {"price_per_unit", "variable_cost_per_unit"} & explicit_inputs.keys():
         return "break_even"
@@ -145,17 +173,26 @@ async def classify(state: FinanceState) -> Dict[str, Any]:
     if state.get("forced_task"):
         return {"task": state["forced_task"]}
 
+    follow_up = _follow_up_task(state)
+    if follow_up:
+        return {"task": follow_up}
+
     cfg = _cfg(state)
     message = state["user_message"]
+    history = state.get("history_text") or ""
+    human = (
+        f"Founder's earlier messages (oldest first):\n{history}\n\nCurrent message (classify this one):\n{message}"
+        if history else message
+    )
     try:
         classifier = get_llm(
             provider=cfg.provider,
             model_name=cfg.model_name,
             temperature=cfg.classify_temperature,
-            max_tokens=128,
+            max_tokens=1024,  # reasoning models think before answering; 128 tokens can cut them off
             with_fallback=False,
         ).with_structured_output(_FinanceIntent)
-        result = await classifier.ainvoke([("system", CLASSIFY_PROMPT), ("human", message)])
+        result = await classifier.ainvoke([("system", CLASSIFY_PROMPT), ("human", human)])
         intent = result if isinstance(result, _FinanceIntent) else _FinanceIntent.model_validate(result)
         return {"task": intent.task}
     except Exception:

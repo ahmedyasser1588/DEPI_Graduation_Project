@@ -34,6 +34,10 @@ CLASSIFY_PROMPT = """Classify the founder's finance request as exactly one task:
 - forecast: monthly projections, financial model, scenarios, how much to raise, hiring plan impact
 - concept: a general question about a finance concept with no company numbers to analyse
 
+If earlier messages are shown, classify only the current message. When it is a follow-up that changes or asks about
+a number from the most recent earlier question (e.g. "what if we cut spending to 30k?"), keep that question's task.
+A "what if" is a forecast only when the founder asks for a projection, forecast, model or scenarios.
+
 Return only the structured classification."""
 
 
@@ -41,6 +45,8 @@ EXTRACT_PROMPT = """Extract the startup's financial inputs from the founder's me
 
 Strict rules:
 - Copy ONLY numbers that are explicitly stated. If a value is not stated, leave it null. Never estimate, never compute.
+- The business context may contain the founder's earlier messages. When the current message changes a number from an
+  earlier message ("what if we cut spending to 30k?"), use the new value; keep the other earlier values.
 - Percentages go on a 0-100 scale (a 4% churn is 4, a 75% margin is 75).
 - Convert "45k" to 45000 and "1.2M" to 1200000. Keep the founder's currency code (EGP, USD, SAR, ...) if stated, else null.
 - Annual figures: only fill a monthly field if the founder gave a monthly figure. Do not divide by 12 yourself.
