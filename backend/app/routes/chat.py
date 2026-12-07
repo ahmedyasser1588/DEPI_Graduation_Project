@@ -11,6 +11,7 @@ from app.routes.schemas import (
     ChatTurnResponse,
     ConversationCreateRequest,
     ConversationResponse,
+    ConversationUpdateRequest,
 )
 
 chat_router = APIRouter(
@@ -54,6 +55,17 @@ async def get_conversation_messages(
 ):
     """Fetch chronological message history for a conversation thread."""
     return await ChatController.get_messages(workspace_id, conversation_id, current_user)
+
+
+@chat_router.patch("/{workspace_id}/conversations/{conversation_id}", response_model=ConversationResponse)
+async def update_conversation(
+    workspace_id: str,
+    conversation_id: str,
+    request: ConversationUpdateRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Rename or pin/unpin a conversation thread."""
+    return await ChatController.update_conversation(workspace_id, conversation_id, current_user, request)
 
 
 @chat_router.delete("/{workspace_id}/conversations/{conversation_id}")

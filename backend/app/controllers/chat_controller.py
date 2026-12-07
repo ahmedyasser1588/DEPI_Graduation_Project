@@ -10,6 +10,7 @@ and Server-Sent Events (SSE) live response streaming.
 import asyncio
 import json
 import logging
+import re
 from typing import AsyncGenerator, Dict, Any, List, Optional, Tuple
 
 from beanie import PydanticObjectId
@@ -43,6 +44,7 @@ from app.routes.schemas import (
     ChatTurnResponse,
     ConversationCreateRequest,
     ConversationResponse,
+    ConversationUpdateRequest,
 )
 
 logger = logging.getLogger(__name__)
@@ -82,6 +84,115 @@ def _to_message_response(msg: ChatMessage) -> ChatMessageResponse:
         metadata=msg.metadata,
         created_at=msg.created_at,
     )
+
+
+_DEFAULT_TITLE_PREFIXES = ("new conversation", "chat with ")
+
+
+def _is_default_conversation_title(title: Optional[str]) -> bool:
+    t = (title or "").strip().lower()
+    return not t or t == "new conversation" or t.startswith("chat with ")
+
+
+def generate_conversation_title(prompt: str, max_len: int = 56) -> str:
+    """Builds a concise thread title from the founder's opening prompt (EN & AR safe)."""
+    cleaned = " ".join((prompt or "").split()).strip(" \"'`-•*#")
+    if not cleaned:
+        return "New Conversation"
+
+    greeting_re = re.compile(
+        r"^(?:السلام عليكم(?:\s+ورحمة الله(?:\s+وبركاته)?)?|اهلا(?:\s+بك)?|أهلاً(?:\s+بك)?|مرحبا|hi|hello|hey)(?:[\s,!،.:-]+)+",
+        re.IGNORECASE,
+    )
+    stripped = greeting_re.sub("", cleaned).strip()
+    if len(stripped) >= 8:
+        cleaned = stripped
+
+    if len(cleaned) <= max_len:
+        return cleaned
+
+    cut = cleaned[:max_len]
+    last_space = cut.rfind(" ")
+    if last_space >= max_len // 2:
+        cut = cut[:last_space]
+    return cut.rstrip(" ,،.;:-") + "..."
+
+
+async def _load_recent_conversations_context(
+    ws_id: PydanticObjectId,
+    current_conversation_id: Optional[str] = None,
+    max_convs: int = 3,
+) -> str:
+    """Summarizes recent prior workspace threads so new chats retain cross-session awareness."""
+    try:
+        current_conv_obj_id = PydanticObjectId(current_conversation_id) if current_conversation_id else None
+    except Exception:
+        current_conv_obj_id = None
+
+    try:
+        recent_convs = (
+            await Conversation.find(
+                Conversation.workspace_id == ws_id,
+                Conversation.is_deleted == False,
+            )
+            .sort("-updated_at")
+            .limit(max_convs + 3)
+            .to_list()
+        )
+    except Exception as exc:
+        logger.debug("Skipping cross-chat conversation scan: %s", exc)
+        return ""
+
+    blocks: List[str] = []
+    for conv in recent_convs:
+        if current_conv_obj_id is not None and conv.id == current_conv_obj_id:
+            continue
+        if len(blocks) >= max_convs:
+            break
+        try:
+            msgs = (
+                await ChatMessage.find(
+                    ChatMessage.conversation_id == conv.id,
+                    ChatMessage.is_deleted == False,
+                )
+                .sort("-created_at")
+                .limit(4)
+                .to_list()
+            )
+        except Exception:
+            continue
+        if not msgs:
+            continue
+
+        date_str = ""
+        dt = getattr(conv, "updated_at", None) or getattr(conv, "created_at", None)
+        if dt:
+            try:
+                date_str = f" ({dt.strftime('%Y-%m-%d')})"
+            except Exception:
+                date_str = ""
+
+        lines = [f"- Thread \"{conv.title}\"{date_str}:"]
+        for m in reversed(msgs):
+            snippet = " ".join((m.content or "").split())
+            if len(snippet) > 150:
+                snippet = snippet[:147].rstrip() + "..."
+            if not snippet:
+                continue
+            speaker = "Founder" if m.sender == MessageSender.USER else (m.sender_name or "Agent")
+            lines.append(f"  * {speaker}: {snippet}")
+
+        if len(lines) > 1:
+            blocks.append("\n".join(lines))
+
+    if not blocks:
+        return ""
+
+    summary = (
+        "Recent Cross-Session Context (from earlier workspace threads — reference seamlessly if relevant):\n"
+        + "\n".join(blocks)
+    )
+    return trim_context_block(summary, max_chars=1400)
 
 
 async def _load_brand_summary(ws: Workspace) -> tuple[str, str]:
@@ -191,6 +302,16 @@ async def _build_specialist_runtime_inputs(
         tags=[hired_agent.category.value, hired_agent.name.lower()],
     )
     brand_summary, memories_summary = await _load_brand_summary(ws)
+    recent_threads_ctx = await _load_recent_conversations_context(
+        ws.id,
+        current_conversation_id=conversation_id,
+    )
+    if recent_threads_ctx:
+        memories_summary = (
+            f"{memories_summary}\n\n{recent_threads_ctx}".strip()
+            if memories_summary
+            else recent_threads_ctx
+        )
 
     hired_role_values = {hired_agent.category.value}
     try:
@@ -543,6 +664,13 @@ class ChatController:
             filters.append(Conversation.hired_agent_id == parse_object_id(hired_agent_id, "hired_agent_id"))
 
         convs = await Conversation.find(*filters).sort("-updated_at").to_list()
+        convs.sort(
+            key=lambda c: (
+                1 if getattr(c, "is_pinned", False) else 0,
+                c.updated_at.timestamp() if getattr(c, "updated_at", None) else 0.0,
+            ),
+            reverse=True,
+        )
         return [_to_conversation_response(c) for c in convs]
 
     @staticmethod
@@ -568,9 +696,35 @@ class ChatController:
         conv = Conversation(
             workspace_id=ws.id,
             hired_agent_id=hired.id,
-            title=(request.title or f"Chat with {hired.name}").strip(),
+            title=request.title.strip() if request.title else f"Chat with {hired.name}",
         )
         await conv.insert()
+        return _to_conversation_response(conv)
+
+    @staticmethod
+    async def update_conversation(
+        workspace_id: str,
+        conversation_id: str,
+        current_user: User,
+        request: ConversationUpdateRequest,
+    ) -> ConversationResponse:
+        ws = await verify_workspace_access(workspace_id, current_user)
+        conv_obj_id = parse_object_id(conversation_id, label="conversation_id")
+
+        conv = await Conversation.find_one(
+            Conversation.id == conv_obj_id,
+            Conversation.workspace_id == ws.id,
+            Conversation.is_deleted == False,
+        )
+        if not conv:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+
+        if request.title is not None and request.title.strip():
+            conv.title = request.title.strip()[:120]
+        if request.is_pinned is not None:
+            conv.is_pinned = request.is_pinned
+
+        await conv.save()
         return _to_conversation_response(conv)
 
     @staticmethod
@@ -654,6 +808,10 @@ class ChatController:
             content=content.strip(),
         )
         await user_msg.insert()
+
+        if not prior_messages and _is_default_conversation_title(conv.title):
+            conv.title = generate_conversation_title(content.strip())
+            await conv.save()
 
         # Auto-capture explicit durable brand updates (pricing/audience/policy changes) into BrandMemory + ChromaDB
         try:
@@ -753,6 +911,7 @@ class ChatController:
             sentiment_analysis=agent_result.get("sentiment_analysis"),
             marketplace_upsell=primary_upsell,
             marketplace_upsells=upsells,
+            conversation_title=conv.title,
             follow_up_suggestions=agent_result.get("follow_up_suggestions", []),
         )
 

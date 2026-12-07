@@ -762,3 +762,84 @@ def test_multi_upsell_cards_and_anti_bypass_rules():
     assert "ANTI-BYPASS" in SUPERVISOR_SYSTEM_PROMPT
     assert "ZERO PRICE OR METRIC GUESSING" in SUPERVISOR_SYSTEM_PROMPT
     assert "NEVER calculate their models" in SUPERVISOR_SYSTEM_PROMPT
+
+
+@pytest.mark.asyncio
+async def test_auto_title_and_cross_chat_episodic_memory(monkeypatch):
+    from datetime import datetime, timezone
+    from app.controllers import chat_controller as cc
+    from app.enums import MessageSender
+    from app.main import app
+
+    # 1. Auto-title generation (Arabic greeting stripped + word-safe truncation)
+    assert cc._is_default_conversation_title("New Conversation") is True
+    assert cc._is_default_conversation_title("Chat with Alex") is True
+    assert cc._is_default_conversation_title("Q3 Sales Strategy") is False
+
+    ar_title = cc.generate_conversation_title("السلام عليكم عايز خطة تسويق لمنتج الـ B2B SaaS بتاعنا")
+    assert "السلام عليكم" not in ar_title
+    assert ar_title.startswith("عايز خطة تسويق")
+
+    en_title = cc.generate_conversation_title(
+        "A client with 25 employees says our enterprise plan price is too high and wants a 20% discount",
+        max_len=45,
+    )
+    assert len(en_title) <= 48
+    assert en_title.endswith("...")
+
+    # 2. Cross-chat episodic memory loads prior threads (excluding current active thread)
+    current_id = PydanticObjectId()
+    old_id = PydanticObjectId()
+    ws_id = PydanticObjectId()
+
+    fake_convs = [
+        SimpleNamespace(id=current_id, title="Current Chat", updated_at=datetime(2026, 12, 7, tzinfo=timezone.utc)),
+        SimpleNamespace(id=old_id, title="25-Seat Enterprise Deal", updated_at=datetime(2026, 12, 6, tzinfo=timezone.utc)),
+    ]
+    fake_msgs_desc = [
+        SimpleNamespace(sender=MessageSender.AGENT, sender_name="Alex", content="We proposed annual upfront payment."),
+        SimpleNamespace(sender=MessageSender.USER, sender_name="Islam", content="Client asked for a 20% discount."),
+    ]
+
+    class FakeQuery:
+        def __init__(self, items):
+            self._items = items
+
+        def sort(self, *args, **kwargs):
+            return self
+
+        def limit(self, *args, **kwargs):
+            return self
+
+        async def to_list(self):
+            return self._items
+
+    class FakeConvModel:
+        workspace_id = MagicMock()
+        is_deleted = MagicMock()
+
+        @classmethod
+        def find(cls, *args, **kwargs):
+            return FakeQuery(fake_convs)
+
+    class FakeMsgModel:
+        conversation_id = MagicMock()
+        is_deleted = MagicMock()
+
+        @classmethod
+        def find(cls, *args, **kwargs):
+            return FakeQuery(fake_msgs_desc)
+
+    monkeypatch.setattr(cc, "Conversation", FakeConvModel)
+    monkeypatch.setattr(cc, "ChatMessage", FakeMsgModel)
+
+    ctx = await cc._load_recent_conversations_context(ws_id, current_conversation_id=str(current_id))
+    assert "25-Seat Enterprise Deal" in ctx
+    assert "Current Chat" not in ctx
+    assert "Founder: Client asked for a 20% discount." in ctx
+    assert "Alex: We proposed annual upfront payment." in ctx
+
+    # 3. PATCH conversation rename/pin endpoint registered in OpenAPI
+    paths = app.openapi()["paths"]
+    patch_ops = paths.get("/api/v1/chat/{workspace_id}/conversations/{conversation_id}", {})
+    assert "patch" in patch_ops

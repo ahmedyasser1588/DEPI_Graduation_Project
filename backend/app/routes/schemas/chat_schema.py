@@ -9,6 +9,11 @@ class ConversationCreateRequest(BaseModel):
     title: Optional[str] = Field(default="New Conversation", description="Conversation thread title")
 
 
+class ConversationUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=120, description="Updated thread title")
+    is_pinned: Optional[bool] = Field(default=None, description="Pin conversation to top of sidebar")
+
+
 class ConversationResponse(BaseModel):
     id: str
     workspace_id: str
@@ -44,4 +49,5 @@ class ChatTurnResponse(BaseModel):
     sentiment_analysis: Optional[Dict[str, Any]] = None
     marketplace_upsell: Optional[Dict[str, Any]] = None
     marketplace_upsells: List[Dict[str, Any]] = Field(default_factory=list)
+    conversation_title: Optional[str] = None
     follow_up_suggestions: List[str] = Field(default_factory=list)

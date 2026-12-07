@@ -47,6 +47,7 @@ from app.routes.schemas.nlp_schema import (
 )
 from app.routes.schemas.chat_schema import (
     ConversationCreateRequest,
+    ConversationUpdateRequest,
     ConversationResponse,
     ChatMessageSendRequest,
     ChatMessageResponse,
