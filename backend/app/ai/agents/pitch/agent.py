@@ -789,7 +789,25 @@ async def _check_specialist_availability(
 # Deterministic Finance Integration (Salma's Engine) & Bound Tools
 # ==============================================================================
 
-_CURRENCY_NUMBER = r"\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?:\s*(k|m|million|thousand)\b)?"
+# Number parsing is shared with Salma (app.ai.agents.finance.guardrails) so both agents read
+# the same figures from the same text: k / M / bn, English and Arabic thousand/million words,
+# and Arabic-Indic digits. Falls back to the original local pattern if Salma's module is absent.
+try:
+    from app.ai.agents.finance.guardrails import (
+        UNSIGNED_AMOUNT_PATTERN as _SHARED_AMOUNT_PATTERN,
+        normalize_digits as _shared_normalize_digits,
+        parse_amount as _shared_parse_amount,
+    )
+except Exception:  # pragma: no cover - finance package not installed
+    _SHARED_AMOUNT_PATTERN = None
+    _shared_normalize_digits = None
+    _shared_parse_amount = None
+
+_CURRENCY_NUMBER = (
+    r"(?:\$|£|€|egp|usd|sar|aed|ج\.?م\.?|جنيه)?\s*" + _SHARED_AMOUNT_PATTERN
+    if _SHARED_AMOUNT_PATTERN
+    else r"\$?\s*([0-9][0-9,]*(?:\.[0-9]+)?)(?:\s*(k|m|million|thousand)\b)?"
+)
 
 _MARKET_CONTEXT_EXCLUSION_RE = re.compile(
     r"\b(?:tam|sam|som|total\s+addressable\s+market|serviceable\s+(?:available|obtainable)\s+market|market\s+size)\b",
@@ -837,6 +855,11 @@ def _extract_labeled_amount(
         prefix_part = match.group(0).split(":")[0].split("=")[0]
         if _MARKET_CONTEXT_EXCLUSION_RE.search(prefix_part):
             continue
+        if _shared_parse_amount is not None:
+            try:
+                return _shared_parse_amount(match.group(1), match.group(2) or "")
+            except ValueError:
+                continue
         raw_num = match.group(1).replace(",", "")
         suffix = (match.group(2) or "").lower()
         try:
@@ -859,6 +882,8 @@ def _extract_financial_snapshot(combined_text: str) -> dict[str, float]:
     """
     if not combined_text or not combined_text.strip():
         return {}
+    if _shared_normalize_digits is not None:
+        combined_text = _shared_normalize_digits(combined_text)
 
     snapshot: dict[str, float] = {}
 

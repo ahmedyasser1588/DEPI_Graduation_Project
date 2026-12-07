@@ -22,6 +22,12 @@ classify -> gather_context -> extract_inputs -> validate -> compute -> explain -
 | `explain` | Explains the engine's JSON. If the text contains any number the engine didn't produce, it is replaced by a deterministic summary | Yes (checked) |
 | `package` | `DeliverableDraft` (type `financial_model`) with the full Markdown report and structured data | No |
 
+## In the chat
+
+- **Streaming:** `stream_finance_agent` sends the stage statuses, then the explanation one sentence at a time. Each sentence is number-checked before it is shown; on the first unsupported number the deterministic summary replaces it.
+- **Teammate suggestions:** `upsell.py` suggests Youssef (forecast/fundraising), Tarek (market), Karim (break-even) or Nora (weak LTV:CAC) as a Marketplace card if not hired, or as a follow-up if hired.
+- **Save to Notion:** "save this to Notion" / "احفظه في نوشن" exports Salma's latest report in the chat through the platform's Notion sync (`notion_export.py`, same as the Deliverables page). No LLM call and no recalculation. Needs `conversation_id`, which the chat controller passes.
+
 ## Usage
 
 ```python
@@ -68,7 +74,7 @@ Other agents can call the engine directly through `FINANCE_TOOLS` (runway, unit 
 | `prompts.py` | Classify / extract / explain / concept prompts and the missing-input questions |
 | `config.py` | Model settings, forecast horizon, scenario deltas, runway thresholds |
 | `tools.py` | LangChain tools plus the knowledge-base search |
-| `kb/` | Short finance notes used for concept questions |
+| `kb/` | Finance notes for concept questions. Every section cites its source (U.S. SBA, SCORE, a16z, Carta; accessed 2026-12-06) or is labelled as a Salma setting / policy |
 
 ## Tests
 

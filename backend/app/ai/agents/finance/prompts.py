@@ -88,6 +88,8 @@ Startup context (may be empty):
 
 Answer in {language}, under 200 words, in plain words with one short example.
 Do not state facts about the founder's company that are not in the context.
+When it helps the founder trust the answer, name where the idea comes from (for example "the SBA's break-even guidance"), using only the sources named in the notes.
+Lines marked "Salma setting" or "Basis: Salma policy" are this product's own defaults: present them as such, not as industry facts.
 If the question needs the founder's own figures, finish by saying which numbers you need to analyse it for them.
 """
 

@@ -201,8 +201,9 @@ def render_report(analysis: FinancialAnalysis) -> str:
         lines += ["## Warnings", ""] + [f"- {w}" for w in analysis.warnings] + [""]
 
     lines.append(
-        "_Every number above comes from Salma's calculation engine using the inputs listed. "
-        "This is business-planning support, not accounting, tax or investment advice._"
+        # Asterisk italics: the platform's Markdown parser does not render _underscore_ italics.
+        "*Every number above comes from Salma's calculation engine using the inputs listed. "
+        "This is business-planning support, not accounting, tax or investment advice.*"
     )
     return "\n".join(lines)
 

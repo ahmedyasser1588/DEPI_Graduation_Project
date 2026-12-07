@@ -21,28 +21,48 @@ from app.ai.agents.finance.schemas import FinancialInputs
 
 _ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫٬", "0123456789.,")
 
-_NUMBER = re.compile(
-    r"(?<![\w.])(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)"  # 45,000.50 | 45000 | 4.5
-    r"\s*(k|K|m|M|mn|bn|ألف|الف|آلاف|مليون)?(?![a-zA-Z])"
+# Number suffixes understood everywhere on the team (Salma, Youssef): k / M / bn and the
+# English and Arabic words for thousand and million. Keys are lowercase.
+NUMBER_MULTIPLIERS = {
+    "k": 1e3, "thousand": 1e3, "ألف": 1e3, "الف": 1e3, "آلاف": 1e3, "الاف": 1e3,
+    "m": 1e6, "mn": 1e6, "million": 1e6, "مليون": 1e6,
+    "bn": 1e9, "billion": 1e9, "مليار": 1e9,
+}
+
+# Regex fragment for an amount: captures (number, optional suffix). Reusable inside larger patterns.
+AMOUNT_PATTERN = (
+    r"(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)"
+    r"\s*(k|m|mn|bn|thousand|million|billion|ألف|الف|آلاف|الاف|مليون|مليار)?(?![a-zA-Z])"
 )
-_MULTIPLIERS = {"k": 1e3, "K": 1e3, "ألف": 1e3, "الف": 1e3, "آلاف": 1e3, "m": 1e6, "M": 1e6, "mn": 1e6, "مليون": 1e6, "bn": 1e9}
+# Same, without a sign: for labelled amounts such as "burn: 9,500" (used by Youssef's extractor).
+UNSIGNED_AMOUNT_PATTERN = AMOUNT_PATTERN.replace("(-?\\d", "(\\d")
+_NUMBER = re.compile(r"(?<![\w.])" + AMOUNT_PATTERN, re.IGNORECASE)
 
 # Always-allowed small integers (list numbering, "3 scenarios", "2 hires" ...).
 _SMALL_INTS = set(float(i) for i in range(0, 13))
 
 
+def normalize_digits(text: str) -> str:
+    """Arabic-Indic digits and separators -> ASCII, so one regex handles both."""
+    return (text or "").translate(_ARABIC_DIGITS)
+
+
+def parse_amount(raw: str, suffix: str = "") -> float:
+    """'45,000' -> 45000.0; ('1.2', 'M') -> 1200000.0; ('٢٠', 'ألف') -> 20000.0."""
+    value = float(normalize_digits(raw).replace(",", ""))
+    return value * NUMBER_MULTIPLIERS.get((suffix or "").strip().lower(), 1.0)
+
+
 def extract_numbers(text: str) -> List[float]:
-    """All numbers in `text`, with k/M/thousand/million suffixes applied."""
+    """All numbers in `text`, with k/M/bn/thousand/million (English or Arabic) applied."""
     if not text:
         return []
-    normalized = text.translate(_ARABIC_DIGITS)
     values: List[float] = []
-    for raw, suffix in _NUMBER.findall(normalized):
+    for raw, suffix in _NUMBER.findall(normalize_digits(text)):
         try:
-            value = float(raw.replace(",", ""))
+            values.append(parse_amount(raw, suffix))
         except ValueError:
             continue
-        values.append(value * _MULTIPLIERS[suffix] if suffix else value)
     return values
 
 

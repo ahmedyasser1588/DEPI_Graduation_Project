@@ -15,7 +15,7 @@ Conventions
 * ``None`` means "not provided". It is never silently replaced with zero.
 """
 
-from typing import Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -221,3 +221,7 @@ class FinanceAgentResponse(BaseModel):
     analysis: Optional[FinancialAnalysis] = None
     deliverable: Optional[DeliverableDraft] = None
     follow_up_suggestions: List[str] = Field(default_factory=list)
+    marketplace_upsells: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Marketplace cards for unhired teammates who can act on this answer (same shape as other agents)",
+    )

@@ -24,7 +24,7 @@ Public interfaces (same shape as Karim and Youssef):
 import json
 import logging
 import re
-from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
+from typing import Any, AsyncIterator, Dict, List, Literal, Optional, TypedDict, Union
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langgraph.graph import END, START, StateGraph
@@ -56,6 +56,8 @@ from app.ai.agents.finance.schemas import (
     FinancialInputs,
 )
 from app.ai.agents.finance.tools import search_finance_knowledge
+from app.ai.agents.finance.notion_export import is_save_request, save_latest_report_to_notion
+from app.ai.agents.finance.upsell import suggest_specialist
 from app.ai.llm_factory import get_llm
 from app.ai.schemas.common import DeliverableDraft
 from app.enums.deliverable_type import DeliverableType
@@ -408,34 +410,48 @@ async def answer_concept(state: FinanceState) -> Dict[str, Any]:
 # 7. Graph assembly
 # ==============================================================================
 
-def create_finance_graph() -> Any:
+def create_finance_graph(for_streaming: bool = False) -> Any:
+    """
+    for_streaming=False: the full workflow (used by run_finance_agent).
+    for_streaming=True : stops after `compute` (and before concept answers) so
+                         stream_finance_agent can stream the explanation itself,
+                         line by line, with the number check applied before display.
+    """
     workflow = StateGraph(FinanceState)
 
     workflow.add_node("classify", classify)
     workflow.add_node("gather_context", gather_context)
-    workflow.add_node("answer_concept", answer_concept)
     workflow.add_node("extract_inputs", extract_inputs)
     workflow.add_node("validate", validate)
     workflow.add_node("ask_for_inputs", ask_for_inputs)
     workflow.add_node("compute", compute)
-    workflow.add_node("explain", explain)
-    workflow.add_node("package", package)
 
     workflow.add_edge(START, "classify")
     workflow.add_edge("classify", "gather_context")
-    workflow.add_conditional_edges("gather_context", route_after_context, ["answer_concept", "extract_inputs"])
-    workflow.add_edge("answer_concept", END)
     workflow.add_edge("extract_inputs", "validate")
     workflow.add_conditional_edges("validate", route_after_validate, ["ask_for_inputs", "compute"])
     workflow.add_edge("ask_for_inputs", END)
-    workflow.add_conditional_edges("compute", route_after_compute, {"explain": "explain", "__end__": END})
-    workflow.add_edge("explain", "package")
-    workflow.add_edge("package", END)
+
+    if for_streaming:
+        workflow.add_conditional_edges(
+            "gather_context", route_after_context, {"answer_concept": END, "extract_inputs": "extract_inputs"}
+        )
+        workflow.add_edge("compute", END)
+    else:
+        workflow.add_node("answer_concept", answer_concept)
+        workflow.add_node("explain", explain)
+        workflow.add_node("package", package)
+        workflow.add_conditional_edges("gather_context", route_after_context, ["answer_concept", "extract_inputs"])
+        workflow.add_edge("answer_concept", END)
+        workflow.add_conditional_edges("compute", route_after_compute, {"explain": "explain", "__end__": END})
+        workflow.add_edge("explain", "package")
+        workflow.add_edge("package", END)
 
     return workflow.compile()
 
 
 finance_agent_graph = create_finance_graph()
+finance_stream_graph = create_finance_graph(for_streaming=True)
 
 
 # ==============================================================================
@@ -450,29 +466,16 @@ def _history_text(history: Optional[List[BaseMessage]], limit: int = 6) -> str:
     return "\n".join(human[-limit:])
 
 
-async def run_finance_agent(
+def _prepare_state(
     user_message: str,
     workspace_id: str,
-    business_context: str = "",
-    custom_instructions: Optional[str] = None,
-    financial_inputs: Optional[Union[Dict[str, Any], FinancialInputs]] = None,
-    task: Optional[FinanceTask] = None,
-    conversation_history: Optional[List[BaseMessage]] = None,
-    config: Optional[FinanceAgentConfig] = None,
-) -> FinanceAgentResponse:
-    """
-    Runs Salma's finance workflow.
-
-    Args:
-        user_message: The founder's request (Arabic or English).
-        workspace_id: Required tenant ID; RAG retrieval is scoped to it.
-        business_context: Known startup facts (profile, stage, market).
-        custom_instructions: Workspace-specific instructions for Salma.
-        financial_inputs: Structured inputs from a form; these override values extracted from text.
-        task: Force a task ("runway", "unit_economics", "break_even", "forecast", "concept").
-        conversation_history: Earlier messages; the founder's numbers there are reused.
-        config: Override FinanceAgentConfig (e.g. disable RAG in tests).
-    """
+    business_context: str,
+    custom_instructions: Optional[str],
+    financial_inputs: Optional[Union[Dict[str, Any], FinancialInputs]],
+    task: Optional[FinanceTask],
+    conversation_history: Optional[List[BaseMessage]],
+    config: Optional[FinanceAgentConfig],
+) -> FinanceState:
     if not user_message or not user_message.strip():
         raise ValueError("user_message must not be empty.")
     if not workspace_id or not str(workspace_id).strip():
@@ -485,12 +488,11 @@ async def run_finance_agent(
     elif financial_inputs:
         explicit = FinancialInputs.model_validate(financial_inputs).model_dump(exclude_none=True, exclude_unset=True)
 
-    context = business_context.strip()
+    context = (business_context or "").strip()
     if custom_instructions and custom_instructions.strip():
         context = (context + "\n\nWorkspace instructions for Salma:\n" + custom_instructions.strip()).strip()
 
-    language: Literal["en", "ar"] = "ar" if _ARABIC.search(user_message) else "en"
-    state: FinanceState = {
+    return {
         "user_message": user_message.strip(),
         "workspace_id": str(workspace_id).strip(),
         "business_context": context,
@@ -498,32 +500,291 @@ async def run_finance_agent(
         "explicit_inputs": explicit,
         "forced_task": task,
         "config": config or finance_config,
-        "language": language,
+        "language": "ar" if _ARABIC.search(user_message) else "en",
     }
 
-    try:
-        out: FinanceState = await finance_agent_graph.ainvoke(state)
-    except Exception:
-        logger.error("Finance agent failed for workspace %s.", workspace_id, exc_info=True)
-        return FinanceAgentResponse(
-            reply=("حصلت مشكلة وأنا بحسب. جرّب تاني بعد شوية." if language == "ar"
-                   else "Something went wrong while running the analysis. Please try again."),
-            status="failed",
-            follow_up_suggestions=[],
-        )
 
+def _failed_response(language: str) -> FinanceAgentResponse:
+    return FinanceAgentResponse(
+        reply=("حصلت مشكلة وأنا بحسب. جرّب تاني بعد شوية." if language == "ar"
+               else "Something went wrong while running the analysis. Please try again."),
+        status="failed",
+    )
+
+
+def _to_response(out: FinanceState) -> FinanceAgentResponse:
+    language = out.get("language", "en")
     analysis = out.get("analysis")
+    status = out.get("status", "done")
+    follow_ups = list(FOLLOW_UPS[language]) if status == "done" and analysis else []
+    upsells: List[Dict[str, Any]] = []
+    if status == "done":
+        upsells, extra = suggest_specialist(out.get("task"), analysis, out.get("user_message", ""), language)
+        follow_ups = extra + follow_ups
     return FinanceAgentResponse(
         reply=out.get("reply", ""),
-        status=out.get("status", "done"),
+        status=status,
         task=out.get("task"),
-        missing_inputs=out.get("missing", []) if out.get("status") == "needs_input" else [],
+        missing_inputs=out.get("missing", []) if status == "needs_input" else [],
         questions=out.get("questions", []),
         metrics=analysis.metrics if analysis else {},
         analysis=analysis,
         deliverable=out.get("deliverable"),
-        follow_up_suggestions=FOLLOW_UPS[language] if out.get("status") == "done" and analysis else [],
+        follow_up_suggestions=follow_ups,
+        marketplace_upsells=upsells,
     )
+
+
+async def _save_to_notion(state: FinanceState, conversation_id: str) -> FinanceAgentResponse:
+    """Exports Salma's latest report in this chat to Notion (no LLM, no recalculation)."""
+    reply, _link = await save_latest_report_to_notion(state["workspace_id"], conversation_id, state["language"])
+    return FinanceAgentResponse(reply=reply, status="done")
+
+
+async def run_finance_agent(
+    user_message: str,
+    workspace_id: str,
+    business_context: str = "",
+    custom_instructions: Optional[str] = None,
+    financial_inputs: Optional[Union[Dict[str, Any], FinancialInputs]] = None,
+    task: Optional[FinanceTask] = None,
+    conversation_history: Optional[List[BaseMessage]] = None,
+    config: Optional[FinanceAgentConfig] = None,
+    callbacks: Optional[List[Any]] = None,
+    conversation_id: Optional[str] = None,
+) -> FinanceAgentResponse:
+    """
+    Runs Salma's finance workflow and returns the complete answer.
+
+    Args:
+        user_message: The founder's request (Arabic or English).
+        workspace_id: Required tenant ID; RAG retrieval is scoped to it.
+        business_context: Known startup facts (profile, stage, market).
+        custom_instructions: Workspace-specific instructions for Salma.
+        financial_inputs: Structured inputs from a form; these override values extracted from text.
+        task: Force a task ("runway", "unit_economics", "break_even", "forecast", "concept").
+        conversation_history: Earlier messages; the founder's numbers there are reused.
+        config: Override FinanceAgentConfig (e.g. disable RAG in tests).
+        callbacks: Optional LangChain callbacks (e.g. Langfuse tracing).
+        conversation_id: The chat's ID on the platform. Enables "save this to Notion",
+            which exports Salma's latest report in this chat.
+    """
+    state = _prepare_state(user_message, workspace_id, business_context, custom_instructions,
+                           financial_inputs, task, conversation_history, config)
+    if conversation_id and task is None and is_save_request(user_message):
+        return await _save_to_notion(state, conversation_id)
+    try:
+        out: FinanceState = await finance_agent_graph.ainvoke(state, config={"callbacks": callbacks or []})
+    except Exception:
+        logger.error("Finance agent failed for workspace %s.", workspace_id, exc_info=True)
+        return _failed_response(state["language"])
+    return _to_response(out)
+
+
+# ==============================================================================
+# 9. Streaming
+# ==============================================================================
+
+_STAGE_MESSAGES: Dict[str, Dict[str, str]] = {
+    "classify": {"en": "Salma is reading your question...", "ar": "سلمى بتقرا سؤالك..."},
+    "gather_context": {"en": "Checking your workspace documents...", "ar": "بتراجع مستندات شركتك..."},
+    "extract_inputs": {"en": "Picking out the numbers you gave...", "ar": "بتطلّع الأرقام اللي ذكرتها..."},
+    "compute": {"en": "Running the calculation engine...", "ar": "بتشغّل محرك الحسابات..."},
+    "explain": {"en": "Writing the explanation...", "ar": "بتكتب الشرح..."},
+}
+
+# A sentence or line is released to the screen only once it is complete and its numbers are verified.
+_SEGMENT_END = re.compile(r"(\n|[.!?؟](?=\s))")
+
+
+def _status(stage: str, language: str) -> Dict[str, Any]:
+    return {"event": "status", "data": {"stage": f"finance_{stage}", "message": _STAGE_MESSAGES[stage][language]}}
+
+
+def _token(text: str) -> Dict[str, Any]:
+    return {"event": "token", "data": {"text": text}}
+
+
+def _chunks(text: str, words: int = 6) -> List[str]:
+    parts = text.split(" ")
+    return [" ".join(parts[i:i + words]) + (" " if i + words < len(parts) else "") for i in range(0, len(parts), words)]
+
+
+async def _stream_verified_explanation(state: FinanceState, callbacks: Optional[List[Any]]) -> AsyncIterator[Dict[str, Any]]:
+    """
+    Streams the LLM explanation one complete sentence/line at a time. Each segment is shown only
+    after its numbers match the engine's output. On the first unsupported number, streaming stops
+    and the deterministic summary becomes the reply (the frontend replaces the text on `done`).
+    Sets state["explanation"] and state["explanation_source"].
+    """
+    cfg = _cfg(state)
+    analysis = state["analysis"]
+    allowed = collect_numbers(analysis, state["user_message"])
+    shown: List[str] = []
+    buffer = ""
+    rejected = False
+
+    def release(segment: str) -> bool:
+        if unsupported_numbers(segment, allowed, cfg.number_check_tolerance):
+            return False
+        shown.append(segment)
+        return True
+
+    try:
+        llm = get_llm(
+            provider=cfg.provider,
+            model_name=cfg.model_name,
+            temperature=cfg.explain_temperature,
+            max_tokens=cfg.max_tokens,
+        )
+        messages = [
+            ("system", SALMA_SYSTEM_PROMPT),
+            ("human", EXPLAIN_PROMPT.format(
+                user_message=state["user_message"],
+                analysis_json=json.dumps(_analysis_for_prompt(analysis), ensure_ascii=False, default=str),
+                language=_language_name(state),
+            )),
+        ]
+        async for chunk in llm.astream(messages, config={"callbacks": callbacks or []}):
+            buffer += str(getattr(chunk, "content", chunk) or "")
+            while True:
+                match = _SEGMENT_END.search(buffer)
+                if not match:
+                    break
+                segment, buffer = buffer[: match.end()], buffer[match.end():]
+                if not release(segment):
+                    rejected = True
+                    break
+                yield _token(segment)
+            if rejected:
+                break
+        if not rejected and buffer:
+            if release(buffer):
+                yield _token(buffer)
+            else:
+                rejected = True
+    except Exception:
+        logger.warning("Streaming explanation failed; using deterministic summary.", exc_info=True)
+        rejected = True
+
+    text = "".join(shown).strip()
+    if rejected or not text:
+        if rejected:
+            logger.warning("Streamed explanation stopped at an unsupported number; using deterministic summary.")
+        fallback = fallback_summary(analysis, arabic=state.get("language") == "ar")
+        if not shown:  # nothing on screen yet: stream the verified summary instead
+            for piece in _chunks(fallback):
+                yield _token(piece)
+        state["explanation"], state["explanation_source"] = fallback, "fallback"
+    else:
+        state["explanation"], state["explanation_source"] = text, "llm"
+
+
+async def _stream_concept_answer(state: FinanceState, callbacks: Optional[List[Any]]) -> AsyncIterator[Dict[str, Any]]:
+    """Concept answers come from the knowledge base, not the engine, so tokens stream straight through."""
+    cfg = _cfg(state)
+    hits = search_finance_knowledge(state["user_message"])
+    knowledge = "\n\n".join(h["text"] for h in hits) or "No matching notes."
+    parts: List[str] = []
+    try:
+        llm = get_llm(provider=cfg.provider, model_name=cfg.model_name,
+                      temperature=cfg.explain_temperature, max_tokens=cfg.max_tokens)
+        messages = [
+            ("system", SALMA_SYSTEM_PROMPT),
+            ("human", CONCEPT_PROMPT.format(
+                user_message=state["user_message"],
+                knowledge=knowledge,
+                business_context=state.get("business_context") or "None",
+                language=_language_name(state),
+            )),
+        ]
+        async for chunk in llm.astream(messages, config={"callbacks": callbacks or []}):
+            piece = str(getattr(chunk, "content", chunk) or "")
+            if piece:
+                parts.append(piece)
+                yield _token(piece)
+    except Exception:
+        logger.warning("Streaming concept answer failed; returning knowledge-base notes.", exc_info=True)
+    text = "".join(parts).strip()
+    if not text:
+        text = hits[0]["text"] if hits else (
+            "مش لاقية معلومة كفاية للإجابة دي." if state.get("language") == "ar"
+            else "I don't have enough information to answer that yet."
+        )
+        for piece in _chunks(text):
+            yield _token(piece)
+    state.update({"status": "done", "reply": text, "deliverable": None})
+
+
+async def stream_finance_agent(
+    user_message: str,
+    workspace_id: str,
+    business_context: str = "",
+    custom_instructions: Optional[str] = None,
+    financial_inputs: Optional[Union[Dict[str, Any], FinancialInputs]] = None,
+    task: Optional[FinanceTask] = None,
+    conversation_history: Optional[List[BaseMessage]] = None,
+    config: Optional[FinanceAgentConfig] = None,
+    callbacks: Optional[List[Any]] = None,
+    conversation_id: Optional[str] = None,
+) -> AsyncIterator[Dict[str, Any]]:
+    """
+    Streams Salma's work with the same event shape as the other agents:
+        {"event": "status", "data": {"stage": ..., "message": ...}}   one per finished step
+        {"event": "token",  "data": {"text": ...}}                    verified answer text
+        {"event": "result", "data": FinanceAgentResponse}             always last
+    Numbers are never streamed before they are checked against the engine.
+    """
+    state = _prepare_state(user_message, workspace_id, business_context, custom_instructions,
+                           financial_inputs, task, conversation_history, config)
+    language = state["language"]
+    if conversation_id and task is None and is_save_request(user_message):
+        yield {"event": "status", "data": {"stage": "finance_notion", "message":
+               "بتحفظ التقرير في نوشن..." if language == "ar" else "Saving the report to Notion..."}}
+        saved = await _save_to_notion(state, conversation_id)
+        yield _token(saved.reply)
+        yield {"event": "result", "data": saved}
+        return
+    try:
+        yield _status("classify", language)
+        async for update in finance_stream_graph.astream(
+            state, config={"callbacks": callbacks or []}, stream_mode="updates"
+        ):
+            for node, delta in update.items():
+                if isinstance(delta, dict):
+                    state.update(delta)
+                next_stage = {"classify": "gather_context", "gather_context": "extract_inputs",
+                              "validate": "compute"}.get(node)
+                if next_stage == "gather_context" and not _cfg(state).enable_rag:
+                    next_stage = None  # nothing to search; "extract_inputs" is announced after gather_context
+                if next_stage == "extract_inputs" and state.get("task") == "concept":
+                    next_stage = None
+                if next_stage == "compute" and state.get("missing"):
+                    next_stage = None
+                if next_stage:
+                    yield _status(next_stage, language)
+
+        if state.get("task") == "concept" and not state.get("reply"):
+            async for event in _stream_concept_answer(state, callbacks):
+                yield event
+        elif state.get("analysis") is not None:
+            yield _status("explain", language)
+            async for event in _stream_verified_explanation(state, callbacks):
+                yield event
+            state.update(package(state))
+        else:
+            # needs_input questions or an engine finding: deterministic text, send it as-is
+            for piece in _chunks(state.get("reply", "")):
+                yield _token(piece)
+    except Exception:
+        logger.error("Finance streaming failed for workspace %s.", workspace_id, exc_info=True)
+        failed = _failed_response(language)
+        for piece in _chunks(failed.reply):
+            yield _token(piece)
+        yield {"event": "result", "data": failed}
+        return
+
+    yield {"event": "result", "data": _to_response(state)}
 
 
 async def finance_node(state: Dict[str, Any]) -> Dict[str, Any]:

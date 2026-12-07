@@ -272,13 +272,14 @@ def _pitch_draft_to_dict(draft: Any) -> Dict[str, Any]:
 
 
 def _finance_response_to_dict(fin_res: Any) -> Dict[str, Any]:
+    upsells = list(getattr(fin_res, "marketplace_upsells", []) or [])
     return {
         "reply": fin_res.reply,
         "deliverable": fin_res.deliverable.model_dump() if getattr(fin_res, "deliverable", None) else None,
         "pending_approval": None,
         "sentiment_analysis": None,
-        "marketplace_upsell": None,
-        "marketplace_upsells": [],
+        "marketplace_upsell": upsells[0] if upsells else None,
+        "marketplace_upsells": upsells,
         "follow_up_suggestions": list(getattr(fin_res, "follow_up_suggestions", []) or []),
     }
 
@@ -488,6 +489,8 @@ async def _run_specialist_agent(
                 business_context=combined_ctx,
                 custom_instructions=hired_agent.custom_instructions,
                 conversation_history=lc_history,
+                callbacks=callbacks,
+                conversation_id=conversation_id,
             )
             return _finance_response_to_dict(fin_res)
 
@@ -599,26 +602,24 @@ async def _stream_specialist_agent(
             yield ("result", result_dict)
             return
 
-        # 4. Salma — Deterministic Financial Modeling + Guardrails Streaming
+        # 4. Salma — Deterministic Financial Modeling, real streaming (each sentence number-checked)
         if hired_agent.category == AgentCategory.FINANCIAL_ANALYST:
-            from app.ai.agents.finance.agent import run_finance_agent
+            from app.ai.agents.finance.agent import stream_finance_agent
 
-            yield ("status", {"stage": "finance", "message": "Salma is running deterministic financial models..."})
             combined_ctx = "\n".join(p for p in (brand_summary, memories_summary) if p)
-            fin_res = await run_finance_agent(
+            async for ev in stream_finance_agent(
                 user_message=user_text,
                 workspace_id=str(ws.id),
                 business_context=combined_ctx,
                 custom_instructions=hired_agent.custom_instructions,
                 conversation_history=lc_history,
-            )
-            result_dict = _finance_response_to_dict(fin_res)
-            words = result_dict["reply"].split(" ")
-            for idx in range(0, len(words), 6):
-                piece = " ".join(words[idx : idx + 6]) + (" " if idx + 6 < len(words) else "")
-                yield ("token", {"text": piece})
-                await asyncio.sleep(0.01)
-            yield ("result", result_dict)
+                callbacks=callbacks,
+                conversation_id=conversation_id,
+            ):
+                if ev["event"] == "result":
+                    yield ("result", _finance_response_to_dict(ev["data"]))
+                else:
+                    yield (ev["event"], ev["data"])
             return
 
         # 5. Nora & Tarek — Real token streaming + RAG/Upsell tools

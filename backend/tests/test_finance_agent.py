@@ -9,7 +9,7 @@ import asyncio
 import json
 from pathlib import Path
 from typing import Any, Optional
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
@@ -255,6 +255,27 @@ def test_knowledge_search_finds_runway():
     assert hits and any("Runway" in h["heading"] or "Burn" in h["heading"] for h in hits)
 
 
+def test_every_knowledge_section_is_sourced_or_labelled():
+    from app.ai.agents.finance.tools import _load_kb_sections
+    sections = [s for s in _load_kb_sections() if not s["text"].startswith("# ")]
+    assert len(sections) >= 15
+    for section in sections:
+        text = section["text"]
+        assert "Source:" in text or "Sources:" in text or "Basis:" in text, f"{section['source']}: {section['heading']}"
+        for line in text.splitlines():
+            if line.startswith(("Source:", "Sources:")):
+                assert "https://" in line, f"source line without a link: {section['heading']}"
+
+
+def test_report_uses_asterisk_italics_only():
+    # The frontend parser renders *italic* but shows _underscores_ literally (seen on the live site).
+    from app.ai.agents.finance.report import render_report
+    report = render_report(compute_analysis("runway", FinancialInputs(cash_balance=20000, monthly_expenses=9500, monthly_revenue=8000), NO_RAG))
+    footer = report.strip().splitlines()[-1]
+    assert footer.startswith("*Every number") and footer.endswith("advice.*")
+    assert "_Every" not in report
+
+
 def test_keyword_task_fallback():
     assert _keyword_task("what's our break-even point?", {}) == "break_even"
     assert _keyword_task("كام شهر الكاش هيخلص", {}) == "runway"
@@ -471,3 +492,200 @@ def test_finance_node_contract():
     assert out["active_agent"] == "finance"
     assert out["messages"][0].name == "Salma"
     assert len(out["deliverables"]) == 1
+
+
+# ==============================================================================
+# 7. Streaming (verified sentence-by-sentence) and upsells
+# ==============================================================================
+
+from langchain_core.messages import AIMessageChunk  # noqa: E402
+
+from app.ai.agents.finance.agent import stream_finance_agent  # noqa: E402
+
+
+class StreamingFakeLLM(FakeLLM):
+    """FakeLLM that also streams its text in small chunks, like a real chat model."""
+
+    async def astream(self, messages, config=None):
+        self.calls.append("stream")
+        for i in range(0, len(self.text), 7):
+            yield AIMessageChunk(content=self.text[i:i + 7])
+
+
+def _stream(fake, **kwargs):
+    async def collect():
+        events = []
+        with patch("app.ai.agents.finance.agent.get_llm", side_effect=lambda **_: fake):
+            async for ev in stream_finance_agent(workspace_id="ws_test", config=NO_RAG, **kwargs):
+                events.append(ev)
+        return events
+    return asyncio.run(collect())
+
+
+def test_stream_emits_stages_then_verified_tokens_then_result():
+    fake = StreamingFakeLLM(
+        task="runway",
+        extracted=FinancialInputs(cash_balance=20000, monthly_expenses=9500, monthly_revenue=8000, currency="EGP"),
+        text="You burn 1,500 EGP a month. That gives you about 13.3 months of runway.\nCut costs first.",
+    )
+    events = _stream(fake, user_message="We have 20k EGP, spend 9,500 a month and make 8,000. Runway?")
+    kinds = [e["event"] for e in events]
+    assert kinds[0] == "status" and kinds[-1] == "result"
+    stages = [e["data"]["stage"] for e in events if e["event"] == "status"]
+    assert stages == ["finance_classify", "finance_extract_inputs", "finance_compute", "finance_explain"]
+    streamed = "".join(e["data"]["text"] for e in events if e["event"] == "token")
+    result = events[-1]["data"]
+    assert streamed.strip() == result.reply == fake.text
+    assert result.metrics["finance.runway_months"] == 13.3
+    assert result.deliverable.metadata["explanation_source"] == "llm"
+    assert "stream" in fake.calls
+
+
+def test_stream_never_shows_an_invented_number():
+    fake = StreamingFakeLLM(
+        task="runway",
+        extracted=FinancialInputs(cash_balance=20000, monthly_expenses=9500, monthly_revenue=8000),
+        text="Your burn is 1,500 a month. Great news, you have 24.7 months of runway! Keep going.",
+    )
+    events = _stream(fake, user_message="cash 20000, expenses 9500, revenue 8000. runway?")
+    tokens = [e["data"]["text"] for e in events if e["event"] == "token"]
+    assert tokens and not any("24.7" in t for t in tokens)
+    assert tokens[0].startswith("Your burn is 1,500")       # verified sentence was shown
+    result = events[-1]["data"]
+    assert result.deliverable.metadata["explanation_source"] == "fallback"
+    assert "13.3" in result.reply and "24.7" not in result.reply
+
+
+def test_stream_needs_input_and_arabic():
+    events = _stream(StreamingFakeLLM(task="runway"), user_message="عايزة أعرف الرن واي بتاعنا")
+    result = events[-1]["data"]
+    assert result.status == "needs_input"
+    assert "".join(e["data"]["text"] for e in events if e["event"] == "token").strip() == result.reply.strip()
+
+
+def test_stream_concept_answer_streams_tokens():
+    fake = StreamingFakeLLM(task="concept", text="Runway is how many months your cash lasts.")
+    events = _stream(fake, user_message="What is runway?")
+    assert sum(1 for e in events if e["event"] == "token") > 1
+    assert events[-1]["data"].reply == fake.text
+
+
+def _with_hired_roles(roles):
+    from app.ai.orchestration.routing import active_hired_roles_ctx
+    return active_hired_roles_ctx, active_hired_roles_ctx.set(roles)
+
+
+def test_forecast_suggests_youssef_when_not_hired():
+    ctx, token = _with_hired_roles({"financial_analyst"})
+    try:
+        res = _run(FakeLLM(text="Forecast ready."), user_message="Build my forecast", task="forecast",
+                   financial_inputs={"cash_balance": 60000, "monthly_revenue": 0, "monthly_expenses": 9000})
+    finally:
+        ctx.reset(token)
+    assert len(res.marketplace_upsells) == 1
+    card = res.marketplace_upsells[0]
+    assert card["agent_name"] == "Youssef" and card["specialist_role"] == "pitch" and card["reason"]
+
+
+def test_hired_teammate_becomes_a_follow_up_not_a_card():
+    ctx, token = _with_hired_roles({"financial_analyst", "pitch_advisor"})
+    try:
+        res = _run(FakeLLM(text="Forecast ready."), user_message="Build my forecast", task="forecast",
+                   financial_inputs={"cash_balance": 60000, "monthly_revenue": 0, "monthly_expenses": 9000})
+    finally:
+        ctx.reset(token)
+    assert res.marketplace_upsells == []
+    assert res.follow_up_suggestions[0].startswith("Ask Youssef")
+
+
+def test_no_upsell_outside_the_platform():
+    res = _run(FakeLLM(text="Forecast ready."), user_message="Build my forecast", task="forecast",
+               financial_inputs={"cash_balance": 60000, "monthly_revenue": 0, "monthly_expenses": 9000})
+    assert res.marketplace_upsells == []
+
+
+def test_shared_number_parsing_matches_youssef():
+    from app.ai.agents.pitch.agent import _extract_financial_snapshot
+    text = "Cash balance: ٢٠ ألف, monthly burn 9.5k, MRR 8,000"
+    snap = _extract_financial_snapshot(text)
+    assert snap == {"cash_balance": 20000.0, "monthly_expenses": 9500.0, "monthly_revenue": 8000.0}
+    for value in snap.values():
+        assert value in extract_numbers(text)  # Salma reads the same figures from the same text
+
+
+# ==============================================================================
+# 8. "Save this to Notion" in Salma's chat
+# ==============================================================================
+
+from app.ai.agents.finance.notion_export import is_save_request  # noqa: E402
+
+
+def test_save_request_detection():
+    for text in ["save this to Notion", "Export the report to notion please", "save it",
+                 "احفظ التقرير في نوشن", "احفظه", "ابعته على Notion"]:
+        assert is_save_request(text), text
+    for text in ["What is runway?", "We have 20k, save me some runway", "export costs are 5000 a month",
+                 "how do I save money", "عندنا ٢٠ ألف، احفظ الرقم ده في نوشن"]:
+        assert not is_save_request(text), text
+
+
+def _save_patch(reply="Saved **[FIN-1] Runway** to Notion: https://notion.so/x"):
+    return patch("app.ai.agents.finance.agent.save_latest_report_to_notion",
+                 AsyncMock(return_value=(reply, {"title": "[FIN-1] Runway", "url": "https://notion.so/x"})))
+
+
+def test_save_to_notion_skips_the_llm_and_uses_the_saved_report():
+    fake = FakeLLM()
+    with _save_patch() as saver:
+        res = _run(fake, user_message="save this to Notion", conversation_id="conv_1")
+    saver.assert_awaited_once_with("ws_test", "conv_1", "en")
+    assert "notion.so/x" in res.reply and res.status == "done" and res.deliverable is None
+    assert fake.calls == []
+
+
+def test_save_request_without_a_chat_runs_normally():
+    res = _run(FakeLLM(task="concept", text="Notion is a notes app."), user_message="save this to Notion")
+    assert "notion.so" not in res.reply
+
+
+def test_stream_save_to_notion():
+    with _save_patch():
+        events = _stream(StreamingFakeLLM(), user_message="احفظه", conversation_id="conv_1")
+    assert [e["event"] for e in events] == ["status", "token", "result"]
+    assert events[-1]["data"].reply == events[1]["data"]["text"]
+
+
+def _fake_deliverable_model(deliv):
+    from unittest.mock import MagicMock
+    model = MagicMock()
+    model.find.return_value.sort.return_value.first_or_none = AsyncMock(return_value=deliv)
+    return model
+
+
+def test_notion_export_saves_and_records_the_link():
+    from types import SimpleNamespace
+    from app.ai.agents.finance.notion_export import save_latest_report_to_notion
+    deliv = SimpleNamespace(tracking_code="FIN-2", title="Runway analysis", synced_external_url=None,
+                            synced_integration=None, save=AsyncMock())
+    sync = AsyncMock(return_value={"synced": True, "url": "https://notion.so/abc"})
+    with patch("app.models.Deliverable", _fake_deliverable_model(deliv)), \
+         patch("app.services.external_execution.ExternalExecutionService.sync_deliverable_to_notion", sync):
+        reply, link = asyncio.run(save_latest_report_to_notion("6560a0a0a0a0a0a0a0a0a0a0", "6560b0b0b0b0b0b0b0b0b0b0"))
+    assert link["url"] == "https://notion.so/abc" and "[FIN-2] Runway analysis" in reply
+    assert deliv.synced_integration == "Notion" and deliv.synced_external_url == "https://notion.so/abc"
+    deliv.save.assert_awaited_once()
+
+
+def test_notion_export_without_report_or_connection():
+    from types import SimpleNamespace
+    from app.ai.agents.finance.notion_export import save_latest_report_to_notion
+    ids = ("6560a0a0a0a0a0a0a0a0a0a0", "6560b0b0b0b0b0b0b0b0b0b0")
+    with patch("app.models.Deliverable", _fake_deliverable_model(None)):
+        reply, link = asyncio.run(save_latest_report_to_notion(*ids, language="ar"))
+    assert link is None and "تقرير" in reply
+    deliv = SimpleNamespace(tracking_code="FIN-3", title="Forecast", synced_external_url=None, save=AsyncMock())
+    with patch("app.models.Deliverable", _fake_deliverable_model(deliv)), \
+         patch("app.services.external_execution.ExternalExecutionService.sync_deliverable_to_notion",
+               AsyncMock(return_value={"synced": False, "mode": "not_configured"})):
+        reply, link = asyncio.run(save_latest_report_to_notion(*ids))
+    assert link is None and "Integrations" in reply
