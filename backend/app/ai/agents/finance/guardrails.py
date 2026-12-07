@@ -142,6 +142,10 @@ def verify_extracted_inputs(
             data[field] = kept
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
             if not _matches(float(value), source_numbers, tolerance):
+                as_percent = float(value) * 100
+                if "pct" in field and 0 < abs(value) < 1 and _matches(as_percent, source_numbers, tolerance):
+                    data[field] = round(as_percent, 6)  # model wrote 8% as 0.08; the founder said 8
+                    continue
                 dropped.append(field)
                 data[field] = None
 

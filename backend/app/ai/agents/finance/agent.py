@@ -36,6 +36,7 @@ from app.ai.agents.finance.engine import EngineError, compute_analysis, missing_
 from app.ai.agents.finance.guardrails import (
     collect_numbers,
     extract_numbers,
+    normalize_digits,
     unsupported_numbers,
     verify_extracted_inputs,
 )
@@ -79,6 +80,7 @@ class FinanceState(TypedDict, total=False):
     workspace_id: str
     business_context: str
     history_text: str
+    last_reply: str
     explicit_inputs: Dict[str, Any]
     forced_task: Optional[FinanceTask]
     config: FinanceAgentConfig
@@ -142,11 +144,36 @@ _FOLLOW_UP = re.compile(
 )
 
 
+def _pending_fields(state: FinanceState) -> List[str]:
+    """Inputs Salma asked for in her last reply, in the order she asked them."""
+    reply = state.get("last_reply") or ""
+    if not any(intro in reply for intro in NEEDS_INPUT_INTRO.values()):
+        return []
+    positions = []
+    for field, texts in MISSING_INPUT_QUESTIONS.items():
+        found = [reply.find(t) for t in texts.values() if t in reply]
+        if found:
+            positions.append((min(found), field))
+    return [field for _, field in sorted(positions)]
+
+
+def _answers_to_pending(state: FinanceState) -> Dict[str, float]:
+    """"8%" in reply to "What growth do you expect?" -> {revenue_growth_pct_monthly: 8}, matched in order."""
+    pending = _pending_fields(state)
+    if not pending:
+        return {}
+    numbers = extract_numbers(state.get("user_message", ""))
+    if len(numbers) != len(pending):
+        return {}  # ambiguous: let the extraction model decide
+    return dict(zip(pending, numbers))
+
+
 def _follow_up_task(state: FinanceState) -> Optional[FinanceTask]:
     """The previous question's task when the current message is a follow-up that names no new task."""
     message = state["user_message"]
     history = [line for line in (state.get("history_text") or "").splitlines() if line.strip()]
-    if not history or not _FOLLOW_UP.search(message) or _keyword_match(message):
+    answering = bool(_pending_fields(state))  # replying to Salma's questions, e.g. just "8%"
+    if not history or not (answering or _FOLLOW_UP.search(message)) or _keyword_match(message):
         return None
     for previous in reversed(history):
         task = _keyword_match(previous)
@@ -283,6 +310,35 @@ async def _extract_pass(
     return None, []
 
 
+_PCT = r"(\d+(?:\.\d+)?)\s*%"
+_GROWTH_PATTERNS = (
+    re.compile(
+        r"(?:grow(?:s|ing|th)?|increas\w*|نمو|بينمو|بتنمو|بيزيد|بتزيد|تزيد|يزيد)[^%\d]{0,25}" + _PCT
+        + r"\s*(?:a|per|each|every|/|كل)?\s*(?:month|monthly|mo\b|mom\b|شهر|شهري|شهريا|شهريًا)",
+        re.IGNORECASE,
+    ),
+    re.compile(_PCT + r"\s*(?:monthly\s+|month-over-month\s+|mom\s+)?(?:growth|نمو)", re.IGNORECASE),
+)
+_MARGIN_PATTERNS = (
+    re.compile(_PCT + r"\s*(?:gross\s+)?margin", re.IGNORECASE),
+    re.compile(r"(?:gross\s+)?margin[^%\d]{0,20}" + _PCT, re.IGNORECASE),
+    re.compile(r"(?:هامش(?:\s+الربح)?|مارجن)[^%\d]{0,20}" + _PCT),
+)
+
+
+def _stated_percentages(message: str) -> Dict[str, float]:
+    """Monthly revenue growth and gross margin written as "growing 8% a month" / "45% gross margin"."""
+    text = normalize_digits(message or "").replace("٪", "%")
+    found: Dict[str, float] = {}
+    for field, patterns in (("revenue_growth_pct_monthly", _GROWTH_PATTERNS), ("gross_margin_pct", _MARGIN_PATTERNS)):
+        for pattern in patterns:
+            match = pattern.search(text)
+            if match:
+                found[field] = float(match.group(1))
+                break
+    return found
+
+
 def _stated(inputs: Optional[FinancialInputs]) -> Dict[str, Any]:
     if inputs is None:
         return {}
@@ -310,13 +366,30 @@ async def extract_inputs(state: FinanceState) -> Dict[str, Any]:
                 _extract_pass(state, extractor, documents, with_history=False),
                 _extract_pass(state, extractor, documents, with_history=True),
             )
-            merged = {**_stated(earlier), **_stated(current)}
+            answers = _answers_to_pending(state)
+            if answers:
+                # The message just answers Salma's questions ("8%"): the answers decide. A model that also put
+                # one of those numbers into another field mis-assigned it, so that value is dropped.
+                earlier_values = {
+                    k: v for k, v in _stated(earlier).items()
+                    if k in answers or not (isinstance(v, (int, float)) and float(v) in answers.values())
+                }
+                merged = {**earlier_values, **answers}
+            else:
+                merged = {**_stated(earlier), **_stated(current)}
             dropped = sorted(set(d1) | set(d2))
         else:
             current, dropped = await _extract_pass(state, extractor, documents, with_history=False)
-            merged = _stated(current)
+            merged = {**_answers_to_pending(state), **_stated(current)}
         if dropped:
             logger.info("Dropped unverified extracted inputs: %s", dropped)
+
+    # Backstop for the two percentages models most often miss or mis-scale.
+    earlier_lines = [line for line in (state.get("history_text") or "").splitlines() if line.strip()]
+    for text in [state.get("user_message", "")] + list(reversed(earlier_lines)):
+        for field, value in _stated_percentages(text).items():
+            if merged.get(field) is None:
+                merged[field] = value
 
     # Explicit (form) inputs always win over text extraction.
     merged = {**merged, **{k: v for k, v in explicit.items() if v is not None}}
@@ -577,6 +650,14 @@ def _history_text(history: Optional[List[BaseMessage]], limit: int = 6) -> str:
     return "\n".join(human[-limit:])
 
 
+def _last_reply(history: Optional[List[BaseMessage]]) -> str:
+    """Salma's most recent reply, to know which numbers she just asked for."""
+    for message in reversed(history or []):
+        if isinstance(message, AIMessage):
+            return str(message.content or "")
+    return ""
+
+
 def _prepare_state(
     user_message: str,
     workspace_id: str,
@@ -608,6 +689,7 @@ def _prepare_state(
         "workspace_id": str(workspace_id).strip(),
         "business_context": context,
         "history_text": _history_text(conversation_history),
+        "last_reply": _last_reply(conversation_history),
         "explicit_inputs": explicit,
         "forced_task": task,
         "config": config or finance_config,

@@ -902,3 +902,84 @@ def test_earlier_messages_still_fill_what_the_current_one_leaves_out():
     inputs = res.analysis.inputs
     assert (inputs.cash_balance, inputs.monthly_expenses, inputs.monthly_revenue) == (120000, 30000, 22000)
     assert res.metrics["finance.runway_months"] == 15
+
+
+# ==============================================================================
+# 11. Percentages the model misses or mis-scales
+# ==============================================================================
+
+FORECAST_MSG = ("Build a 12-month forecast: 120,000 EGP cash, 35,000 monthly spend, 22,000 monthly sales "
+                "growing 8% a month, 45% gross margin.")
+
+
+def test_growth_written_as_a_fraction_is_kept_as_a_percent():
+    fake = FakeLLM(task="forecast", text="Forecast ready.", extracted=FinancialInputs(
+        cash_balance=120000, monthly_expenses=35000, monthly_revenue=22000,
+        revenue_growth_pct_monthly=0.08, gross_margin_pct=0.45, currency="EGP"))
+    res = _run(fake, user_message=FORECAST_MSG)
+    assert res.status == "done", res.reply
+    assert (res.analysis.inputs.revenue_growth_pct_monthly, res.analysis.inputs.gross_margin_pct) == (8, 45)
+
+
+def test_growth_the_model_left_out_is_read_from_the_message():
+    fake = FakeLLM(task="forecast", text="Forecast ready.", extracted=FinancialInputs(
+        cash_balance=120000, monthly_expenses=35000, monthly_revenue=22000, currency="EGP"))
+    res = _run(fake, user_message=FORECAST_MSG)
+    assert res.status == "done", res.reply
+    assert res.analysis.inputs.revenue_growth_pct_monthly == 8 and res.analysis.inputs.gross_margin_pct == 45
+
+
+def test_stated_percentage_patterns():
+    from app.ai.agents.finance.agent import _stated_percentages as found
+    assert found("مبيعاتنا بتزيد ٨٪ كل شهر وهامش الربح ٤٥٪") == {"revenue_growth_pct_monthly": 8, "gross_margin_pct": 45}
+    assert found("10% monthly growth") == {"revenue_growth_pct_monthly": 10}
+    assert found("we will increase prices by 10% next year") == {}
+    assert found("we lose 4% of customers a month") == {}
+
+
+# ==============================================================================
+# 12. Answering Salma's questions with just a number
+# ==============================================================================
+
+ASKED_GROWTH = [
+    HumanMessage(content=FORECAST_MSG.replace(" growing 8% a month,", ",")),
+    AIMessage(content="To run this analysis properly I need a few numbers first. I won't guess them:\n"
+                      "1. What month-over-month revenue growth do you expect, in %?"),
+]
+
+
+class _BareAnswerConfused(FakeLLM):
+    """For a bare "8%" the model files the 8 as the margin (and the earlier pass loses the growth)."""
+
+    class _Structured(FakeLLM._Structured):
+        async def ainvoke(self, messages: Any) -> Any:
+            if self.schema is FinancialInputs:
+                return FinancialInputs(cash_balance=120000, monthly_expenses=35000, monthly_revenue=22000,
+                                       gross_margin_pct=8, currency="EGP")
+            return await super().ainvoke(messages)
+
+    def with_structured_output(self, schema: Any) -> "FakeLLM._Structured":
+        return _BareAnswerConfused._Structured(self, schema)
+
+
+def test_bare_answer_fills_the_question_salma_asked():
+    for answer in ("8%", "8", "٨٪"):
+        fake = _BareAnswerConfused(task="concept", text="Forecast ready.")  # classifier would get it wrong too
+        res = _run(fake, user_message=answer, conversation_history=ASKED_GROWTH)
+        assert res.task == "forecast" and res.status == "done", (answer, res.reply)
+        inputs = res.analysis.inputs
+        assert inputs.revenue_growth_pct_monthly == 8, answer
+        assert inputs.gross_margin_pct == 45, answer  # mis-filed 8 dropped, 45 kept from the earlier message
+
+
+def test_answers_need_one_number_per_question():
+    from app.ai.agents.finance.agent import _answers_to_pending, _pending_fields
+    state = {"user_message": "8% and maybe 10%", "last_reply": ASKED_GROWTH[1].content}
+    assert _pending_fields(state) == ["revenue_growth_pct_monthly"]
+    assert _answers_to_pending(state) == {}
+    two = {"user_message": "50k and 12k",
+           "last_reply": "To run this analysis properly I need a few numbers first. I won't guess them:\n"
+                         "1. How much cash do you have in the bank right now?\n"
+                         "2. What is your total monthly spend (salaries, rent, tools, marketing)?"}
+    assert _pending_fields(two) == ["cash_balance", "monthly_expenses"]
+    assert _answers_to_pending(two) == {"cash_balance": 50000, "monthly_expenses": 12000}
