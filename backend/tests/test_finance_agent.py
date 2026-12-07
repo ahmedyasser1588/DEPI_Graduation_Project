@@ -111,6 +111,13 @@ def test_break_even_basic_and_rounding_up():
     assert calc_break_even(10001, 50, 30).break_even_units == 501
 
 
+def test_break_even_revenue_matches_whole_units():
+    # Riwaq Top: 20,000 fixed, sells for 900, costs 150 -> 26.7 rounds up to 27 tops = 24,300 EGP (not 24,000).
+    be = calc_break_even(20000, 900, 150)
+    assert be.break_even_units == 27
+    assert be.break_even_revenue == 24300 == be.break_even_units * be.price_per_unit
+
+
 def test_break_even_impossible_when_price_below_cost():
     with pytest.raises(EngineError):
         calc_break_even(10000, 30, 30)

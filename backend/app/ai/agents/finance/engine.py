@@ -252,7 +252,7 @@ def calc_break_even(
             "Price must be higher than variable cost per unit; otherwise every sale loses money "
             "and there is no break-even point."
         )
-    units = fixed_costs_monthly / contribution
+    units = math.ceil(round(fixed_costs_monthly / contribution, 9))
     margin_ratio = contribution / price_per_unit
     return BreakEvenResult(
         fixed_costs_monthly=_r(fixed_costs_monthly),
@@ -260,8 +260,9 @@ def calc_break_even(
         variable_cost_per_unit=_r(variable_cost_per_unit),
         contribution_per_unit=_r(contribution),
         contribution_margin_pct=_r(margin_ratio * 100),
-        break_even_units=math.ceil(round(units, 9)),
-        break_even_revenue=_r(fixed_costs_monthly / margin_ratio),
+        break_even_units=units,
+        # Revenue from selling that whole number of units, so "27 units" and its revenue always match.
+        break_even_revenue=_r(units * price_per_unit),
     )
 
 

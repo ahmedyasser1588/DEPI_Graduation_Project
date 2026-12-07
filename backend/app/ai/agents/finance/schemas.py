@@ -164,7 +164,7 @@ class BreakEvenResult(BaseModel):
     contribution_per_unit: float
     contribution_margin_pct: float
     break_even_units: int = Field(..., description="Units per month, rounded up")
-    break_even_revenue: float = Field(..., description="Monthly revenue needed to break even")
+    break_even_revenue: float = Field(..., description="Monthly revenue from selling break_even_units (units x price)")
 
 
 class ForecastMonth(BaseModel):
