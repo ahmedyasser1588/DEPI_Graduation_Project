@@ -45,6 +45,8 @@ Strict rules:
 - Convert "45k" to 45000 and "1.2M" to 1200000. Keep the founder's currency code (EGP, USD, SAR, ...) if stated, else null.
 - Annual figures: only fill a monthly field if the founder gave a monthly figure. Do not divide by 12 yourself.
 - monthly_expenses = total monthly spend. cash_balance = cash in the bank now.
+- fixed_costs_monthly = fixed monthly costs (rent, salaries, subscriptions), including anything the founder calls
+  "fixed costs". For break-even questions, put the monthly overheads here.
 - planned_hires: one entry per stated hire, with the month it starts (1 = next month) and its monthly cost.
 - funding_events: cash the founder expects to receive, with the month it arrives.
 - data_status: "actual" ONLY if the founder explicitly says the numbers come from their books, bank statements or real results; "forecast" if they are projections; otherwise (including when unsure) "estimate".

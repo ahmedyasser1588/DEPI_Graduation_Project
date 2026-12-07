@@ -783,3 +783,17 @@ def test_extraction_uses_a_large_token_budget():
 
     _run(factory, user_message="cash 20000, expenses 9500. runway?")
     assert max(seen["max_tokens"]) >= 4096
+
+
+def test_break_even_uses_monthly_costs_filed_as_expenses():
+    # The model put "fixed costs are 20,000 a month" under monthly_expenses (seen live).
+    fake = FakeLLM(
+        task="break_even",
+        extracted=FinancialInputs(monthly_expenses=20000, price_per_unit=450, variable_cost_per_unit=150, currency="EGP"),
+        text="You need about 67 Riwaq Tops a month to break even.",
+    )
+    res = _run_with_documents(fake, user_message="Our fixed costs are 20,000 EGP a month and each Riwaq Top costs us 150 EGP "
+                                                 "to make. Using the selling price on our website, how many do we need to sell?")
+    assert res.status == "done", res.reply
+    assert res.metrics["finance.break_even_units"] == 67
+    assert any("fixed costs for break-even" in a for a in res.analysis.assumptions)

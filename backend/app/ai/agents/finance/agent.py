@@ -85,6 +85,7 @@ class FinanceState(TypedDict, total=False):
     # working data
     task: FinanceTask
     retrieved_context: str
+    input_notes: List[str]
     inputs: FinancialInputs
     dropped_fields: List[str]
     missing: List[str]
@@ -250,8 +251,17 @@ async def extract_inputs(state: FinanceState) -> Dict[str, Any]:
 
     # Explicit (form) inputs always win over text extraction.
     merged = {**extracted.model_dump(exclude_none=True), **{k: v for k, v in explicit.items() if v is not None}}
+    notes: List[str] = []
+    if (
+        state.get("task") == "break_even"
+        and merged.get("fixed_costs_monthly") is None
+        and merged.get("monthly_expenses") is not None
+    ):
+        # Models often file "fixed costs of 20k a month" under monthly_expenses; for break-even that is the fixed cost.
+        merged["fixed_costs_monthly"] = merged["monthly_expenses"]
+        notes.append("The stated monthly costs are used as the fixed costs for break-even.")
     inputs = FinancialInputs.model_validate(merged)
-    return {"inputs": inputs, "dropped_fields": dropped}
+    return {"inputs": inputs, "dropped_fields": dropped, "input_notes": notes}
 
 
 _PER_ORDER_WORDS = re.compile(
@@ -303,6 +313,7 @@ def compute(state: FinanceState) -> Dict[str, Any]:
         prefix = "مش هقدر أكمل الحساب بالأرقام دي: " if lang == "ar" else "I can't complete this calculation with these numbers: "
         return {"status": "done", "reply": prefix + str(exc), "deliverable": None}
 
+    analysis.assumptions.extend(state.get("input_notes") or [])
     if state.get("dropped_fields"):
         analysis.warnings.append(
             "Some values could not be matched to your message and were ignored: " + ", ".join(state["dropped_fields"])
