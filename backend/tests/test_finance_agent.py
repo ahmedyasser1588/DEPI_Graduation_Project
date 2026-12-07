@@ -689,3 +689,97 @@ def test_notion_export_without_report_or_connection():
                AsyncMock(return_value={"synced": False, "mode": "not_configured"})):
         reply, link = asyncio.run(save_latest_report_to_notion(*ids))
     assert link is None and "Integrations" in reply
+
+
+# ==============================================================================
+# 9. Shops: per-order unit economics, website prices, and robust extraction
+# ==============================================================================
+
+from app.ai.agents.finance.engine import calc_order_economics, missing_inputs as _missing  # noqa: E402
+
+WEBSITE_PAGE = (
+    "Riwaq Top - Seerah (/products/riwaq-top)\n"
+    "Riwaq Top. Printed draped top. Regular price LE 450.00 EGP. Sizes S, M, L. Free shipping over 1,500."
+)
+
+
+def test_order_economics_engine():
+    o = calc_order_economics(450, variable_cost_per_order=150, cac=40)
+    assert (o.contribution_per_order, o.gross_margin_pct, o.ltv) == (300, 66.7, 300)
+    assert o.ltv_to_cac == 7.5 and o.orders_to_recover_cac == 0.1 and o.health == "under_investing"
+    assert calc_order_economics(200, gross_margin_pct=40, orders_per_customer=3).ltv == 240
+    assert calc_order_economics(100, variable_cost_per_order=120, cac=10).health == "unsustainable"
+    with pytest.raises(EngineError):
+        calc_order_economics(0, variable_cost_per_order=10)
+
+
+def test_unit_economics_asks_shop_questions_for_shops():
+    assert _missing("unit_economics", FinancialInputs(), prefer="per_order") == ["price_per_unit", "variable_cost_per_unit"]
+    assert _missing("unit_economics", FinancialInputs(price_per_unit=450)) == ["variable_cost_per_unit"]
+    assert _missing("unit_economics", FinancialInputs()) == ["arpu", "gross_margin_pct", "churn_rate_pct_monthly"]
+
+
+def _run_with_documents(fake, documents=WEBSITE_PAGE, **kwargs):
+    factory = fake if callable(fake) and not isinstance(fake, FakeLLM) else (lambda **_: fake)
+    with patch("app.ai.agents.finance.agent.get_llm", side_effect=factory), \
+         patch("app.ai.tools.rag_tool.query_workspace_knowledge", return_value=documents):
+        return asyncio.run(run_finance_agent(workspace_id="ws_test", config=FinanceAgentConfig(), **kwargs))
+
+
+def test_shop_unit_economics_uses_the_website_price():
+    fake = FakeLLM(
+        task="unit_economics",
+        extracted=FinancialInputs(price_per_unit=450, variable_cost_per_unit=150, cac=40, currency="EGP"),
+        text="Each Riwaq Top makes 300 EGP after product cost.",
+    )
+    res = _run_with_documents(fake, user_message="What are our unit economics for riwaq top? It costs us 150 EGP to make "
+                                                 "and we spend about 40 EGP in ads per customer. Use the selling price from our website")
+    assert res.status == "done", res.reply
+    assert res.metrics["finance.contribution_per_order"] == 300 and res.metrics["finance.ltv_to_cac"] == 7.5
+    assert "## Unit economics (per order)" in res.deliverable.content and "450" in res.deliverable.content
+    assert "churn" not in res.reply.lower()
+
+
+def test_shop_question_without_numbers_asks_for_price_not_churn():
+    res = _run(FakeLLM(task="unit_economics"), user_message="What are the unit economics of our products?")
+    assert res.status == "needs_input"
+    assert res.missing_inputs == ["price_per_unit", "variable_cost_per_unit"]
+
+
+class _FailsWithDocuments(FakeLLM):
+    """Extraction fails while the website text is in the prompt (like a reasoning model running out of tokens)."""
+
+    class _Structured(FakeLLM._Structured):
+        async def ainvoke(self, messages: Any) -> Any:
+            if self.schema is FinancialInputs and "Regular price" in str(messages):
+                self.parent.calls.append("failed_with_documents")
+                raise ValueError("tool_use_failed: output truncated")
+            return await super().ainvoke(messages)
+
+    def with_structured_output(self, schema: Any) -> "FakeLLM._Structured":
+        return _FailsWithDocuments._Structured(self, schema)
+
+
+def test_typed_numbers_survive_when_extraction_with_documents_fails():
+    fake = _FailsWithDocuments(
+        task="break_even",
+        extracted=FinancialInputs(fixed_costs_monthly=20000, price_per_unit=450, variable_cost_per_unit=150),
+        text="You need 67 orders a month.",
+    )
+    res = _run_with_documents(
+        fake, documents=WEBSITE_PAGE,
+        user_message="Fixed costs are 20,000 a month, each top costs 150 and sells for 450. Break-even?",
+    )
+    assert "failed_with_documents" in fake.calls
+    assert res.status == "done" and res.metrics["finance.break_even_units"] == 67
+
+
+def test_extraction_uses_a_large_token_budget():
+    seen = {}
+
+    def factory(**kwargs):
+        seen.setdefault("max_tokens", []).append(kwargs.get("max_tokens"))
+        return FakeLLM(task="runway", extracted=FinancialInputs(cash_balance=20000, monthly_expenses=9500))
+
+    _run(factory, user_message="cash 20000, expenses 9500. runway?")
+    assert max(seen["max_tokens"]) >= 4096

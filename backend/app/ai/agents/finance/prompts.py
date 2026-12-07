@@ -29,7 +29,7 @@ Rules you never break:
 
 CLASSIFY_PROMPT = """Classify the founder's finance request as exactly one task:
 - runway: cash left, burn rate, how many months until money runs out
-- unit_economics: CAC, LTV, LTV:CAC, payback, churn, ARPU
+- unit_economics: CAC, LTV, LTV:CAC, payback, churn, ARPU, profit/margin per order or per product
 - break_even: how many units or how much revenue is needed to cover costs
 - forecast: monthly projections, financial model, scenarios, how much to raise, hiring plan impact
 - concept: a general question about a finance concept with no company numbers to analyse
@@ -49,6 +49,12 @@ Strict rules:
 - funding_events: cash the founder expects to receive, with the month it arrives.
 - data_status: "actual" ONLY if the founder explicitly says the numbers come from their books, bank statements or real results; "forecast" if they are projections; otherwise (including when unsure) "estimate".
 - Lists (planned_hires, funding_events) with nothing stated: use an empty list [].
+- price_per_unit = selling price of one product or order. If the founder asks you to use the price from their website
+  or documents, copy the price of the product they named from the Workspace documents below (only if it is there).
+- variable_cost_per_unit = what one product/order costs to make or deliver.
+- cac = marketing or ad spend to win one customer (e.g. "40 EGP in ads per customer" -> 40).
+- orders_per_customer = how many orders a typical customer places over time, only if stated.
+- For one-off product sales, leave arpu and churn_rate_pct_monthly null.
 
 Founder's message:
 {user_message}
@@ -136,7 +142,7 @@ MISSING_INPUT_QUESTIONS: Dict[str, Dict[str, str]] = {
         "ar": "سعر بيع الوحدة أو الاشتراك كام؟",
     },
     "variable_cost_per_unit": {
-        "en": "What does each unit cost you to deliver (variable cost per unit)?",
+        "en": "What does one unit or order cost you to make or deliver (variable cost per unit)?",
         "ar": "تكلفة الوحدة الواحدة عليك كام (التكلفة المتغيرة)؟",
     },
 }

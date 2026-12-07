@@ -31,6 +31,7 @@ from app.ai.agents.finance.schemas import (
     FinancialInputs,
     ForecastMonth,
     FundingRequirement,
+    OrderEconomicsResult,
     RunwayResult,
     ScenarioResult,
     UnitEconomicsResult,
@@ -164,6 +165,77 @@ def calc_unit_economics(
         payback_months=_r(payback, 1) if payback is not None else None,
         health=health,
     )
+
+
+def _health(ratio: Optional[float]) -> str:
+    if ratio is None:
+        return "unknown"
+    if ratio < 1:
+        return "unsustainable"
+    if ratio < 3:
+        return "below_target"
+    if ratio <= 5:
+        return "healthy"
+    return "under_investing"
+
+
+def calc_order_economics(
+    price_per_order: float,
+    *,
+    variable_cost_per_order: Optional[float] = None,
+    gross_margin_pct: Optional[float] = None,
+    orders_per_customer: Optional[float] = None,
+    cac: Optional[float] = None,
+    sales_marketing_spend: Optional[float] = None,
+    new_customers: Optional[int] = None,
+) -> OrderEconomicsResult:
+    """Per-order unit economics for shops: margin, contribution, customer value and CAC recovery."""
+    if price_per_order <= 0:
+        raise EngineError("The selling price must be above 0.")
+    if variable_cost_per_order is not None:
+        cost = float(variable_cost_per_order)
+    elif gross_margin_pct is not None:
+        cost = price_per_order * (1 - gross_margin_pct / 100.0)
+    else:
+        raise EngineError("Need the cost per order or the gross margin to compute unit economics.")
+
+    contribution = price_per_order - cost
+    margin = contribution / price_per_order * 100.0
+    orders = float(orders_per_customer) if orders_per_customer else 1.0
+    ltv = contribution * orders
+
+    resolved_cac = cac
+    if resolved_cac is None and sales_marketing_spend is not None and new_customers:
+        resolved_cac = calc_cac(sales_marketing_spend, new_customers)
+
+    ratio: Optional[float] = None
+    orders_to_recover: Optional[float] = None
+    if resolved_cac is not None and resolved_cac > 0:
+        ratio = ltv / resolved_cac
+        if contribution > 0:
+            orders_to_recover = resolved_cac / contribution
+
+    return OrderEconomicsResult(
+        price_per_order=_r(price_per_order),
+        cost_per_order=_r(cost),
+        gross_margin_pct=_r(margin, 1),
+        contribution_per_order=_r(contribution),
+        orders_per_customer=_r(orders, 1),
+        ltv=_r(ltv),
+        cac=_r(resolved_cac) if resolved_cac is not None else None,
+        ltv_to_cac=_r(ratio) if ratio is not None else None,
+        orders_to_recover_cac=_r(orders_to_recover, 1) if orders_to_recover is not None else None,
+        health="unsustainable" if contribution <= 0 else _health(ratio),
+    )
+
+
+def unit_economics_mode(inputs: FinancialInputs, prefer: Optional[str] = None) -> str:
+    """'subscription' (ARPU + churn) or 'per_order' (price + cost per order), decided by what was given."""
+    if inputs.arpu is not None or inputs.churn_rate_pct_monthly is not None:
+        return "subscription"
+    if inputs.price_per_unit is not None:
+        return "per_order"
+    return "per_order" if prefer == "per_order" else "subscription"
 
 
 def calc_break_even(
@@ -372,8 +444,16 @@ _REQUIRED: Dict[FinanceTask, Tuple[str, ...]] = {
 }
 
 
-def missing_inputs(task: FinanceTask, inputs: FinancialInputs) -> List[str]:
-    """Inputs the founder still has to provide before the engine can run."""
+def missing_inputs(task: FinanceTask, inputs: FinancialInputs, prefer: Optional[str] = None) -> List[str]:
+    """
+    Inputs the founder still has to provide before the engine can run.
+    prefer: 'per_order' or 'subscription', a hint for unit economics when the inputs don't decide it.
+    """
+    if task == "unit_economics" and unit_economics_mode(inputs, prefer) == "per_order":
+        missing = [] if inputs.price_per_unit is not None else ["price_per_unit"]
+        if inputs.variable_cost_per_unit is None and inputs.gross_margin_pct is None:
+            missing.append("variable_cost_per_unit")
+        return missing
     missing = [f for f in _REQUIRED[task] if getattr(inputs, f) is None]
 
     if task == "forecast" and inputs.monthly_revenue:
@@ -447,8 +527,41 @@ def compute_analysis(
         if runway.status in ("critical", "out_of_cash"):
             warnings.append("Runway is under the critical threshold. Cutting burn or raising should be the first priority.")
 
-    # --- Unit economics --------------------------------------------------
-    if task == "unit_economics":
+    # --- Unit economics, per order (shops) -----------------------------------
+    if task == "unit_economics" and unit_economics_mode(inputs) == "per_order":
+        oe = calc_order_economics(
+            inputs.price_per_unit,  # type: ignore[arg-type]
+            variable_cost_per_order=inputs.variable_cost_per_unit,
+            gross_margin_pct=inputs.gross_margin_pct,
+            orders_per_customer=inputs.orders_per_customer,
+            cac=inputs.cac,
+            sales_marketing_spend=inputs.sales_marketing_spend,
+            new_customers=inputs.new_customers,
+        )
+        analysis.order_economics = oe
+        metrics["finance.price_per_order"] = oe.price_per_order
+        metrics["finance.contribution_per_order"] = oe.contribution_per_order
+        metrics["finance.gross_margin_pct"] = oe.gross_margin_pct
+        metrics["finance.ltv"] = oe.ltv
+        metrics["finance.cac"] = oe.cac
+        metrics["finance.ltv_to_cac"] = oe.ltv_to_cac
+        metrics["finance.orders_to_recover_cac"] = oe.orders_to_recover_cac
+        if inputs.variable_cost_per_unit is None:
+            assumptions.append("Cost per order is derived from the stated gross margin.")
+        if inputs.orders_per_customer is None:
+            assumptions.append(
+                "Each customer is assumed to buy once (no repeat orders). Tell me how many orders a typical "
+                "customer places to include repeat purchases in customer value."
+            )
+        if oe.contribution_per_order <= 0:
+            warnings.append("Each order loses money before marketing: the cost per order is at or above the selling price.")
+        if oe.cac is None:
+            warnings.append("CAC is unknown (no ad/marketing cost per customer was given), so LTV:CAC could not be computed.")
+        elif oe.orders_to_recover_cac is not None and oe.orders_to_recover_cac > oe.orders_per_customer:
+            warnings.append("A typical customer does not place enough orders to earn back what it cost to acquire them.")
+
+    # --- Unit economics, subscription --------------------------------------
+    if task == "unit_economics" and analysis.order_economics is None:
         ue = calc_unit_economics(
             inputs.arpu,  # type: ignore[arg-type]
             inputs.gross_margin_pct,  # type: ignore[arg-type]

@@ -28,6 +28,14 @@ classify -> gather_context -> extract_inputs -> validate -> compute -> explain -
 - **Teammate suggestions:** `upsell.py` suggests Youssef (forecast/fundraising), Tarek (market), Karim (break-even) or Nora (weak LTV:CAC) as a Marketplace card if not hired, or as a follow-up if hired.
 - **Save to Notion:** "save this to Notion" / "احفظه في نوشن" exports Salma's latest report in the chat through the platform's Notion sync (`notion_export.py`, same as the Deliverables page). No LLM call and no recalculation. Needs `conversation_id`, which the chat controller passes.
 
+## Shops vs subscriptions
+
+Unit economics has two modes, picked from the numbers given (then from the founder's words):
+- **Per order (shops):** selling price and cost per order (or a margin), optional CAC and orders per customer -> profit per order, customer value, LTV:CAC and orders needed to earn back CAC. No churn question.
+- **Subscription:** ARPU, gross margin and monthly churn -> LTV, LTV:CAC and payback months.
+
+Prices can come from the workspace knowledge base (e.g. a crawled product page), and are verified against that text like any other number.
+
 ## Usage
 
 ```python

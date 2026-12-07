@@ -65,8 +65,8 @@ def pick_specialist(task: Optional[str], analysis: Optional[FinancialAnalysis], 
         return "pitch"
     if task == "break_even" and analysis is not None and analysis.break_even is not None:
         return "sales"
-    if task == "unit_economics" and analysis is not None and analysis.unit_economics is not None:
-        ratio = analysis.unit_economics.ltv_to_cac
+    if task == "unit_economics" and analysis is not None and (analysis.unit_economics or analysis.order_economics):
+        ratio = (analysis.unit_economics or analysis.order_economics).ltv_to_cac
         if ratio is not None and ratio < 3:
             return "marketing"
     return None

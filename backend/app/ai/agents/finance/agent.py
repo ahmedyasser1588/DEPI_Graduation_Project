@@ -212,31 +212,41 @@ async def extract_inputs(state: FinanceState) -> Dict[str, Any]:
     dropped: List[str] = []
 
     if extract_numbers(source):  # skip the LLM call when there is nothing to extract
-        try:
-            extractor = get_llm(
-                provider=cfg.provider,
-                model_name=cfg.model_name,
-                temperature=cfg.extract_temperature,
-                max_tokens=1024,
-            ).with_structured_output(FinancialInputs)
+        extractor = get_llm(
+            provider=cfg.provider,
+            model_name=cfg.model_name,
+            temperature=cfg.extract_temperature,
+            max_tokens=cfg.extract_max_tokens,  # reasoning models spend part of this on thinking
+        ).with_structured_output(FinancialInputs)
+        documents = (state.get("retrieved_context") or "")[: cfg.extract_context_chars]
+        # Attempt 1 reads the workspace documents too. If it fails (long context, a malformed tool call),
+        # attempt 2 drops the documents so the numbers the founder typed are still read.
+        attempts = (True, False) if documents else (False, False)
+        raw = None
+        for with_documents in attempts:
             prompt = EXTRACT_PROMPT.format(
                 user_message=state["user_message"],
                 business_context="\n".join(p for p in (state.get("history_text", ""), state.get("business_context", "")) if p) or "None",
-                retrieved_context=state.get("retrieved_context") or "None",
+                retrieved_context=documents if with_documents else "None",
             )
-            messages = [("system", SALMA_SYSTEM_PROMPT), ("human", prompt)]
             try:
-                raw = await extractor.ainvoke(messages)
+                raw = await extractor.ainvoke([("system", SALMA_SYSTEM_PROMPT), ("human", prompt)])
+                break
+            except Exception as exc:
+                logger.warning(
+                    "Finance extraction attempt failed (%s, workspace documents %s).",
+                    type(exc).__name__, "included" if with_documents else "excluded", exc_info=True,
+                )
+        if raw is not None:
+            try:
+                extracted = raw if isinstance(raw, FinancialInputs) else FinancialInputs.model_validate(raw)
+                extracted, dropped = verify_extracted_inputs(extracted, source)
+                if dropped:
+                    logger.info("Dropped unverified extracted inputs: %s", dropped)
             except Exception:
-                # Providers sometimes reject one malformed tool call (e.g. Groq 400 tool_use_failed); retry once.
-                logger.info("Finance extraction call rejected; retrying once.", exc_info=True)
-                raw = await extractor.ainvoke(messages)
-            extracted = raw if isinstance(raw, FinancialInputs) else FinancialInputs.model_validate(raw)
-            extracted, dropped = verify_extracted_inputs(extracted, source)
-            if dropped:
-                logger.info("Dropped unverified extracted inputs: %s", dropped)
-        except Exception:
-            logger.warning("Finance input extraction failed; relying on explicit inputs only.", exc_info=True)
+                logger.warning("Finance extraction returned unusable output; relying on explicit inputs only.", exc_info=True)
+        else:
+            logger.warning("Finance input extraction failed; relying on explicit inputs only.")
 
     # Explicit (form) inputs always win over text extraction.
     merged = {**extracted.model_dump(exclude_none=True), **{k: v for k, v in explicit.items() if v is not None}}
@@ -244,8 +254,29 @@ async def extract_inputs(state: FinanceState) -> Dict[str, Any]:
     return {"inputs": inputs, "dropped_fields": dropped}
 
 
+_PER_ORDER_WORDS = re.compile(
+    r"\b(products?|orders?|items?|pieces?|units?|shop|store|e-?commerce|sell|selling price|website price|basket)\b"
+    r"|منتج|منتجات|اوردر|أوردر|طلبية|قطعة|القطعة|محل|متجر|سعر البيع|بنبيع",
+    re.IGNORECASE,
+)
+_SUBSCRIPTION_WORDS = re.compile(
+    r"\b(subscriptions?|subscribers?|saas|mrr|arr|churn|monthly plan|per seat|recurring)\b|اشتراك|اشتراكات|مشتركين",
+    re.IGNORECASE,
+)
+
+
+def _unit_model_hint(state: FinanceState) -> Optional[str]:
+    """Shop or subscription? Read from the founder's words when the numbers alone don't say."""
+    text = " ".join(state.get(k, "") or "" for k in ("user_message", "history_text", "business_context"))
+    if _SUBSCRIPTION_WORDS.search(text):
+        return "subscription"
+    if _PER_ORDER_WORDS.search(text):
+        return "per_order"
+    return None
+
+
 def validate(state: FinanceState) -> Dict[str, Any]:
-    return {"missing": missing_inputs(state["task"], state["inputs"])}
+    return {"missing": missing_inputs(state["task"], state["inputs"], prefer=_unit_model_hint(state))}
 
 
 def route_after_validate(state: FinanceState) -> Literal["ask_for_inputs", "compute"]:

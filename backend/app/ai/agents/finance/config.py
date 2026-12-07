@@ -32,10 +32,15 @@ class FinanceAgentConfig(BaseModel):
     extract_temperature: float = Field(default=0.0, ge=0.0, le=1.0, description="Extraction must be literal, not creative")
     explain_temperature: float = Field(default=0.3, ge=0.0, le=1.0)
     max_tokens: int = Field(default=2048)
+    extract_max_tokens: int = Field(
+        default=4096,
+        description="Reasoning models (gpt-oss) count their thinking against this; too low and extraction fails",
+    )
 
     # --- Context ------------------------------------------------------------
     enable_rag: bool = Field(default=True, description="Retrieve workspace documents (ChromaDB) before extracting inputs")
     rag_k: int = Field(default=4)
+    extract_context_chars: int = Field(default=6000, description="Max characters of workspace documents sent to extraction")
 
     # --- Modelling defaults -------------------------------------------------
     default_forecast_months: int = Field(default=24, ge=1, le=60)

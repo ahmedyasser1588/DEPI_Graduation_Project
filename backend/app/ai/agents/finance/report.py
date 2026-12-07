@@ -25,6 +25,7 @@ _FIELD_LABELS = {
     "arpu": "ARPU (monthly)",
     "churn_rate_pct_monthly": "Churn (monthly %)",
     "cac": "CAC",
+    "orders_per_customer": "Orders per customer (lifetime)",
     "sales_marketing_spend": "Sales & marketing spend",
     "new_customers": "New customers",
     "price_per_unit": "Price per unit",
@@ -132,6 +133,14 @@ def _monthly_table(s: ScenarioResult, currency: Optional[str]) -> List[str]:
     return lines
 
 
+def _recover(orders: Optional[float], arabic: bool = False) -> str:
+    if orders is None:
+        return "n/a"
+    if orders < 1:
+        return "أقل من أوردر واحد (أول أوردر بيغطيها)" if arabic else "Less than 1 (the first order covers it)"
+    return num(orders)
+
+
 def render_report(analysis: FinancialAnalysis) -> str:
     """Full deterministic Markdown report for the deliverable."""
     cur = analysis.currency
@@ -163,6 +172,25 @@ def render_report(analysis: FinancialAnalysis) -> str:
             f"| LTV:CAC | {num(u.ltv_to_cac, 2) + ':1' if u.ltv_to_cac is not None else 'n/a'} |",
             f"| CAC payback | {num(u.payback_months) + ' months' if u.payback_months is not None else 'n/a'} |",
             f"| Assessment | {_HEALTH[u.health]} |",
+            "",
+        ]
+
+    if analysis.order_economics:
+        o = analysis.order_economics
+        lines += [
+            "## Unit economics (per order)",
+            "",
+            "| Metric | Value |",
+            "| --- | --- |",
+            f"| Selling price per order | {money(o.price_per_order, cur)} |",
+            f"| Cost per order | {money(o.cost_per_order, cur)} |",
+            f"| Profit per order before marketing | {money(o.contribution_per_order, cur)} ({num(o.gross_margin_pct)}% margin) |",
+            f"| Orders per customer | {num(o.orders_per_customer)} |",
+            f"| Customer value (LTV) | {money(o.ltv, cur)} |",
+            f"| CAC | {money(o.cac, cur)} |",
+            f"| LTV:CAC | {num(o.ltv_to_cac, 2) + ':1' if o.ltv_to_cac is not None else 'n/a'} |",
+            f"| Orders needed to earn back CAC | {_recover(o.orders_to_recover_cac)} |",
+            f"| Assessment | {_HEALTH[o.health]} |",
             "",
         ]
 
@@ -232,6 +260,17 @@ def fallback_summary(analysis: FinancialAnalysis, arabic: bool = False) -> str:
             f"قيمة العميل (LTV) {money(u.ltv, cur)} ونسبة LTV:CAC هي {ratio}." if arabic
             else f"Customer lifetime value is {money(u.ltv, cur)} and LTV:CAC is {ratio}."
         )
+    if analysis.order_economics:
+        o = analysis.order_economics
+        if arabic:
+            text = f"كل أوردر بيكسب {money(o.contribution_per_order, cur)} بعد تكلفة المنتج (هامش {num(o.gross_margin_pct)}%)."
+            if o.orders_to_recover_cac is not None:
+                text += f" وتكلفة جذب العميل {money(o.cac, cur)}: {_recover(o.orders_to_recover_cac, arabic=True)}."
+        else:
+            text = f"Each order makes {money(o.contribution_per_order, cur)} after product cost ({num(o.gross_margin_pct)}% margin)."
+            if o.orders_to_recover_cac is not None:
+                text += f" Orders needed to earn back the {money(o.cac, cur)} it costs to win a customer: {_recover(o.orders_to_recover_cac).lower()}."
+        points.append(text)
     if analysis.break_even:
         b = analysis.break_even
         points.append(

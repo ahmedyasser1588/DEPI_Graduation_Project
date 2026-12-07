@@ -77,6 +77,10 @@ class FinancialInputs(BaseModel):
     arpu: Optional[float] = Field(default=None, ge=0, description="Average monthly revenue per customer")
     churn_rate_pct_monthly: Optional[float] = Field(default=None, ge=0, le=100, description="Monthly customer churn, %")
     cac: Optional[float] = Field(default=None, ge=0, description="Customer acquisition cost, if already known")
+    orders_per_customer: Optional[float] = Field(
+        default=None, ge=1, le=1000,
+        description="Shops: orders a typical customer places over their lifetime (repeat purchases)",
+    )
     sales_marketing_spend: Optional[float] = Field(default=None, ge=0, description="Sales + marketing spend for the period used to compute CAC")
     new_customers: Optional[int] = Field(default=None, ge=0, description="New customers won in that same period")
 
@@ -138,6 +142,21 @@ class UnitEconomicsResult(BaseModel):
     health: Literal["unsustainable", "below_target", "healthy", "under_investing", "unknown"] = "unknown"
 
 
+class OrderEconomicsResult(BaseModel):
+    """Unit economics for businesses that sell products / one-off orders (no subscription)."""
+
+    price_per_order: float
+    cost_per_order: float
+    gross_margin_pct: float
+    contribution_per_order: float
+    orders_per_customer: float
+    ltv: float
+    cac: Optional[float] = None
+    ltv_to_cac: Optional[float] = None
+    orders_to_recover_cac: Optional[float] = None
+    health: Literal["unsustainable", "below_target", "healthy", "under_investing", "unknown"] = "unknown"
+
+
 class BreakEvenResult(BaseModel):
     fixed_costs_monthly: float
     price_per_unit: float
@@ -192,6 +211,7 @@ class FinancialAnalysis(BaseModel):
     inputs: FinancialInputs
     runway: Optional[RunwayResult] = None
     unit_economics: Optional[UnitEconomicsResult] = None
+    order_economics: Optional[OrderEconomicsResult] = None
     break_even: Optional[BreakEvenResult] = None
     scenarios: List[ScenarioResult] = Field(default_factory=list)
     funding: Optional[FundingRequirement] = None
