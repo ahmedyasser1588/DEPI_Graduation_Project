@@ -1,0 +1,1 @@
+PASS: actual local Uvicorn HTTP server; GET /health, POST /research in English and Arabic, POST /research/stream. Both research scenarios use explicitly synthetic data. No external API called.
