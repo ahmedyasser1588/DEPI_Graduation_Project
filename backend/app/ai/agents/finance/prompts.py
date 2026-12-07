@@ -87,6 +87,7 @@ Write Salma's reply in {language}:
 - Point out the biggest risk and one practical next step.
 - Mention the key assumptions in one sentence if any were made.
 - Do NOT introduce any number that is not in the JSON above. Do not recalculate, round differently, or add totals.
+- Write amounts the way people do: "120,000 EGP" and "15 months", not "120,000.0" or "15.0" (keep real decimals like 9.2).
 - Keep it under 200 words. Use short paragraphs or up to 5 bullets. No tables (the full tables are attached separately).
 """
 

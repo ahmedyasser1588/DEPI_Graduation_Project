@@ -21,10 +21,11 @@ Public interfaces (same shape as Karim and Youssef):
     finance_node(state)    -> partial orchestrator state
 """
 
+import asyncio
 import json
 import logging
 import re
-from typing import Any, AsyncIterator, Dict, List, Literal, Optional, TypedDict, Union
+from typing import Any, AsyncIterator, Dict, List, Literal, Optional, Tuple, TypedDict, Union
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langgraph.graph import END, START, StateGraph
@@ -242,14 +243,59 @@ def _source_text(state: FinanceState) -> str:
     )
 
 
+async def _extract_pass(
+    state: FinanceState, extractor: Any, documents: str, with_history: bool
+) -> Tuple[Optional[FinancialInputs], List[str]]:
+    """
+    One extraction pass, verified against exactly the text it was shown.
+    with_history=False reads only the current message (plus business context and documents).
+    """
+    history = state.get("history_text", "") if with_history else ""
+    context = "\n".join(p for p in (history, state.get("business_context", "")) if p) or "None"
+    # Attempt 1 includes the workspace documents. If it fails (long context, a malformed tool call),
+    # attempt 2 drops them so the numbers the founder typed are still read.
+    attempts = (True, False) if documents else (False, False)
+    for with_documents in attempts:
+        prompt = EXTRACT_PROMPT.format(
+            user_message=state["user_message"],
+            business_context=context,
+            retrieved_context=documents if with_documents else "None",
+        )
+        try:
+            raw = await extractor.ainvoke([("system", SALMA_SYSTEM_PROMPT), ("human", prompt)])
+        except Exception as exc:
+            logger.warning(
+                "Finance extraction attempt failed (%s, documents %s, history %s).",
+                type(exc).__name__, "included" if with_documents else "excluded",
+                "included" if with_history else "excluded", exc_info=True,
+            )
+            continue
+        try:
+            parsed = raw if isinstance(raw, FinancialInputs) else FinancialInputs.model_validate(raw)
+            source = "\n".join(p for p in (
+                history, state.get("user_message", ""), state.get("business_context", ""),
+                documents if with_documents else "",
+            ) if p)
+            return verify_extracted_inputs(parsed, source)
+        except Exception:
+            logger.warning("Finance extraction returned unusable output.", exc_info=True)
+            return None, []
+    return None, []
+
+
+def _stated(inputs: Optional[FinancialInputs]) -> Dict[str, Any]:
+    if inputs is None:
+        return {}
+    return {k: v for k, v in inputs.model_dump(exclude_none=True).items() if v != []}
+
+
 async def extract_inputs(state: FinanceState) -> Dict[str, Any]:
     cfg = _cfg(state)
     explicit = state.get("explicit_inputs") or {}
-    source = _source_text(state)
-    extracted = FinancialInputs()
+    merged: Dict[str, Any] = {}
     dropped: List[str] = []
 
-    if extract_numbers(source):  # skip the LLM call when there is nothing to extract
+    if extract_numbers(_source_text(state)):  # skip the LLM call when there is nothing to extract
         extractor = get_llm(
             provider=cfg.provider,
             model_name=cfg.model_name,
@@ -257,37 +303,23 @@ async def extract_inputs(state: FinanceState) -> Dict[str, Any]:
             max_tokens=cfg.extract_max_tokens,  # reasoning models spend part of this on thinking
         ).with_structured_output(FinancialInputs)
         documents = (state.get("retrieved_context") or "")[: cfg.extract_context_chars]
-        # Attempt 1 reads the workspace documents too. If it fails (long context, a malformed tool call),
-        # attempt 2 drops the documents so the numbers the founder typed are still read.
-        attempts = (True, False) if documents else (False, False)
-        raw = None
-        for with_documents in attempts:
-            prompt = EXTRACT_PROMPT.format(
-                user_message=state["user_message"],
-                business_context="\n".join(p for p in (state.get("history_text", ""), state.get("business_context", "")) if p) or "None",
-                retrieved_context=documents if with_documents else "None",
+
+        if state.get("history_text"):
+            # Numbers in the current message always win; earlier messages only fill what it leaves out.
+            (current, d1), (earlier, d2) = await asyncio.gather(
+                _extract_pass(state, extractor, documents, with_history=False),
+                _extract_pass(state, extractor, documents, with_history=True),
             )
-            try:
-                raw = await extractor.ainvoke([("system", SALMA_SYSTEM_PROMPT), ("human", prompt)])
-                break
-            except Exception as exc:
-                logger.warning(
-                    "Finance extraction attempt failed (%s, workspace documents %s).",
-                    type(exc).__name__, "included" if with_documents else "excluded", exc_info=True,
-                )
-        if raw is not None:
-            try:
-                extracted = raw if isinstance(raw, FinancialInputs) else FinancialInputs.model_validate(raw)
-                extracted, dropped = verify_extracted_inputs(extracted, source)
-                if dropped:
-                    logger.info("Dropped unverified extracted inputs: %s", dropped)
-            except Exception:
-                logger.warning("Finance extraction returned unusable output; relying on explicit inputs only.", exc_info=True)
+            merged = {**_stated(earlier), **_stated(current)}
+            dropped = sorted(set(d1) | set(d2))
         else:
-            logger.warning("Finance input extraction failed; relying on explicit inputs only.")
+            current, dropped = await _extract_pass(state, extractor, documents, with_history=False)
+            merged = _stated(current)
+        if dropped:
+            logger.info("Dropped unverified extracted inputs: %s", dropped)
 
     # Explicit (form) inputs always win over text extraction.
-    merged = {**extracted.model_dump(exclude_none=True), **{k: v for k, v in explicit.items() if v is not None}}
+    merged = {**merged, **{k: v for k, v in explicit.items() if v is not None}}
     notes: List[str] = []
     if (
         state.get("task") == "break_even"

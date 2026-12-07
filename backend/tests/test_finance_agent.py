@@ -854,3 +854,51 @@ def test_classifier_sees_earlier_messages():
     _run(Recording(task="runway", extracted=FinancialInputs(cash_balance=120000, monthly_expenses=30000)),
          user_message="And the cash we have is 120k, spend 30k", conversation_history=RUNWAY_HISTORY)
     assert "Founder's earlier messages" in seen[0] and "What's our runway?" in seen[0]
+
+
+class _HistoryConfused(FakeLLM):
+    """Like the live bug: with history in the prompt, the model takes the earlier 30,000 over the new 35,000."""
+
+    class _Structured(FakeLLM._Structured):
+        async def ainvoke(self, messages: Any) -> Any:
+            if self.schema is FinancialInputs:
+                text = str(messages)
+                if "What if we cut spending to 30,000?" in text:
+                    return FinancialInputs(cash_balance=120000, monthly_expenses=30000, monthly_revenue=22000, currency="EGP")
+                return FinancialInputs(cash_balance=120000, monthly_expenses=35000, monthly_revenue=22000, currency="EGP")
+            return await super().ainvoke(messages)
+
+    def with_structured_output(self, schema: Any) -> "FakeLLM._Structured":
+        return _HistoryConfused._Structured(self, schema)
+
+
+def test_numbers_in_the_current_message_beat_earlier_messages():
+    history = RUNWAY_HISTORY + [
+        HumanMessage(content="What if we cut spending to 30,000?"),
+        AIMessage(content="Burn drops to 8,000 EGP and runway rises to 15 months."),
+    ]
+    fake = _HistoryConfused(task="runway", text="Net burn is 13,000 EGP a month, about 9.2 months of runway.")
+    res = _run(fake, user_message="We have 120,000 EGP in the bank, spend 35,000 a month and make 22,000 a month "
+                                  "in sales. What's our runway?", conversation_history=history)
+    assert res.analysis.inputs.monthly_expenses == 35000
+    assert res.metrics["finance.runway_months"] == 9.2
+
+
+def test_earlier_messages_still_fill_what_the_current_one_leaves_out():
+    class OnlyNewSpend(FakeLLM):
+        class _Structured(FakeLLM._Structured):
+            async def ainvoke(self, messages: Any) -> Any:
+                if self.schema is FinancialInputs:
+                    if "120,000 EGP in the bank" in str(messages):  # history included
+                        return FinancialInputs(cash_balance=120000, monthly_expenses=35000, monthly_revenue=22000)
+                    return FinancialInputs(monthly_expenses=30000)  # current message alone
+                return await super().ainvoke(messages)
+
+        def with_structured_output(self, schema):
+            return OnlyNewSpend._Structured(self, schema)
+
+    res = _run(OnlyNewSpend(task="runway", text="Runway is 15 months."),
+               user_message="What if we cut spending to 30,000?", conversation_history=RUNWAY_HISTORY)
+    inputs = res.analysis.inputs
+    assert (inputs.cash_balance, inputs.monthly_expenses, inputs.monthly_revenue) == (120000, 30000, 22000)
+    assert res.metrics["finance.runway_months"] == 15
