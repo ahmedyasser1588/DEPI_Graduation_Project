@@ -285,6 +285,19 @@ def _load_pdf_with_ocr_fallback(file_path: Path) -> List[Document]:
     return docs
 
 
+def _read_text_with_fallback(file_path: Path) -> str:
+    """Reads TXT/MD/CSV files safely across UTF-8 BOM, UTF-8, UTF-16, Windows Arabic (cp1256), and Latin-1."""
+    raw = file_path.read_bytes()
+    for enc in ("utf-8-sig", "utf-8", "utf-16", "cp1256", "cp1252", "latin-1"):
+        try:
+            text = raw.decode(enc)
+            if "\x00" not in text:
+                return text
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
 def load_workspace_file(
     file_path: Path,
     workspace_id: str,
@@ -292,7 +305,7 @@ def load_workspace_file(
     original_filename: str,
 ) -> List[Document]:
     """
-    Loads a single saved workspace file (PDF with OCR fallback, TXT, MD, or DOCX)
+    Loads a single saved workspace file (PDF with OCR fallback, TXT, MD, CSV, or DOCX)
     and tags every Document with strict multi-tenant `workspace_id` and `document_id`.
     """
     ext = Path(original_filename).suffix.lower()
@@ -300,9 +313,13 @@ def load_workspace_file(
 
     if ext == ".pdf":
         loaded_docs = _load_pdf_with_ocr_fallback(file_path)
-    elif ext in {".txt", ".md"}:
-        loader = TextLoader(str(file_path), encoding="utf-8")
-        loaded_docs = loader.load()
+    elif ext in {".txt", ".md", ".csv"}:
+        text_content = _read_text_with_fallback(file_path)
+        loaded_docs = (
+            [Document(page_content=text_content, metadata={"source": str(file_path)})]
+            if text_content.strip()
+            else []
+        )
     elif ext == ".docx":
         loaded_docs = _load_docx_documents(file_path)
     else:

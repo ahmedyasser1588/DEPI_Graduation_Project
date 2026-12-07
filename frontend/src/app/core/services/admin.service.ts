@@ -5,6 +5,7 @@ import { environment } from '../../../environments/environment';
 import {
   AdminOverview,
   AdminAgentCatalogItem,
+  AdminAgentCrawlResponse,
   AdminAgentRagDoc,
   AdminUser,
   AdminCreateUserRequest,
@@ -153,10 +154,39 @@ export class AdminService {
     );
   }
 
+  private normalizeRagDoc(doc: AdminAgentRagDoc): AdminAgentRagDoc {
+    return {
+      ...doc,
+      file_size_bytes: doc.file_size_bytes ?? doc.size_bytes ?? 0,
+    };
+  }
+
+  private normalizeAgentItem(agent: AdminAgentCatalogItem): AdminAgentCatalogItem {
+    return {
+      ...agent,
+      rag_docs_count: agent.rag_docs_count ?? agent.global_rag_count ?? 0,
+      global_rag_files: Array.isArray(agent.global_rag_files)
+        ? agent.global_rag_files.map(d => this.normalizeRagDoc(d))
+        : undefined,
+    };
+  }
+
   /** GET /api/v1/admin/agents */
   loadAgents(): Observable<AdminAgentCatalogItem[]> {
     return this.http.get<AdminAgentCatalogItem[]>(`${this.adminUrl}/agents`).pipe(
-      tap(list => this.adminAgentsSignal.set(Array.isArray(list) ? list : []))
+      tap(list => {
+        const normalized = Array.isArray(list) ? list.map(a => this.normalizeAgentItem(a)) : [];
+        this.adminAgentsSignal.set(normalized);
+        this.agentRagDocsSignal.update(map => {
+          const next = { ...map };
+          for (const item of normalized) {
+            if (Array.isArray(item.global_rag_files)) {
+              next[item.id] = item.global_rag_files;
+            }
+          }
+          return next;
+        });
+      })
     );
   }
 
@@ -179,9 +209,10 @@ export class AdminService {
   getAgentRagDocs(catalogId: string): Observable<AdminAgentRagDoc[]> {
     return this.http.get<AdminAgentRagDoc[]>(`${this.adminUrl}/agents/${catalogId}/rag`).pipe(
       tap(docs => {
+        const normalized = Array.isArray(docs) ? docs.map(d => this.normalizeRagDoc(d)) : [];
         this.agentRagDocsSignal.update(map => ({
           ...map,
-          [catalogId]: Array.isArray(docs) ? docs : []
+          [catalogId]: normalized
         }));
       })
     );
@@ -194,11 +225,57 @@ export class AdminService {
     return this.http
       .post<AdminAgentRagDoc>(`${this.adminUrl}/agents/${catalogId}/rag/upload`, formData)
       .pipe(
-        tap(doc => {
+        tap(rawDoc => {
+          const doc = this.normalizeRagDoc(rawDoc);
           this.agentRagDocsSignal.update(map => ({
             ...map,
             [catalogId]: [doc, ...(map[catalogId] || []).filter(d => d.id !== doc.id)]
           }));
+          this.adminAgentsSignal.update(list =>
+            list.map(a =>
+              a.id === catalogId
+                ? { ...a, rag_docs_count: (a.rag_docs_count ?? a.global_rag_count ?? 0) + 1 }
+                : a
+            )
+          );
+        })
+      );
+  }
+
+  /** POST /api/v1/admin/agents/{catalog_id}/rag/crawl */
+  crawlAgentRagUrl(
+    catalogId: string,
+    url: string,
+    maxPages: number = 3
+  ): Observable<AdminAgentCrawlResponse> {
+    return this.http
+      .post<AdminAgentCrawlResponse>(`${this.adminUrl}/agents/${catalogId}/rag/crawl`, {
+        url,
+        max_pages: maxPages
+      })
+      .pipe(
+        tap(res => {
+          const added = (res.created_docs || []).map(d => this.normalizeRagDoc(d));
+          if (added.length > 0) {
+            this.agentRagDocsSignal.update(map => {
+              const existing = map[catalogId] || [];
+              const existingIds = new Set(added.map(d => d.id));
+              return {
+                ...map,
+                [catalogId]: [...added, ...existing.filter(d => !existingIds.has(d.id))]
+              };
+            });
+            this.adminAgentsSignal.update(list =>
+              list.map(a =>
+                a.id === catalogId
+                  ? {
+                      ...a,
+                      rag_docs_count: (a.rag_docs_count ?? a.global_rag_count ?? 0) + added.length
+                    }
+                  : a
+              )
+            );
+          }
         })
       );
   }

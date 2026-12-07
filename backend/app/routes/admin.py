@@ -5,6 +5,8 @@ from app.controllers.admin_controller import AdminController
 from app.core.security import get_current_admin
 from app.models.user import User
 from app.routes.schemas import (
+    AdminAgentCrawlRequest,
+    AdminAgentCrawlResponse,
     AdminAgentItemResponse,
     AdminAgentToggleRequest,
     AdminCreateUserRequest,
@@ -98,6 +100,20 @@ async def upload_agent_global_rag(
 ):
     """Uploads and vectorizes a global RAG knowledge document scoped to an AI specialist."""
     return await AdminController.upload_agent_rag_file(catalog_id, file, admin_user)
+
+
+@admin_router.post(
+    "/agents/{catalog_id}/rag/crawl",
+    response_model=AdminAgentCrawlResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def crawl_agent_global_rag_url(
+    catalog_id: str,
+    body: AdminAgentCrawlRequest,
+    admin_user: User = Depends(get_current_admin),
+):
+    """Crawls a public URL/playbook into Markdown and indexes it into an agent's Global RAG vault."""
+    return await AdminController.crawl_agent_rag_url(catalog_id, body, admin_user)
 
 
 @admin_router.delete("/agents/{catalog_id}/rag/{doc_id}")

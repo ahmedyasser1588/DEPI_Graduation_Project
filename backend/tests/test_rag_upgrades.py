@@ -843,3 +843,82 @@ async def test_auto_title_and_cross_chat_episodic_memory(monkeypatch):
     paths = app.openapi()["paths"]
     patch_ops = paths.get("/api/v1/chat/{workspace_id}/conversations/{conversation_id}", {})
     assert "patch" in patch_ops
+
+
+@pytest.mark.asyncio
+async def test_admin_rag_md_encodings_extensions_and_url_crawl(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from app.controllers import admin_controller as ac
+    from app.main import app
+    from app.rag.ingestion.loader import load_workspace_file
+    from app.routes.schemas.admin_schema import AdminAgentCrawlRequest
+
+    # 1. Admin extensions include .md, .docx, .csv, .txt, .pdf
+    assert {".pdf", ".txt", ".md", ".docx", ".csv"}.issubset(ac._ALLOWED_EXTENSIONS)
+
+    # 2. Markdown files with UTF-8 BOM or cp1256 Arabic load cleanly without UnicodeDecodeError
+    md_bom = tmp_path / "sales_notes.md"
+    md_bom.write_bytes("\ufeff# B2B Objection Playbook\nHandle 20% discount requests cleanly.".encode("utf-8"))
+    docs_bom = load_workspace_file(md_bom, "global_agent_1", "d1", "sales_notes.md")
+    assert len(docs_bom) == 1
+    assert "Objection Playbook" in docs_bom[0].page_content
+
+    md_cp1256 = tmp_path / "arabic_playbook.md"
+    md_cp1256.write_bytes("# خطة المبيعات\nالتركيز على قيمة العائد الشهري.".encode("cp1256"))
+    docs_cp = load_workspace_file(md_cp1256, "global_agent_1", "d2", "arabic_playbook.md")
+    assert len(docs_cp) == 1
+    assert "خطة المبيعات" in docs_cp[0].page_content
+
+    # 3. Admin URL crawl indexes page into global_agent_<id> and returns created_docs with file_size_bytes
+    cat_id = PydanticObjectId()
+    fake_agent = SimpleNamespace(id=cat_id, name="Karim")
+    fake_admin = SimpleNamespace(email="admin@mowuzzuf.ai")
+    indexed_batches = []
+    inserted_docs = []
+
+    monkeypatch.setattr(ac, "_global_agent_upload_dir", lambda cid: tmp_path)
+    monkeypatch.setattr("app.controllers.admin_controller.record_audit", AsyncMock())
+    monkeypatch.setattr("app.rag.retrivar.vector_store.create_vector_store", lambda ch: indexed_batches.append(ch))
+    monkeypatch.setattr("app.rag.retrivar.retriver.invalidate_bm25_cache", lambda: None)
+
+    class FakeAgentCatalog:
+        @classmethod
+        async def get(cls, oid):
+            return fake_agent
+
+    class FakeGlobalDoc:
+        def __init__(self, **kw):
+            for k, v in kw.items():
+                setattr(self, k, v)
+            self.created_at = datetime.now(timezone.utc)
+
+        async def insert(self):
+            inserted_docs.append(self)
+
+    monkeypatch.setattr(ac, "AgentCatalog", FakeAgentCatalog)
+    monkeypatch.setattr(ac, "AgentGlobalDocument", FakeGlobalDoc)
+    monkeypatch.setattr("app.services.web_crawler.is_safe_public_url", lambda u: True)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/html"},
+            text="<html><head><title>Enterprise Sales Guide</title></head><body><h1>Value Selling</h1><p>Anchor ROI before discussing price.</p></body></html>",
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        res = await ac.AdminController.crawl_agent_rag_url(
+            str(cat_id),
+            AdminAgentCrawlRequest(url="https://sales.example.com/guide", max_pages=1),
+            fake_admin,
+            http_client=client,
+        )
+
+    assert res.status == "success"
+    assert res.pages_crawled == 1
+    assert res.total_chunks >= 1
+    assert len(res.created_docs) == 1
+    assert res.created_docs[0].file_size_bytes == res.created_docs[0].size_bytes > 0
+    assert inserted_docs[0].catalog_id == cat_id
+    assert len(indexed_batches) >= 1
+    assert "/api/v1/admin/agents/{catalog_id}/rag/crawl" in app.openapi()["paths"]

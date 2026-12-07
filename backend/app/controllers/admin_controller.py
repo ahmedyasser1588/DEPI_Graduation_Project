@@ -40,6 +40,8 @@ from app.rag.configuration.settings import settings as rag_settings
 from app.rag.ingestion.chunker import chunk_documents
 from app.rag.ingestion.loader import load_workspace_file
 from app.routes.schemas.admin_schema import (
+    AdminAgentCrawlRequest,
+    AdminAgentCrawlResponse,
     AdminAgentItemResponse,
     AdminAuditEntryResponse,
     AdminCreateUserRequest,
@@ -61,7 +63,7 @@ from app.routes.schemas.admin_schema import (
 
 logger = logging.getLogger(__name__)
 
-_ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md"}
+_ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md", ".docx", ".csv"}
 _MAX_FILE_BYTES = 25 * 1024 * 1024
 _MAX_STORED_VISITOR_KEYS = 5000
 
@@ -138,6 +140,7 @@ def _to_global_rag_item(doc: AgentGlobalDocument) -> AgentGlobalRagFileResponse:
         filename=doc.filename,
         mime_type=doc.mime_type,
         size_bytes=doc.size_bytes,
+        file_size_bytes=doc.size_bytes,
         chunks_count=doc.chunks_count,
         uploaded_by=doc.uploaded_by,
         created_at=doc.created_at,
@@ -366,6 +369,7 @@ class AdminController:
                     conversations_count=conv_counts.get(cid, 0),
                     deliverables_count=deliv_counts.get(cid, 0),
                     global_rag_count=len(agent_docs),
+                    rag_docs_count=len(agent_docs),
                     global_rag_files=[_to_global_rag_item(gd) for gd in agent_docs],
                 )
             )
@@ -436,7 +440,7 @@ class AdminController:
         if Path(original_name).suffix.lower() not in _ALLOWED_EXTENSIONS:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Unsupported file type. Allowed extensions: .pdf, .txt, .md",
+                detail="Unsupported file type. Allowed extensions: .pdf, .docx, .txt, .md, .csv",
             )
 
         contents = await file.read()
@@ -493,6 +497,163 @@ class AdminController:
             target=f"{agent.name} :: {original_name} ({chunks_count} chunks)",
         )
         return _to_global_rag_item(global_doc)
+
+    @staticmethod
+    async def crawl_agent_rag_url(
+        catalog_id: str,
+        body: AdminAgentCrawlRequest,
+        admin_user: User,
+        http_client=None,
+    ) -> AdminAgentCrawlResponse:
+        from urllib.parse import urlparse
+        import httpx
+        from langchain_core.documents import Document
+        from app.services.web_crawler import (
+            discover_priority_links,
+            html_to_clean_markdown,
+            is_safe_public_url,
+        )
+
+        obj_id = parse_object_id(catalog_id, label="catalog_id")
+        agent = await AgentCatalog.get(obj_id)
+        if not agent:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Agent catalog template not found.",
+            )
+
+        normalized_url = (body.url or "").strip()
+        if normalized_url and not normalized_url.startswith(("http://", "https://")):
+            normalized_url = "https://" + normalized_url
+
+        if not normalized_url or not is_safe_public_url(normalized_url):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid or unsafe public URL for crawling: {body.url}",
+            )
+
+        scope_id = f"global_agent_{agent.id}"
+        max_pages = max(1, min(int(body.max_pages or 3), 10))
+        headers = {"User-Agent": "MowuzzufBot/1.0 (+https://mowuzzuf.ai)"}
+
+        owns_client = http_client is None
+        client = http_client or httpx.AsyncClient(timeout=18.0, follow_redirects=True, headers=headers)
+
+        crawled_pages: List[tuple[str, str, str]] = []
+        errors: List[str] = []
+
+        try:
+            async def _fetch(target: str) -> Optional[str]:
+                try:
+                    resp = await client.get(target)
+                    if resp.status_code >= 400:
+                        errors.append(f"{target}: HTTP {resp.status_code}")
+                        return None
+                    ctype = (resp.headers.get("content-type") or "").lower()
+                    if ctype and not any(t in ctype for t in ("text/html", "text/plain", "text/markdown", "application/xhtml")):
+                        errors.append(f"{target}: unsupported content-type ({ctype})")
+                        return None
+                    return resp.text
+                except Exception as exc:
+                    errors.append(f"{target}: {exc}")
+                    return None
+
+            seed_html = await _fetch(normalized_url)
+            discovered: List[str] = []
+            if seed_html:
+                title, md_body, links = html_to_clean_markdown(seed_html, normalized_url)
+                if md_body.strip():
+                    crawled_pages.append((normalized_url, title, md_body))
+                if max_pages > 1:
+                    discovered = discover_priority_links(links, normalized_url, max_links=max_pages)
+
+            for sub_url in discovered:
+                if len(crawled_pages) >= max_pages:
+                    break
+                sub_html = await _fetch(sub_url)
+                if not sub_html:
+                    continue
+                sub_title, sub_md, _ = html_to_clean_markdown(sub_html, sub_url)
+                if sub_md.strip():
+                    crawled_pages.append((sub_url, sub_title, sub_md))
+        finally:
+            if owns_client:
+                await client.aclose()
+
+        if not crawled_pages:
+            detail_msg = "; ".join(errors[:2]) if errors else "No readable text content found at that URL."
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Could not extract RAG content from URL: {detail_msg}",
+            )
+
+        from app.rag.retrivar.retriver import invalidate_bm25_cache
+        from app.rag.retrivar.vector_store import create_vector_store
+
+        created_docs: List[AgentGlobalRagFileResponse] = []
+        total_chunks = 0
+        upload_dir = _global_agent_upload_dir(str(agent.id))
+
+        for page_url, page_title, md_text in crawled_pages:
+            doc_id = PydanticObjectId()
+            parsed = urlparse(page_url)
+            slug_part = re.sub(r"[^a-zA-Z0-9_-]+", "_", (parsed.path or "").strip("/"))[:40].strip("_")
+            host_part = _safe_filename(parsed.netloc or "web")
+            filename = f"{host_part}_{slug_part}.md" if slug_part else f"{host_part}.md"
+
+            full_md = f"# {page_title}\nSource: {page_url}\n\n{md_text}".strip()
+            raw_bytes = full_md.encode("utf-8")
+            (upload_dir / f"{doc_id}_{filename}").write_bytes(raw_bytes)
+
+            lc_doc = Document(
+                page_content=full_md,
+                metadata={
+                    "workspace_id": scope_id,
+                    "document_id": str(doc_id),
+                    "source": page_url,
+                    "title": page_title,
+                    "type": "global_web_rag",
+                    "section": f"Web Playbook ({agent.name})",
+                    "source_format": "md",
+                },
+            )
+            chunks = chunk_documents([lc_doc], inject_context=True)
+            chunks_count = len(chunks)
+            if chunks:
+                create_vector_store(chunks)
+                total_chunks += chunks_count
+
+            global_doc = AgentGlobalDocument(
+                id=doc_id,
+                catalog_id=agent.id,
+                agent_name=agent.name,
+                filename=filename,
+                mime_type="text/markdown",
+                size_bytes=len(raw_bytes),
+                chunks_count=chunks_count,
+                uploaded_by=admin_user.email,
+            )
+            await global_doc.insert()
+            created_docs.append(_to_global_rag_item(global_doc))
+
+        if total_chunks > 0:
+            invalidate_bm25_cache()
+
+        await record_audit(
+            actor=admin_user.email,
+            action="CRAWL_GLOBAL_AGENT_RAG",
+            target=f"{agent.name} :: {normalized_url} ({len(crawled_pages)} pages, {total_chunks} chunks)",
+        )
+        return AdminAgentCrawlResponse(
+            status="success",
+            catalog_id=str(agent.id),
+            agent_name=agent.name,
+            url=normalized_url,
+            pages_crawled=len(crawled_pages),
+            total_chunks=total_chunks,
+            created_docs=created_docs,
+            errors=errors,
+        )
 
     @staticmethod
     async def delete_agent_rag_file(

@@ -1,5 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { AdminService } from '../../../core/services/admin.service';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -9,7 +10,7 @@ import { formatLocalDateTime } from '../../../shared/helper/date-utils';
 @Component({
   selector: 'app-admin-agents',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule],
   templateUrl: './admin-agents.component.html',
   styleUrl: './admin-agents.component.css'
 })
@@ -22,6 +23,9 @@ export class AdminAgentsComponent implements OnInit {
   readonly agentRagDocsMap = this.adminService.agentRagDocs;
   readonly selectedCatalogId = signal<string>('');
   readonly isDragging = signal<boolean>(false);
+  readonly isCrawling = signal<boolean>(false);
+  crawlUrlDraft = '';
+  crawlMaxPages = 3;
 
   readonly selectedAgent = computed<AdminAgentCatalogItem | null>(() => {
     const id = this.selectedCatalogId();
@@ -165,6 +169,32 @@ export class AdminAgentsComponent implements OnInit {
       },
       error: (err) => {
         this.notificationService.showError('Delete Failed', err?.error?.detail || 'Could not remove RAG file.');
+      }
+    });
+  }
+
+  crawlUrlForSelected(): void {
+    const agent = this.selectedAgent();
+    const url = this.crawlUrlDraft.trim();
+    if (!agent || !url || this.isCrawling()) return;
+
+    this.isCrawling.set(true);
+    this.adminService.crawlAgentRagUrl(agent.id, url, this.crawlMaxPages).subscribe({
+      next: (res) => {
+        this.isCrawling.set(false);
+        this.crawlUrlDraft = '';
+        this.notificationService.showSuccess(
+          `Web Knowledge Indexed for ${agent.name}`,
+          `Crawled ${res.pages_crawled} page(s) (${res.total_chunks} chunks) into ${agent.name}'s RAG vault.`
+        );
+        this.adminService.loadAgents().subscribe({ error: () => {} });
+      },
+      error: (err) => {
+        this.isCrawling.set(false);
+        this.notificationService.showError(
+          'URL Crawl Failed',
+          err?.error?.detail || 'Could not extract readable content from that URL.'
+        );
       }
     });
   }

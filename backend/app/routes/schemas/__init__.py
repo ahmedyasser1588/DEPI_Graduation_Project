@@ -70,6 +70,8 @@ from app.routes.schemas.ops_schema import (
     GmailOAuthUrlResponse,
 )
 from app.routes.schemas.admin_schema import (
+    AdminAgentCrawlRequest,
+    AdminAgentCrawlResponse,
     AdminAgentItemResponse,
     AdminAgentToggleRequest,
     AdminAuditEntryResponse,
@@ -146,6 +148,8 @@ __all__ = [
     "GmailOAuthCallbackRequest",
     "GmailOAuthUrlResponse",
     "AgentGlobalRagFileResponse",
+    "AdminAgentCrawlRequest",
+    "AdminAgentCrawlResponse",
     "AdminAgentItemResponse",
     "AdminAgentToggleRequest",
     "AdminUserItemResponse",

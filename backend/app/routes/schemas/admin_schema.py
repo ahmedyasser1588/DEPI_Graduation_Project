@@ -12,9 +12,26 @@ class AgentGlobalRagFileResponse(BaseModel):
     filename: str
     mime_type: str
     size_bytes: int
+    file_size_bytes: int = 0
     chunks_count: int
     uploaded_by: str
     created_at: datetime
+
+
+class AdminAgentCrawlRequest(BaseModel):
+    url: str = Field(..., min_length=4, max_length=500, description="Public website or article URL to crawl")
+    max_pages: int = Field(default=3, ge=1, le=10)
+
+
+class AdminAgentCrawlResponse(BaseModel):
+    status: str
+    catalog_id: str
+    agent_name: str
+    url: str
+    pages_crawled: int
+    total_chunks: int
+    created_docs: List[AgentGlobalRagFileResponse] = Field(default_factory=list)
+    errors: List[str] = Field(default_factory=list)
 
 
 class AdminAgentItemResponse(BaseModel):
@@ -34,6 +51,7 @@ class AdminAgentItemResponse(BaseModel):
     conversations_count: int = 0
     deliverables_count: int = 0
     global_rag_count: int = 0
+    rag_docs_count: int = 0
     global_rag_files: List[AgentGlobalRagFileResponse] = Field(default_factory=list)
 
 

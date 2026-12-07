@@ -22,6 +22,8 @@ export interface AdminOverview {
 export interface AdminAgentCatalogItem extends AgentCatalogItem {
   hired_count?: number;
   rag_docs_count?: number;
+  global_rag_count?: number;
+  global_rag_files?: AdminAgentRagDoc[];
 }
 
 export interface AdminAgentRagDoc {
@@ -29,8 +31,21 @@ export interface AdminAgentRagDoc {
   catalog_id?: string;
   filename: string;
   file_size_bytes?: number;
+  size_bytes?: number;
+  mime_type?: string;
   chunks_count?: number;
   created_at?: string;
+}
+
+export interface AdminAgentCrawlResponse {
+  status: string;
+  catalog_id: string;
+  agent_name: string;
+  url: string;
+  pages_crawled: number;
+  total_chunks: number;
+  created_docs: AdminAgentRagDoc[];
+  errors?: string[];
 }
 
 export interface AdminUser extends User {
