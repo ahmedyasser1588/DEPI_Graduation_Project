@@ -182,6 +182,7 @@ def evaluate_specialist_availability(
         ),
         "marketplace_card": {
             "agent_name": spec["name"],
+            "title": spec["role"],
             "role": spec["role"],
             "category": spec["category"],
             "price": spec["rate"],

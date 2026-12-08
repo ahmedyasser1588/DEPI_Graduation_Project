@@ -9,6 +9,7 @@ Compiles:
 """
 
 import logging
+import re
 from typing import Any, AsyncGenerator, Dict, List, Literal, Optional, Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -113,6 +114,12 @@ def _build_orchestrator_input(
     }
 
 
+_RAW_UPSELL_HTML_RE = re.compile(
+    r"(?:^|\n)(?:#{1,4}\s*)?(?:🛒[^\n]*\n+)?\s*<div\b[^>]*>.*?</div>",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
 def _extract_orchestrator_result(
     graph_output: Dict[str, Any],
     fallback_reply: str = "",
@@ -123,7 +130,7 @@ def _extract_orchestrator_result(
         if isinstance(msg, AIMessage):
             candidate = coerce_message_text(msg.content)
             if candidate.strip():
-                reply_text = candidate
+                reply_text = _RAW_UPSELL_HTML_RE.sub("", candidate).strip()
                 break
 
     upsells = list(graph_output.get("marketplace_upsells") or [])
@@ -218,6 +225,7 @@ async def stream_alex_orchestrator(
 
     streamed_chunks: List[str] = []
     final_output: Dict[str, Any] = {}
+    suppress_html = False
 
     ctx_token = active_orchestrator_ctx.set(
         {
@@ -251,9 +259,17 @@ async def stream_alex_orchestrator(
                 chunk = ev.get("data", {}).get("chunk")
                 chunk_text = coerce_message_text(getattr(chunk, "content", "")) if chunk else ""
                 has_tool_chunks = bool(getattr(chunk, "tool_call_chunks", None))
-                if chunk_text and not has_tool_chunks:
-                    streamed_chunks.append(chunk_text)
-                    yield {"event": "token", "data": {"text": chunk_text}}
+                if chunk_text and not has_tool_chunks and not suppress_html:
+                    div_idx = chunk_text.lower().find("<div")
+                    if div_idx != -1:
+                        clean_prefix = chunk_text[:div_idx]
+                        if clean_prefix:
+                            streamed_chunks.append(clean_prefix)
+                            yield {"event": "token", "data": {"text": clean_prefix}}
+                        suppress_html = True
+                    else:
+                        streamed_chunks.append(chunk_text)
+                        yield {"event": "token", "data": {"text": chunk_text}}
             elif kind == "on_chain_end" and ev.get("name") == "LangGraph":
                 candidate = ev.get("data", {}).get("output")
                 if isinstance(candidate, dict):
