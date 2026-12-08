@@ -444,14 +444,22 @@ def _build_sales_response(graph_output: Dict[str, Any], fallback_text: str = "")
                 final_reply_text = candidate
                 break
 
-    default_follow_ups = [
-        "هل تحب نجهز سكريبت مكالمة الديمو (Discovery Call Script) بالحرف؟",
-        "هل تريد حساب العائد الاستثماري (ROI) لأكبر باقة عندك لمواجهة اعتراض السعر؟",
-        "هل تحب نكتب تسلسل رسائل التواصل البارد (Cold Outreach Sequence) لـ LinkedIn؟",
-    ]
+    effective_reply = final_reply_text or fallback_text
+    if _ARABIC_CHAR_RE.search(effective_reply):
+        default_follow_ups = [
+            "هل تحب نجهز سكريبت مكالمة الديمو (Discovery Call Script) بالحرف؟",
+            "هل تريد حساب العائد الاستثماري (ROI) لأكبر باقة عندك لمواجهة اعتراض السعر؟",
+            "هل تحب نكتب تسلسل رسائل التواصل البارد (Cold Outreach Sequence) لـ LinkedIn؟",
+        ]
+    else:
+        default_follow_ups = [
+            "Would you like me to write a word-for-word Discovery Call Script next?",
+            "Should we calculate the ROI for your main package to handle price objections?",
+            "Would you like a multi-step LinkedIn Cold Outreach Sequence to pair with this?",
+        ]
 
     return SalesAgentResponse(
-        reply=final_reply_text or fallback_text,
+        reply=effective_reply,
         agent_name="Karim",
         role="Sales Specialist",
         deliverable=graph_output.get("deliverable"),

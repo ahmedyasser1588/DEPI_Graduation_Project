@@ -177,8 +177,8 @@ def evaluate_specialist_availability(
         "specialist": spec,
         "action": "marketplace_upsell",
         "upsell_pitch": (
-            f"زميلي {spec['name']} ({spec['role']}) هو المسؤول عن النقطة دي في فريقنا. "
-            f"تقدر تعينه في شركتك من الـ Marketplace بـ {spec['rate']} عشان يجهزلك المطلوب بأعلى جودة فوراً."
+            f"{spec['name']} ({spec['role']}) is the dedicated specialist for this domain on our team. "
+            f"You can hire them from the Marketplace for {spec['rate']} to deliver expert output immediately."
         ),
         "marketplace_card": {
             "agent_name": spec["name"],
