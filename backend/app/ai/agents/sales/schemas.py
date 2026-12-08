@@ -139,3 +139,7 @@ class SalesAgentResponse(BaseModel):
         default=None,
         description="Marketplace upsell card if prospect requested an unhired specialist capability"
     )
+    marketplace_upsells: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="All Marketplace upsell cards if prospect requested multiple unhired specialist capabilities"
+    )

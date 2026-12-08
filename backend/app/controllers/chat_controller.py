@@ -245,13 +245,17 @@ def _resolve_action_type(raw_action: str) -> ExternalActionType:
 
 
 def _sales_response_to_dict(sales_res: Any) -> Dict[str, Any]:
+    upsells = [u for u in (getattr(sales_res, "marketplace_upsells", None) or []) if isinstance(u, dict)]
+    primary_upsell = sales_res.marketplace_upsell or (upsells[0] if upsells else None)
+    if primary_upsell and not upsells:
+        upsells = [primary_upsell]
     return {
         "reply": sales_res.reply,
         "deliverable": sales_res.deliverable.model_dump() if sales_res.deliverable else None,
         "pending_approval": sales_res.pending_approval.model_dump() if sales_res.pending_approval else None,
         "sentiment_analysis": sales_res.sentiment_analysis.model_dump() if sales_res.sentiment_analysis else None,
-        "marketplace_upsell": sales_res.marketplace_upsell,
-        "marketplace_upsells": [sales_res.marketplace_upsell] if sales_res.marketplace_upsell else [],
+        "marketplace_upsell": primary_upsell,
+        "marketplace_upsells": upsells,
         "follow_up_suggestions": sales_res.follow_up_suggestions,
     }
 

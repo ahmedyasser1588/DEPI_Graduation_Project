@@ -70,6 +70,7 @@ class SalesAgentState(TypedDict):
     sentiment_analysis: Optional[LeadSentimentAnalysis]
     pending_approval: Optional[PendingApprovalAction]
     marketplace_upsell: Optional[Dict[str, Any]]
+    marketplace_upsells: List[Dict[str, Any]]
 
 
 # ==============================================================================
@@ -264,6 +265,8 @@ async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
     # Extract HITL approvals & Marketplace upsells ONLY from actual ToolMessages in this turn
     pending_approval: Optional[PendingApprovalAction] = None
     marketplace_upsell: Optional[Dict[str, Any]] = None
+    marketplace_upsells: List[Dict[str, Any]] = []
+    seen_upsells: set = set()
 
     for msg in turn_messages:
         if not isinstance(msg, ToolMessage):
@@ -298,7 +301,12 @@ async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
         if parsed_tool_data.get("action") == "marketplace_upsell":
             card = parsed_tool_data.get("marketplace_card")
             if isinstance(card, dict):
-                marketplace_upsell = card
+                key = str(card.get("agent_name") or card.get("category") or id(card))
+                if key not in seen_upsells:
+                    seen_upsells.add(key)
+                    marketplace_upsells.append(card)
+                if marketplace_upsell is None:
+                    marketplace_upsell = card
 
     if pending_approval is not None:
         approval_text = json.dumps(pending_approval.payload, ensure_ascii=False)
@@ -315,6 +323,7 @@ async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
         "sentiment_analysis": sentiment,
         "pending_approval": pending_approval,
         "marketplace_upsell": marketplace_upsell,
+        "marketplace_upsells": marketplace_upsells,
     }
 
 
@@ -403,6 +412,7 @@ def _prepare_sales_invocation(
         "sentiment_analysis": None,
         "pending_approval": None,
         "marketplace_upsell": None,
+        "marketplace_upsells": [],
     }
 
     invoke_config: Dict[str, Any] = {}
@@ -449,6 +459,7 @@ def _build_sales_response(graph_output: Dict[str, Any], fallback_text: str = "")
         sentiment_analysis=graph_output.get("sentiment_analysis"),
         pending_approval=graph_output.get("pending_approval"),
         marketplace_upsell=graph_output.get("marketplace_upsell"),
+        marketplace_upsells=list(graph_output.get("marketplace_upsells") or []),
     )
 
 
