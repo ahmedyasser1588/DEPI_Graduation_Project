@@ -14,10 +14,10 @@ from pydantic import BaseModel, Field
 
 class LLMConfig(BaseModel):
     primary_provider: str = Field("google")
-    primary_model: str = "gemini-3.8-flash"
+    primary_model: str = "gemini-flash-lite-latest"
 
     feedback_provider: str = Field("groq")
-    feedback_model: str = "llama-3.3-70b-versatile"
+    feedback_model: str = "openai/gpt-oss-120b"
 
     temperature: float = Field(0.4, ge=0, le=1)
 

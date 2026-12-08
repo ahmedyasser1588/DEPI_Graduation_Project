@@ -26,11 +26,21 @@ from app.ai.agents.marketing.prompts import get_marketing_prompt
 from app.ai.agents.marketing.tools import create_marketing_tools, marketing_tools
 from app.ai.llm_factory import get_llm
 from app.ai.schemas.common import DeliverableDraft
-from app.ai.tools import ALL_SHARED_TOOLS, query_workspace_knowledge, rag_tool, web_search_tool
 from app.core.config import settings
 from app.enums.deliverable_type import DeliverableType
 
 logger = logging.getLogger(__name__)
+
+try:
+    from app.ai.tools import ALL_SHARED_TOOLS, query_workspace_knowledge, rag_tool, web_search_tool
+except ImportError as exc:
+    logger.warning("Shared platform tools unavailable in this environment (%s); running with marketing tools only.", exc)
+    ALL_SHARED_TOOLS = []
+    rag_tool = None
+    web_search_tool = None
+
+    def query_workspace_knowledge(*args: Any, **kwargs: Any) -> str:
+        return "No documents have been uploaded for this brand workspace yet."
 
 
 # ==============================================================================
@@ -91,11 +101,14 @@ def _provider_has_credentials(provider: str) -> bool:
         )
         if not has_key:
             return False
-        try:
-            import langchain_google_genai  # noqa: F401
-            return True
-        except ImportError:
-            return False
+        # llm_factory supports Google Gemini via either langchain_google_genai or openai-compatible adapter
+        for mod_name in ("langchain_google_genai", "openai"):
+            try:
+                __import__(mod_name)
+                return True
+            except ImportError:
+                continue
+        return False
     if p == "groq":
         return bool((settings.GROQ_API_KEY or os.getenv("GROQ_API_KEY") or "").strip())
     if p == "openai":
@@ -190,7 +203,7 @@ def get_active_marketing_tools(
     )
 
     shared_tools = [t for t in ALL_SHARED_TOOLS if t is not rag_tool]
-    if not cfg.enable_web_search:
+    if not cfg.enable_web_search and web_search_tool is not None:
         shared_tools = [t for t in shared_tools if t is not web_search_tool]
 
     return list(marketing_tools) + hybrid_tools + shared_tools
