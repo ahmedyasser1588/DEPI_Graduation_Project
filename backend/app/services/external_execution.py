@@ -127,6 +127,7 @@ async def _send_via_gmail_oauth_api(
 _INLINE_MD = re.compile(r"\*\*(.+?)\*\*|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])|`([^`]+)`|\[([^\]]+)\]\((https?://[^)\s]+)\)")
 _TABLE_SEPARATOR = re.compile(r"^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$")
 _NUMBERED_ITEM = re.compile(r"^\d+[.)]\s+")
+_DIVIDER_LINE = re.compile(r"^(?:-{3,}|\*{3,}|_{3,})$")
 
 
 def _rich_text(text: str, chunk_limit: int = 1800) -> List[Dict[str, Any]]:
@@ -192,7 +193,7 @@ def _table_block(lines: List[str], chunk_limit: int) -> Dict[str, Any]:
 
 
 def _markdown_to_notion_blocks(markdown_text: str, chunk_limit: int = 1800) -> List[Dict[str, Any]]:
-    """Converts Markdown into Notion blocks: headings, bullets, numbered items, tables and formatted paragraphs."""
+    """Converts Markdown into Notion blocks: headings, dividers, quotes, code, bullets, numbered items, tables, and formatted paragraphs."""
     blocks: List[Dict[str, Any]] = []
     lines = markdown_text.splitlines()
     i = 0
@@ -200,6 +201,43 @@ def _markdown_to_notion_blocks(markdown_text: str, chunk_limit: int = 1800) -> L
         line = lines[i].strip()
         i += 1
         if not line:
+            continue
+        if _DIVIDER_LINE.match(line):
+            blocks.append({"object": "block", "type": "divider", "divider": {}})
+            continue
+        if line.startswith("```"):
+            code_lines: List[str] = []
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                code_lines.append(lines[i])
+                i += 1
+            if i < len(lines) and lines[i].strip().startswith("```"):
+                i += 1
+            code_body = "\n".join(code_lines)[:chunk_limit]
+            blocks.append(
+                {
+                    "object": "block",
+                    "type": "code",
+                    "code": {
+                        "rich_text": [{"type": "text", "text": {"content": code_body}}],
+                        "language": "plain text",
+                    },
+                }
+            )
+            continue
+        if line == ">" or line.startswith(">"):
+            quote_lines = [line[1:].lstrip()]
+            while i < len(lines) and (lines[i].strip() == ">" or lines[i].strip().startswith(">")):
+                quote_lines.append(lines[i].strip()[1:].lstrip())
+                i += 1
+            quote_text = "\n".join(quote_lines).strip()
+            if quote_text:
+                blocks.append(
+                    {
+                        "object": "block",
+                        "type": "quote",
+                        "quote": {"rich_text": _rich_text(quote_text, chunk_limit)},
+                    }
+                )
             continue
         if line.startswith("|"):
             table_lines = [line]
@@ -212,7 +250,14 @@ def _markdown_to_notion_blocks(markdown_text: str, chunk_limit: int = 1800) -> L
                 for t in table_lines:
                     blocks.append({"object": "block", "type": "paragraph", "paragraph": {"rich_text": _rich_text(t, chunk_limit)}})
             continue
-        for prefix, block_type in (("### ", "heading_3"), ("## ", "heading_2"), ("# ", "heading_1")):
+        for prefix, block_type in (
+            ("###### ", "heading_3"),
+            ("##### ", "heading_3"),
+            ("#### ", "heading_3"),
+            ("### ", "heading_3"),
+            ("## ", "heading_2"),
+            ("# ", "heading_1"),
+        ):
             if line.startswith(prefix):
                 blocks.append({"object": "block", "type": block_type, block_type: {"rich_text": _rich_text(line[len(prefix):], chunk_limit)}})
                 break

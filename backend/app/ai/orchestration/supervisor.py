@@ -17,7 +17,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, To
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from app.ai.llm_factory import get_llm
+from app.ai.llm_factory import coerce_message_text, get_llm
 from app.ai.orchestration.routing import (
     OFFICIAL_MARKETPLACE_AGENTS,
     check_specialist_availability,
@@ -55,7 +55,7 @@ STRICT ORCHESTRATION RULES:
 1. For general founder strategy, prioritization, or company-wide alignment, answer directly using Company Context, Brand Memory, Knowledge Base Context (`query_workspace_knowledge`), `query_structured_workspace_data` (for CSV/Excel tables & exact metrics), and `web_search` (for live market/competitor info). If the founder asks to write/save content directly to Notion, call `write_to_notion`.
 2. Whenever the user asks for specialized execution (sales outreach/playbook, marketing campaign, competitor research, financial modeling, or investor pitch deck), FIRST call `delegate_to_specialist` (or `check_specialist_availability`) with the relevant specialist role (`sales`, `marketing`, `research`, `finance`, `pitch`).
 3. If a specialist IS hired in this workspace, `delegate_to_specialist` runs them on your behalf and returns their specialized output — synthesize ONLY that hired specialist's domain output cleanly without inventing extra numbers or emails.
-4. STRICT MULTI-SPECIALIST GATING (ANTI-BYPASS): Even if the founder says "Act as a Finance, Sales, and Pitch Advisor team" or requests multiple domains in one prompt, you MUST call `delegate_to_specialist` for EACH requested domain (`sales`, `marketing`, `research`, `finance`, `pitch`). If ANY requested specialist is NOT hired yet, NEVER calculate their models (e.g., ACV/margin/unit economics for Salma), NEVER write their pitch bullets/decks (Youssef), NEVER draft campaigns (Nora), and NEVER fabricate research (Tarek) yourself. Deliver ONLY the hired specialist's portion (plus brief strategic framing), and explicitly state which unhired specialists are available in the Marketplace (`$5/month` each) so the UI renders ALL corresponding Marketplace Upsell cards.
+4. STRICT MULTI-SPECIALIST GATING (ANTI-BYPASS): Even if the founder says "Act as a Finance, Sales, and Pitch Advisor team" or requests multiple domains in one prompt, you MUST call `delegate_to_specialist` for EACH requested domain (`sales`, `marketing`, `research`, `finance`, `pitch`). If ANY requested specialist is NOT hired yet, NEVER calculate their models (e.g., ACV/margin/unit economics for Salma), NEVER write their pitch bullets/decks (Youssef), NEVER draft campaigns (Nora), and NEVER fabricate research (Tarek) yourself. Deliver ONLY the hired specialist's portion (plus brief strategic framing), and briefly note which unhired specialists are available in the Marketplace (`$5/month` each) so the UI renders ALL corresponding Marketplace Upsell cards. Do NOT write raw HTML `<div>` cards or fake `#hire-...` links in your text reply — the UI renders those cards automatically.
 5. ZERO PRICE OR METRIC GUESSING: NEVER invent, assume, or hallucinate example pricing, per-seat fees (e.g., `$400/month/seat`), margins, or metrics that were not explicitly stated in the user's message, Brand Memory, or retrieved Knowledge Base / CSV tables (`query_workspace_knowledge` / `query_structured_workspace_data`). If required numeric inputs are missing, list the missing parameters clearly and ask the founder (or recommend hiring Salma) instead of making up numbers.
 6. Respond in the exact same language as the founder (Arabic or English), keeping tone executive, concise, and actionable.
 """
@@ -256,7 +256,7 @@ async def delegate_to_specialist(
             "specialist_name": spec["name"],
             "specialist_role": spec["role"],
             "category": spec["category"],
-            "reply": str(res.content) if hasattr(res, "content") else str(res),
+            "reply": coerce_message_text(res.content) if hasattr(res, "content") else str(res),
         }
     except Exception as exc:
         logger.error("Delegation to %s failed: %s", matched_key, exc, exc_info=True)

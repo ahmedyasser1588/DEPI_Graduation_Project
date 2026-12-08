@@ -16,7 +16,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
-from app.ai.llm_factory import get_llm, trim_context_block, trim_history_messages
+from app.ai.llm_factory import coerce_message_text, get_llm, trim_context_block, trim_history_messages
 from app.ai.orchestration.state import OrchestratorState
 from app.ai.orchestration.supervisor import (
     ALEX_SUPERVISOR_TOOLS,
@@ -120,9 +120,11 @@ def _extract_orchestrator_result(
     final_messages = graph_output.get("messages", [])
     reply_text = ""
     for msg in reversed(final_messages):
-        if isinstance(msg, AIMessage) and msg.content:
-            reply_text = str(msg.content)
-            break
+        if isinstance(msg, AIMessage):
+            candidate = coerce_message_text(msg.content)
+            if candidate.strip():
+                reply_text = candidate
+                break
 
     upsells = list(graph_output.get("marketplace_upsells") or [])
     primary_upsell = graph_output.get("marketplace_upsell") or (upsells[0] if upsells else None)
@@ -247,9 +249,9 @@ async def stream_alex_orchestrator(
                 if node_name and node_name != "supervisor":
                     continue
                 chunk = ev.get("data", {}).get("chunk")
-                chunk_text = getattr(chunk, "content", "") if chunk else ""
+                chunk_text = coerce_message_text(getattr(chunk, "content", "")) if chunk else ""
                 has_tool_chunks = bool(getattr(chunk, "tool_call_chunks", None))
-                if isinstance(chunk_text, str) and chunk_text and not has_tool_chunks:
+                if chunk_text and not has_tool_chunks:
                     streamed_chunks.append(chunk_text)
                     yield {"event": "token", "data": {"text": chunk_text}}
             elif kind == "on_chain_end" and ev.get("name") == "LangGraph":
@@ -306,9 +308,11 @@ specialist_tool_graph = _create_specialist_tool_graph()
 def _specialist_output_to_dict(messages: Sequence[BaseMessage], fallback_reply: str = "") -> Dict[str, Any]:
     reply_text = ""
     for msg in reversed(messages):
-        if isinstance(msg, AIMessage) and msg.content:
-            reply_text = str(msg.content)
-            break
+        if isinstance(msg, AIMessage):
+            candidate = coerce_message_text(msg.content)
+            if candidate.strip():
+                reply_text = candidate
+                break
     artifacts = extract_tool_artifacts(messages)
     return {
         "reply": reply_text or fallback_reply,
@@ -410,9 +414,9 @@ async def stream_specialist_with_tools(
             }
         elif kind == "on_chat_model_stream":
             chunk = ev.get("data", {}).get("chunk")
-            chunk_text = getattr(chunk, "content", "") if chunk else ""
+            chunk_text = coerce_message_text(getattr(chunk, "content", "")) if chunk else ""
             has_tool_chunks = bool(getattr(chunk, "tool_call_chunks", None))
-            if isinstance(chunk_text, str) and chunk_text and not has_tool_chunks:
+            if chunk_text and not has_tool_chunks:
                 streamed_chunks.append(chunk_text)
                 yield {"event": "token", "data": {"text": chunk_text}}
         elif kind == "on_chain_end" and ev.get("name") == "LangGraph":

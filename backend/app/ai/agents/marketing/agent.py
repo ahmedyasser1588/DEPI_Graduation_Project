@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from app.ai.agents.marketing.Config.config import MarketingAgentConfig, marketing_config
 from app.ai.agents.marketing.prompts import get_marketing_prompt
 from app.ai.agents.marketing.tools import create_marketing_tools, marketing_tools
-from app.ai.llm_factory import get_llm
+from app.ai.llm_factory import coerce_message_text, get_llm
 from app.ai.schemas.common import DeliverableDraft
 from app.core.config import settings
 from app.enums.deliverable_type import DeliverableType
@@ -473,9 +473,11 @@ async def run_marketing_agent(
     final_messages = graph_output.get("messages", [])
     final_reply_text = ""
     for msg in reversed(final_messages):
-        if isinstance(msg, AIMessage) and msg.content:
-            final_reply_text = str(msg.content)
-            break
+        if isinstance(msg, AIMessage):
+            candidate = coerce_message_text(msg.content)
+            if candidate.strip():
+                final_reply_text = candidate
+                break
 
     return MarketingAgentResponse(
         reply=final_reply_text,
@@ -554,9 +556,9 @@ async def stream_marketing_agent(
             if node_name and node_name != "agent":
                 continue
             chunk = ev.get("data", {}).get("chunk")
-            chunk_text = getattr(chunk, "content", "") if chunk else ""
+            chunk_text = coerce_message_text(getattr(chunk, "content", "")) if chunk else ""
             has_tool_chunks = bool(getattr(chunk, "tool_call_chunks", None))
-            if isinstance(chunk_text, str) and chunk_text and not has_tool_chunks:
+            if chunk_text and not has_tool_chunks:
                 streamed_chunks.append(chunk_text)
                 yield {"event": "token", "data": {"text": chunk_text}}
         elif kind == "on_chain_end" and ev.get("name") == "LangGraph":
@@ -566,9 +568,11 @@ async def stream_marketing_agent(
 
     final_reply_text = "".join(streamed_chunks)
     for msg in reversed(final_output.get("messages", [])):
-        if isinstance(msg, AIMessage) and msg.content:
-            final_reply_text = str(msg.content)
-            break
+        if isinstance(msg, AIMessage):
+            candidate = coerce_message_text(msg.content)
+            if candidate.strip():
+                final_reply_text = candidate
+                break
 
     if not streamed_chunks and final_reply_text:
         yield {"event": "token", "data": {"text": final_reply_text}}

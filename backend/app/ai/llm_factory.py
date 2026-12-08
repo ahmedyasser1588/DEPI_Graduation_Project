@@ -92,12 +92,31 @@ def trim_history_messages(
 # OpenAI-Compatible Google Gemini BaseChatModel (supports tool thought_signatures)
 # ==============================================================================
 
+def coerce_message_text(content: Any) -> str:
+    """Normalize LangChain/Gemini string or block-list message content into plain text."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: List[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                text_val = item.get("text") or item.get("content")
+                if isinstance(text_val, str):
+                    parts.append(text_val)
+        return "\n".join(p for p in parts if p)
+    return str(content)
+
+
 def _lc_message_to_openai_dict(msg: BaseMessage) -> Dict[str, Any]:
     """Converts a LangChain BaseMessage into an OpenAI-compatible chat message dict."""
     if isinstance(msg, SystemMessage):
-        return {"role": "system", "content": msg.content if isinstance(msg.content, str) else str(msg.content)}
+        return {"role": "system", "content": coerce_message_text(msg.content)}
     if isinstance(msg, HumanMessage):
-        return {"role": "user", "content": msg.content if isinstance(msg.content, str) else str(msg.content)}
+        return {"role": "user", "content": coerce_message_text(msg.content)}
     if isinstance(msg, ToolMessage):
         return {
             "role": "tool",
@@ -107,7 +126,7 @@ def _lc_message_to_openai_dict(msg: BaseMessage) -> Dict[str, Any]:
     if isinstance(msg, AIMessage):
         payload: Dict[str, Any] = {
             "role": "assistant",
-            "content": (msg.content if isinstance(msg.content, str) else str(msg.content or "")) or None,
+            "content": coerce_message_text(msg.content) or None,
         }
         if msg.tool_calls:
             extra_map = (msg.additional_kwargs or {}).get("_tool_call_extra", {})
