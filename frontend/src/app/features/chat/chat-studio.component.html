@@ -456,7 +456,7 @@
                     <div>
                       <div class="text-[10px] font-mono font-bold uppercase text-indigo-700">RECOMMENDED SPECIALIST</div>
                       <div class="text-xs font-bold text-slate-900">
-                        {{ upsell.agent_name || 'AI Specialist' }} — {{ upsell.title || upsell.role || 'Domain Expert' }}
+                        {{ upsell.agent_name || 'AI Specialist' }} — {{ upsell.title || upsell.title || 'Domain Expert' }}
                       </div>
                       <p *ngIf="upsell.reason" class="text-[11px] text-slate-600 mt-0.5">{{ upsell.reason }}</p>
                     </div>
