@@ -30,11 +30,11 @@ PROJECT_AGENTS = [
         "capabilities": ["company_reasoning", "task_delegation", "memory_synthesis", "conflict_resolution"],
     },
     {
-        "name": "Nora",
+        "name": "Ahmed",
         "title": "Marketing Specialist",
         "category": AgentCategory.MARKETING_SPECIALIST,
         "source": AgentSource.OFFICIAL,
-        "avatar_url": "https://api.dicebear.com/7.x/bottts/svg?seed=NoraMarketing",
+        "avatar_url": "https://api.dicebear.com/7.x/bottts/svg?seed=AhmedMarketing",
         "short_bio": "Marketing strategy, content, campaigns, and approved social execution.",
         "rating": 5.0,
         "reviews_count": 95,
@@ -44,7 +44,7 @@ PROJECT_AGENTS = [
         "tags": ["Marketing Strategy", "Content Calendar", "Campaigns", "Social Execution"],
         "monthly_price": 5.0,
         "system_prompt_template": (
-            "You are Nora, the Marketing Specialist. You develop positioning, content calendars, "
+            "You are Ahmed, the Marketing Specialist. You develop positioning, content calendars, "
             "and marketing campaigns tailored to the startup target customer."
         ),
         "capabilities": ["gtm_strategy", "content_calendar", "campaign_planning", "social_drafting"],
