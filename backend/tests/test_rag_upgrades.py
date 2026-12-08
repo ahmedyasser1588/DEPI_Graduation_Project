@@ -922,3 +922,105 @@ async def test_admin_rag_md_encodings_extensions_and_url_crawl(tmp_path, monkeyp
     assert inserted_docs[0].catalog_id == cat_id
     assert len(indexed_batches) >= 1
     assert "/api/v1/admin/agents/{catalog_id}/rag/crawl" in app.openapi()["paths"]
+
+
+@pytest.mark.asyncio
+async def test_nora_youssef_alex_wiring_and_clickable_sources(monkeypatch):
+    import importlib
+    from app.ai.agents.marketing import agent as mkt_mod
+    from app.ai.agents.pitch import agent as pitch_mod
+    from app.ai.orchestration import supervisor as sup_mod
+    from app.ai.schemas.common import DeliverableDraft
+    from app.controllers import chat_controller as cc
+    from app.main import app
+
+    rt = importlib.import_module("app.ai.tools.rag_tool")
+    ws_mod = importlib.import_module("app.ai.tools.web_search")
+
+    # 1. Nora has check_specialist_availability and streams cleanly with _MockLLM
+    nora_tools = mkt_mod.get_active_marketing_tools(llm=MagicMock(), workspace_id="ws_1")
+    nora_tool_names = {getattr(t, "name", "") for t in nora_tools}
+    assert "check_specialist_availability" in nora_tool_names
+
+    # 2. Youssef includes write_to_notion_tool and rag_tool
+    youssef_tool_names = {getattr(t, "name", "") for t in pitch_mod._resolve_pitch_tools()}
+    assert "write_to_notion" in youssef_tool_names
+    assert "query_workspace_knowledge" in youssef_tool_names
+
+    # 3. _pitch_draft_to_dict skips deliverable for chat_reply and preserves marketplace_upsell
+    chat_draft = DeliverableDraft(
+        title="Pitch Advisor",
+        deliverable_type="chat_reply",
+        content="Here is quick advice.",
+        metadata={
+            "task": "chat",
+            "is_deliverable": False,
+            "marketplace_upsell": {"agent_name": "Salma", "specialist_role": "finance"},
+        },
+    )
+    chat_out = cc._pitch_draft_to_dict(chat_draft)
+    assert chat_out["deliverable"] is None
+    assert chat_out["marketplace_upsell"]["agent_name"] == "Salma"
+
+    deck_draft = DeliverableDraft(
+        title="Seed Pitch Deck",
+        deliverable_type="pitch_deck",
+        content="Slide 1...",
+        metadata={"task": "deck", "is_deliverable": True},
+    )
+    deck_out = cc._pitch_draft_to_dict(deck_draft)
+    assert deck_out["deliverable"] is not None
+
+    # 4. Alex extract_tool_artifacts collects plural marketplace_upsells from delegated specialist
+    from langchain_core.messages import ToolMessage
+    import json
+
+    delegated_msg = ToolMessage(
+        content=json.dumps(
+            {
+                "status": "delegated_success",
+                "specialist_name": "Salma",
+                "marketplace_upsells": [{"agent_name": "Youssef", "specialist_role": "pitch"}],
+            }
+        ),
+        tool_call_id="tc_salma",
+    )
+    arts = sup_mod.extract_tool_artifacts([delegated_msg])
+    assert [c["agent_name"] for c in arts["marketplace_upsells"]] == ["Youssef"]
+
+    # 5. Clickable sources collected from RAG (file + crawled web URL) and web_search
+    src_tok = rt.active_turn_sources_ctx.set([])
+    try:
+        monkeypatch.setattr(
+            rt,
+            "_retrieve_scoped_docs",
+            lambda **kw: [
+                Document(
+                    page_content="Pricing tier is $49/mo.",
+                    metadata={"workspace_id": "ws_src", "document_id": "doc_99", "title": "pricing.pdf", "type": "uploaded_doc"},
+                ),
+                Document(
+                    page_content="Enterprise features overview.",
+                    metadata={"workspace_id": "ws_src", "document_id": "web_1", "title": "Features Page", "source": "https://daz.com/features", "type": "website_crawl"},
+                ),
+            ],
+        )
+        rt.query_workspace_knowledge(query="pricing", workspace_id="ws_src")
+
+        monkeypatch.setattr(
+            ws_mod,
+            "_search_tavily",
+            lambda q, max_results=5: [{"title": "Competitor X", "url": "https://competitor.com", "snippet": "Starts at $39"}],
+        )
+        ws_mod.search_web("Competitor X pricing")
+
+        collected = rt.active_turn_sources_ctx.get() or []
+        assert len(collected) == 3
+        kinds = {s["kind"] for s in collected}
+        assert kinds == {"rag_file", "rag_web", "web_search"}
+        assert any(s["url"] == "https://competitor.com" for s in collected)
+        assert any(s["document_id"] == "doc_99" and s["url"] is None for s in collected)
+    finally:
+        rt.active_turn_sources_ctx.reset(src_tok)
+
+    assert "/api/v1/data/documents/{workspace_id}/{file_id}/content" in app.openapi()["paths"]

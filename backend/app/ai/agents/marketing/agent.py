@@ -12,10 +12,11 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Annotated, Any, Callable, Dict, List, Literal, Optional, Sequence, TypedDict
+from typing import Annotated, Any, AsyncGenerator, Callable, Dict, List, Literal, Optional, Sequence, TypedDict
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
@@ -42,6 +43,11 @@ except ImportError as exc:
     def query_workspace_knowledge(*args: Any, **kwargs: Any) -> str:
         return "No documents have been uploaded for this brand workspace yet."
 
+try:
+    from app.ai.orchestration.routing import check_specialist_availability
+except ImportError:
+    check_specialist_availability = None
+
 
 # ==============================================================================
 # 1. Agent Response & LangGraph State
@@ -56,6 +62,10 @@ class MarketingAgentResponse(BaseModel):
         default=None,
         description="Packaged deliverable when a plan, strategy, or calendar is requested",
     )
+    marketplace_upsell: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Marketplace upsell card if founder asks for an unhired specialist outside Marketing",
+    )
     follow_up_suggestions: List[str] = Field(
         default_factory=list,
         description="Suggested next actions for the founder",
@@ -67,6 +77,7 @@ class MarketingAgentState(TypedDict):
     messages: Annotated[Sequence[BaseMessage], add_messages]
     workspace_id: Optional[str]
     deliverable: Optional[DeliverableDraft]
+    marketplace_upsell: Optional[Dict[str, Any]]
 
 
 # ==============================================================================
@@ -205,6 +216,8 @@ def get_active_marketing_tools(
     shared_tools = [t for t in ALL_SHARED_TOOLS if t is not rag_tool]
     if not cfg.enable_web_search and web_search_tool is not None:
         shared_tools = [t for t in shared_tools if t is not web_search_tool]
+    if check_specialist_availability is not None and check_specialist_availability not in shared_tools:
+        shared_tools.append(check_specialist_availability)
 
     return list(marketing_tools) + hybrid_tools + shared_tools
 
@@ -282,8 +295,11 @@ def create_marketing_graph(
     )
     llm_with_tools = resolved_llm.bind_tools(resolved_tools)
 
-    async def call_marketing_model(state: MarketingAgentState) -> Dict[str, Any]:
-        response = await llm_with_tools.ainvoke(state["messages"])
+    async def call_marketing_model(
+        state: MarketingAgentState,
+        config: Optional[RunnableConfig] = None,
+    ) -> Dict[str, Any]:
+        response = await llm_with_tools.ainvoke(state["messages"], config=config)
         return {"messages": [response]}
 
     def should_continue(state: MarketingAgentState) -> Literal["tools", "deliverable_evaluator"]:
@@ -298,15 +314,30 @@ def create_marketing_graph(
         final_text = last_message.content if hasattr(last_message, "content") else str(last_message)
 
         current_user_prompt = ""
-        for msg in reversed(messages):
-            if isinstance(msg, HumanMessage):
-                current_user_prompt = str(msg.content)
+        last_human_idx = -1
+        for idx in range(len(messages) - 1, -1, -1):
+            if isinstance(messages[idx], HumanMessage):
+                current_user_prompt = str(messages[idx].content)
+                last_human_idx = idx
                 break
+
+        marketplace_upsell: Optional[Dict[str, Any]] = None
+        turn_messages = messages[last_human_idx + 1 :] if last_human_idx >= 0 else messages
+        for msg in turn_messages:
+            if isinstance(msg, ToolMessage) and msg.content:
+                try:
+                    parsed = json.loads(str(msg.content))
+                    if isinstance(parsed, dict) and parsed.get("action") == "marketplace_upsell":
+                        card = parsed.get("marketplace_card")
+                        if isinstance(card, dict) and marketplace_upsell is None:
+                            marketplace_upsell = card
+                except Exception:
+                    continue
 
         deliverable_draft: Optional[DeliverableDraft] = None
         if _is_deliverable_requested(current_user_prompt, cfg):
             deliverable_type, title = _infer_deliverable_type_and_title(current_user_prompt)
-            tool_outputs = _extract_structured_tool_outputs(messages)
+            tool_outputs = _extract_structured_tool_outputs(turn_messages)
             deliverable_draft = DeliverableDraft(
                 title=title,
                 deliverable_type=deliverable_type,
@@ -321,7 +352,10 @@ def create_marketing_graph(
                 },
             )
 
-        return {"deliverable": deliverable_draft}
+        return {
+            "deliverable": deliverable_draft,
+            "marketplace_upsell": marketplace_upsell,
+        }
 
     workflow = StateGraph(MarketingAgentState)
     workflow.add_node("agent", call_marketing_model)
@@ -347,17 +381,28 @@ def create_marketing_graph(
 # 6. High-Level Execution Interfaces
 # ==============================================================================
 
-async def run_marketing_agent(
-    user_message: str,
-    workspace_id: Optional[str] = None,
-    conversation_history: Optional[List[BaseMessage]] = None,
-    config: Optional[MarketingAgentConfig] = None,
-) -> MarketingAgentResponse:
-    """Executes Nora via her compiled LangGraph StateGraph."""
-    cfg = config or marketing_config
-    llm = get_marketing_llm(cfg)
+def _marketing_follow_ups(user_message: str) -> List[str]:
+    if any("\u0600" <= ch <= "\u06FF" for ch in (user_message or "")):
+        return [
+            "تحب نحول الاستراتيجية دي لجدول محتوى 30 يوم على منصاتك؟",
+            "هل تحب نجهز نسخ إعلانية (Ad Copy) ونراجعها بجودة تحريرية؟",
+            "تحب نحفظ الخطة التسويقية دي في Notion؟",
+        ]
+    return [
+        "Would you like a 30-day multi-channel content calendar for this strategy?",
+        "Should I draft and audit ad copy variants for your top channel?",
+        "Want me to save this marketing plan directly to Notion?",
+    ]
 
-    # Step A: Retrieve initial brand context (with fallback instructions when missing)
+
+def _prepare_marketing_inputs(
+    user_message: str,
+    workspace_id: Optional[str],
+    conversation_history: Optional[List[BaseMessage]],
+    custom_instructions: Optional[str],
+    cfg: MarketingAgentConfig,
+    llm: BaseChatModel,
+) -> tuple[List[BaseMessage], List[Any]]:
     scoped_retriever = _build_scoped_brand_retriever(workspace_id, cfg)
     rag_result = scoped_retriever(user_message)
     brand_context = rag_result.get("context", "").strip()
@@ -368,21 +413,47 @@ async def run_marketing_agent(
             else "No specific brand documentation uploaded yet. Explicitly label any assumptions."
         )
 
-    # Step B: Format messages using Nora's prompt template from prompts.py
     prompt_messages = get_marketing_prompt().format_messages(
         context=brand_context,
         input=user_message,
     )
-    initial_messages: List[BaseMessage] = [prompt_messages[0]]  # SystemMessage
+    sys_msg = prompt_messages[0]
+    if custom_instructions and custom_instructions.strip():
+        sys_msg = SystemMessage(
+            content=f"{sys_msg.content}\n\nCustom Founder Instructions:\n{custom_instructions.strip()}"
+        )
+
+    initial_messages: List[BaseMessage] = [sys_msg]
     if conversation_history:
         initial_messages.extend(conversation_history)
-    initial_messages.append(prompt_messages[-1])  # HumanMessage with {context} & {input}
+    initial_messages.append(prompt_messages[-1])
 
-    # Step C: Build workspace-scoped tools & run StateGraph
     active_tools = get_active_marketing_tools(
         llm=llm,
         workspace_id=workspace_id,
         config=cfg,
+    )
+    return initial_messages, active_tools
+
+
+async def run_marketing_agent(
+    user_message: str,
+    workspace_id: Optional[str] = None,
+    conversation_history: Optional[List[BaseMessage]] = None,
+    config: Optional[MarketingAgentConfig] = None,
+    custom_instructions: Optional[str] = None,
+    callbacks: Optional[List[Any]] = None,
+) -> MarketingAgentResponse:
+    """Executes Nora via her compiled LangGraph StateGraph."""
+    cfg = config or marketing_config
+    llm = get_marketing_llm(cfg)
+    initial_messages, active_tools = _prepare_marketing_inputs(
+        user_message=user_message,
+        workspace_id=workspace_id,
+        conversation_history=conversation_history,
+        custom_instructions=custom_instructions,
+        cfg=cfg,
+        llm=llm,
     )
     graph = create_marketing_graph(llm=llm, tools=active_tools, config=cfg)
 
@@ -390,10 +461,15 @@ async def run_marketing_agent(
         "messages": initial_messages,
         "workspace_id": workspace_id,
         "deliverable": None,
+        "marketplace_upsell": None,
     }
-    graph_output = await graph.ainvoke(graph_input)
+    run_cfg = {"callbacks": callbacks} if callbacks else None
+    graph_output = (
+        await graph.ainvoke(graph_input, config=run_cfg)
+        if run_cfg
+        else await graph.ainvoke(graph_input)
+    )
 
-    # Step D: Extract final assistant reply
     final_messages = graph_output.get("messages", [])
     final_reply_text = ""
     for msg in reversed(final_messages):
@@ -401,19 +477,113 @@ async def run_marketing_agent(
             final_reply_text = str(msg.content)
             break
 
-    default_follow_ups = [
-        "تحب نحول الاستراتيجية دي لجدول محتوى 30 يوم على منصاتك؟",
-        "هل تحب نجهز نسخ إعلانية (Ad Copy) ونراجعها بجودة تحريرية؟",
-        "تحب نحسن جدول المحتوى الحالي ونوزعه على أهداف الحملة؟",
-    ]
-
     return MarketingAgentResponse(
         reply=final_reply_text,
         agent_name=cfg.agent_name,
         role=cfg.agent_title,
         deliverable=graph_output.get("deliverable"),
-        follow_up_suggestions=default_follow_ups,
+        marketplace_upsell=graph_output.get("marketplace_upsell"),
+        follow_up_suggestions=_marketing_follow_ups(user_message),
     )
+
+
+async def stream_marketing_agent(
+    user_message: str,
+    workspace_id: Optional[str] = None,
+    conversation_history: Optional[List[BaseMessage]] = None,
+    config: Optional[MarketingAgentConfig] = None,
+    custom_instructions: Optional[str] = None,
+    callbacks: Optional[List[Any]] = None,
+) -> AsyncGenerator[Dict[str, Any], None]:
+    """Streams Nora's execution stages, live tokens, deliverables, and upsells."""
+    cfg = config or marketing_config
+    yield {"event": "status", "data": {"stage": "rag", "message": "Nora is reviewing brand voice & marketing vault..."}}
+
+    llm = get_marketing_llm(cfg)
+    initial_messages, active_tools = _prepare_marketing_inputs(
+        user_message=user_message,
+        workspace_id=workspace_id,
+        conversation_history=conversation_history,
+        custom_instructions=custom_instructions,
+        cfg=cfg,
+        llm=llm,
+    )
+    run_cfg = {"callbacks": callbacks} if callbacks else None
+
+    if not callable(getattr(llm, "bind_tools", None)):
+        streamed: List[str] = []
+        stream_iter = llm.astream(initial_messages, config=run_cfg) if run_cfg else llm.astream(initial_messages)
+        async for chunk in stream_iter:
+            piece = chunk.content if hasattr(chunk, "content") else str(chunk)
+            if isinstance(piece, str) and piece:
+                streamed.append(piece)
+                yield {"event": "token", "data": {"text": piece}}
+        yield {
+            "event": "result",
+            "data": MarketingAgentResponse(
+                reply="".join(streamed),
+                agent_name=cfg.agent_name,
+                role=cfg.agent_title,
+                deliverable=None,
+                marketplace_upsell=None,
+                follow_up_suggestions=_marketing_follow_ups(user_message),
+            ),
+        }
+        return
+
+    graph = create_marketing_graph(llm=llm, tools=active_tools, config=cfg)
+    graph_input: MarketingAgentState = {
+        "messages": initial_messages,
+        "workspace_id": workspace_id,
+        "deliverable": None,
+        "marketplace_upsell": None,
+    }
+    streamed_chunks: List[str] = []
+    final_output: Dict[str, Any] = {}
+
+    async for ev in graph.astream_events(graph_input, config=run_cfg, version="v2"):
+        kind = ev.get("event")
+        if kind == "on_tool_start":
+            tool_name = ev.get("name", "tool")
+            yield {
+                "event": "status",
+                "data": {"stage": "tool", "tool": tool_name, "message": f"Nora is running {tool_name}..."},
+            }
+        elif kind == "on_chat_model_stream":
+            node_name = ev.get("metadata", {}).get("langgraph_node")
+            if node_name and node_name != "agent":
+                continue
+            chunk = ev.get("data", {}).get("chunk")
+            chunk_text = getattr(chunk, "content", "") if chunk else ""
+            has_tool_chunks = bool(getattr(chunk, "tool_call_chunks", None))
+            if isinstance(chunk_text, str) and chunk_text and not has_tool_chunks:
+                streamed_chunks.append(chunk_text)
+                yield {"event": "token", "data": {"text": chunk_text}}
+        elif kind == "on_chain_end" and ev.get("name") == "LangGraph":
+            candidate = ev.get("data", {}).get("output")
+            if isinstance(candidate, dict):
+                final_output = candidate
+
+    final_reply_text = "".join(streamed_chunks)
+    for msg in reversed(final_output.get("messages", [])):
+        if isinstance(msg, AIMessage) and msg.content:
+            final_reply_text = str(msg.content)
+            break
+
+    if not streamed_chunks and final_reply_text:
+        yield {"event": "token", "data": {"text": final_reply_text}}
+
+    yield {
+        "event": "result",
+        "data": MarketingAgentResponse(
+            reply=final_reply_text,
+            agent_name=cfg.agent_name,
+            role=cfg.agent_title,
+            deliverable=final_output.get("deliverable"),
+            marketplace_upsell=final_output.get("marketplace_upsell"),
+            follow_up_suggestions=_marketing_follow_ups(user_message),
+        ),
+    }
 
 
 async def marketing_node(state: Dict[str, Any]) -> Dict[str, Any]:

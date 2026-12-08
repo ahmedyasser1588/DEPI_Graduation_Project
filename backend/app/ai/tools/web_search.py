@@ -241,7 +241,20 @@ def search_web(query: str, max_results: int = 5) -> str:
         title = res.get("title", f"Result {i}").strip()
         url = res.get("url", "").strip()
         snippet = res.get("snippet", "").strip()
-        
+
+        if url.startswith(("http://", "https://")):
+            try:
+                from app.ai.tools.rag_tool import record_turn_source
+
+                record_turn_source(
+                    title=title or url,
+                    url=url,
+                    kind="web_search",
+                    snippet=snippet,
+                )
+            except Exception:
+                pass
+
         block = f"{i}. **{title}**\n   - URL: {url}\n   - Summary: {snippet}"
         formatted_output.append(block)
 

@@ -829,7 +829,13 @@ def test_real_time_sse_token_streaming():
             "app.controllers.chat_controller.query_workspace_knowledge",
             return_value="[Source 1 (Global Agent Playbook): CoFounder.md]\nThink ROI.",
         ), patch(
+            "app.ai.agents.marketing.agent.query_workspace_knowledge",
+            return_value="[Source 1 (Global Agent Playbook): CoFounder.md]\nThink ROI.",
+        ), patch(
             "app.ai.orchestration.graph.get_llm",
+            return_value=_MockLLM(),
+        ), patch(
+            "app.ai.agents.marketing.agent.get_marketing_llm",
             return_value=_MockLLM(),
         ):
             async for raw in ChatController.stream_message(

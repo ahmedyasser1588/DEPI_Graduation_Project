@@ -1,4 +1,5 @@
 import { CommonModule } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
 import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -14,7 +15,8 @@ import { WorkspaceService } from '../../core/services/workspace.service';
 import { formatLocalDateTime, formatLocalTime, parseUtcDate } from '../../shared/helper/date-utils';
 import { HiredAgent } from '../../models/agent.model';
 import { ApprovalResponse } from '../../models/approval.model';
-import { ChatMarketplaceUpsell, ChatMessage, Conversation } from '../../models/chat.model';
+import { ChatMarketplaceUpsell, ChatMessage, ChatSource, Conversation } from '../../models/chat.model';
+import { environment } from '../../../environments/environment';
 import { Deliverable } from '../../models/deliverable.model';
 import { DeliverableCardComponent } from '../../shared/components/deliverable-card/deliverable-card.component';
 import { copyTextToClipboard } from '../../shared/helper/helper';
@@ -39,6 +41,7 @@ export class ChatStudioComponent implements OnInit {
   private readonly notificationService = inject(NotificationService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly http = inject(HttpClient);
 
   draftMessage = '';
   revisionNotes = '';
@@ -56,6 +59,8 @@ export class ChatStudioComponent implements OnInit {
   renameTitleDraft = '';
   selectedDeliverableId = signal<string>('');
   actionFeedback = signal<string>('');
+  previewSource = signal<{ title: string; content: string; url?: string | null; kind?: string } | null>(null);
+  loadingSourcePreview = signal<boolean>(false);
 
   readonly workforce = this.agentService.myWorkforce;
   readonly conversations = this.chatService.conversations;
@@ -420,6 +425,54 @@ export class ChatStudioComponent implements OnInit {
       return list;
     }
     return msg.metadata?.marketplace_upsell ? [msg.metadata.marketplace_upsell] : [];
+  }
+
+  getMessageSources(msg: ChatMessage): ChatSource[] {
+    const list = msg.metadata?.sources;
+    return Array.isArray(list) ? list : [];
+  }
+
+  openChatSource(src: ChatSource): void {
+    if (src.url && /^https?:\/\//i.test(src.url)) {
+      window.open(src.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    const wsId = this.wsId;
+    if (src.kind === 'rag_file' && src.document_id && wsId) {
+      this.loadingSourcePreview.set(true);
+      this.previewSource.set({ title: src.title, content: 'Loading document content...', kind: src.kind });
+      this.http
+        .get<{ filename?: string; content?: string }>(
+          `${environment.apiBaseUrl}/data/documents/${wsId}/${src.document_id}/content`
+        )
+        .subscribe({
+          next: (res) => {
+            this.loadingSourcePreview.set(false);
+            this.previewSource.set({
+              title: res.filename || src.title,
+              content: res.content || src.snippet || 'No preview available.',
+              kind: src.kind
+            });
+          },
+          error: () => {
+            this.loadingSourcePreview.set(false);
+            this.previewSource.set({
+              title: src.title,
+              content: src.snippet || 'Could not load full document preview.',
+              kind: src.kind
+            });
+          }
+        });
+      return;
+    }
+
+    this.previewSource.set({
+      title: src.title,
+      content: src.snippet || 'Grounded Knowledge Base source.',
+      url: src.url,
+      kind: src.kind
+    });
   }
 
   isUpsellHired(upsell: ChatMarketplaceUpsell): boolean {

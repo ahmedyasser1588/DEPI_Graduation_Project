@@ -1075,13 +1075,21 @@ def _resolve_pitch_tools() -> list[Any]:
 
     tool_lookups = (
         ("app.ai.tools.web_search", ("web_search_tool", "web_search")),
+        ("app.ai.tools.rag_tool", ("rag_tool",)),
+        ("app.ai.tools.notion_tool", ("write_to_notion_tool",)),
         (
             "app.ai.tools.database",
             ("query_structured_workspace_data", "database_tool"),
         ),
         (
             "app.ai.tools",
-            ("web_search_tool", "query_structured_workspace_data", "database_tool"),
+            (
+                "rag_tool",
+                "web_search_tool",
+                "query_structured_workspace_data",
+                "database_tool",
+                "write_to_notion_tool",
+            ),
         ),
     )
 

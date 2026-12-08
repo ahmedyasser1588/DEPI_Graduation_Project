@@ -50,4 +50,5 @@ class ChatTurnResponse(BaseModel):
     marketplace_upsell: Optional[Dict[str, Any]] = None
     marketplace_upsells: List[Dict[str, Any]] = Field(default_factory=list)
     conversation_title: Optional[str] = None
+    sources: List[Dict[str, Any]] = Field(default_factory=list)
     follow_up_suggestions: List[str] = Field(default_factory=list)

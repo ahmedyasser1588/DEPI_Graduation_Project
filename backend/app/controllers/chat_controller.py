@@ -21,6 +21,7 @@ from app.ai.llm_factory import trim_context_block, trim_history_messages
 from app.ai.orchestration.routing import active_hired_roles_ctx
 from app.ai.tools.rag_tool import (
     active_agent_catalog_id_ctx,
+    active_turn_sources_ctx,
     active_workspace_id_ctx,
     query_workspace_knowledge,
 )
@@ -256,18 +257,41 @@ def _sales_response_to_dict(sales_res: Any) -> Dict[str, Any]:
 
 
 def _pitch_draft_to_dict(draft: Any) -> Dict[str, Any]:
-    reply_text = f"### {draft.title}\n\n{draft.summary or ''}\n\n{draft.content}".strip()
+    meta = getattr(draft, "metadata", None) or {}
+    is_real_deliverable = (
+        meta.get("is_deliverable", True) is not False
+        and getattr(draft, "deliverable_type", "") != "chat_reply"
+    )
+    reply_text = (
+        f"### {draft.title}\n\n{draft.summary or ''}\n\n{draft.content}".strip()
+        if is_real_deliverable
+        else str(getattr(draft, "content", "") or "")
+    )
+    upsell = meta.get("marketplace_upsell") if isinstance(meta.get("marketplace_upsell"), dict) else None
     return {
         "reply": reply_text,
-        "deliverable": draft.model_dump(),
+        "deliverable": draft.model_dump() if is_real_deliverable else None,
         "pending_approval": None,
         "sentiment_analysis": None,
-        "marketplace_upsell": None,
-        "marketplace_upsells": [],
+        "marketplace_upsell": upsell,
+        "marketplace_upsells": [upsell] if upsell else [],
         "follow_up_suggestions": [
             "Would you like me to score and audit a specific slide?",
             "Should we rehearse tough VC Q&A objections next?",
         ],
+    }
+
+
+def _marketing_response_to_dict(mkt_res: Any) -> Dict[str, Any]:
+    upsell = getattr(mkt_res, "marketplace_upsell", None)
+    return {
+        "reply": mkt_res.reply,
+        "deliverable": mkt_res.deliverable.model_dump() if getattr(mkt_res, "deliverable", None) else None,
+        "pending_approval": None,
+        "sentiment_analysis": None,
+        "marketplace_upsell": upsell,
+        "marketplace_upsells": [upsell] if isinstance(upsell, dict) else [],
+        "follow_up_suggestions": list(getattr(mkt_res, "follow_up_suggestions", []) or []),
     }
 
 
@@ -436,12 +460,14 @@ async def _run_specialist_agent(
     ws_token = active_workspace_id_ctx.set(str(ws.id))
     cat_token = active_agent_catalog_id_ctx.set(str(hired_agent.catalog_id))
     role_token = active_hired_roles_ctx.set(hired_role_values)
+    src_token = active_turn_sources_ctx.set([])
     try:
+        res: Dict[str, Any]
         # 1. Alex — AI Cofounder & Multi-Agent Supervisor Orchestrator
         if hired_agent.category == AgentCategory.COFOUNDER_ORCHESTRATOR:
             from app.ai.orchestration import run_alex_orchestrator
 
-            return await run_alex_orchestrator(
+            res = await run_alex_orchestrator(
                 user_text=user_text,
                 workspace_id=str(ws.id),
                 brand_summary=brand_summary,
@@ -454,7 +480,7 @@ async def _run_specialist_agent(
             )
 
         # 2. Karim — Sales Specialist & Deal Closer
-        if hired_agent.category == AgentCategory.SALES_SPECIALIST:
+        elif hired_agent.category == AgentCategory.SALES_SPECIALIST:
             from app.ai.agents.sales.agent import run_sales_agent
 
             sales_res = await run_sales_agent(
@@ -463,10 +489,10 @@ async def _run_specialist_agent(
                 conversation_history=_enrich_sales_history(lc_history, brand_summary, memories_summary),
                 callbacks=callbacks,
             )
-            return _sales_response_to_dict(sales_res)
+            res = _sales_response_to_dict(sales_res)
 
         # 3. Youssef — Pitch Advisor
-        if hired_agent.category == AgentCategory.PITCH_ADVISOR:
+        elif hired_agent.category == AgentCategory.PITCH_ADVISOR:
             from app.ai.agents.pitch.agent import run_pitch_agent
 
             draft = await run_pitch_agent(
@@ -475,11 +501,13 @@ async def _run_specialist_agent(
                 business_context=brand_summary,
                 brand_memory_context=memories_summary,
                 custom_instructions=hired_agent.custom_instructions,
+                conversation_history=lc_history,
+                callbacks=callbacks,
             )
-            return _pitch_draft_to_dict(draft)
+            res = _pitch_draft_to_dict(draft)
 
         # 4. Salma — Deterministic Financial Analyst
-        if hired_agent.category == AgentCategory.FINANCIAL_ANALYST:
+        elif hired_agent.category == AgentCategory.FINANCIAL_ANALYST:
             from app.ai.agents.finance.agent import run_finance_agent
 
             combined_ctx = "\n".join(p for p in (brand_summary, memories_summary) if p)
@@ -492,25 +520,43 @@ async def _run_specialist_agent(
                 callbacks=callbacks,
                 conversation_id=conversation_id,
             )
-            return _finance_response_to_dict(fin_res)
+            res = _finance_response_to_dict(fin_res)
 
-        # 5. Nora (Marketing) & Tarek (Research) — RAG + Upsell Guard Graph
-        from app.ai.orchestration import run_specialist_with_tools
+        # 5. Nora — Growth & Marketing Specialist
+        elif hired_agent.category == AgentCategory.MARKETING_SPECIALIST:
+            from app.ai.agents.marketing.agent import run_marketing_agent
 
-        messages = await _prepare_specialist_messages(
-            ws=ws,
-            hired_agent=hired_agent,
-            user_text=user_text,
-            brand_summary=brand_summary,
-            memories_summary=memories_summary,
-            lc_history=lc_history,
-        )
-        return await run_specialist_with_tools(
-            messages=messages,
-            workspace_id=str(ws.id),
-            callbacks=callbacks,
-        )
+            mkt_res = await run_marketing_agent(
+                user_message=user_text,
+                workspace_id=str(ws.id),
+                conversation_history=_enrich_sales_history(lc_history, brand_summary, memories_summary),
+                custom_instructions=hired_agent.custom_instructions,
+                callbacks=callbacks,
+            )
+            res = _marketing_response_to_dict(mkt_res)
+
+        # 6. Tarek (Research) — RAG + Upsell Guard Graph
+        else:
+            from app.ai.orchestration import run_specialist_with_tools
+
+            messages = await _prepare_specialist_messages(
+                ws=ws,
+                hired_agent=hired_agent,
+                user_text=user_text,
+                brand_summary=brand_summary,
+                memories_summary=memories_summary,
+                lc_history=lc_history,
+            )
+            res = await run_specialist_with_tools(
+                messages=messages,
+                workspace_id=str(ws.id),
+                callbacks=callbacks,
+            )
+
+        res["sources"] = list(active_turn_sources_ctx.get() or [])
+        return res
     finally:
+        active_turn_sources_ctx.reset(src_token)
         active_hired_roles_ctx.reset(role_token)
         active_agent_catalog_id_ctx.reset(cat_token)
         active_workspace_id_ctx.reset(ws_token)
@@ -546,7 +592,12 @@ async def _stream_specialist_agent(
     ws_token = active_workspace_id_ctx.set(str(ws.id))
     cat_token = active_agent_catalog_id_ctx.set(str(hired_agent.catalog_id))
     role_token = active_hired_roles_ctx.set(hired_role_values)
+    src_token = active_turn_sources_ctx.set([])
     try:
+        def _with_sources(res_payload: Dict[str, Any]) -> Dict[str, Any]:
+            res_payload["sources"] = list(active_turn_sources_ctx.get() or [])
+            return res_payload
+
         # 1. Alex — AI Cofounder Supervisor LangGraph Streaming
         if hired_agent.category == AgentCategory.COFOUNDER_ORCHESTRATOR:
             from app.ai.orchestration import stream_alex_orchestrator
@@ -562,7 +613,10 @@ async def _stream_specialist_agent(
                 history=lc_history,
                 callbacks=callbacks,
             ):
-                yield (ev["event"], ev["data"])
+                if ev["event"] == "result":
+                    yield ("result", _with_sources(ev["data"]))
+                else:
+                    yield (ev["event"], ev["data"])
             return
 
         # 2. Karim — Sales Specialist LangGraph Streaming
@@ -576,30 +630,28 @@ async def _stream_specialist_agent(
                 callbacks=callbacks,
             ):
                 if ev["event"] == "result":
-                    yield ("result", _sales_response_to_dict(ev["data"]))
+                    yield ("result", _with_sources(_sales_response_to_dict(ev["data"])))
                 else:
                     yield (ev["event"], ev["data"])
             return
 
-        # 3. Youssef — Stage-guided Pitch Streaming
+        # 3. Youssef — Real Stage-Guided Pitch Streaming
         if hired_agent.category == AgentCategory.PITCH_ADVISOR:
-            from app.ai.agents.pitch.agent import run_pitch_agent
+            from app.ai.agents.pitch.agent import stream_pitch_agent
 
-            yield ("status", {"stage": "pitch", "message": "Youssef is structuring your investor deck..."})
-            draft = await run_pitch_agent(
+            async for ev in stream_pitch_agent(
                 user_request=user_text,
                 workspace_id=str(ws.id),
                 business_context=brand_summary,
                 brand_memory_context=memories_summary,
                 custom_instructions=hired_agent.custom_instructions,
-            )
-            result_dict = _pitch_draft_to_dict(draft)
-            words = result_dict["reply"].split(" ")
-            for idx in range(0, len(words), 6):
-                piece = " ".join(words[idx : idx + 6]) + (" " if idx + 6 < len(words) else "")
-                yield ("token", {"text": piece})
-                await asyncio.sleep(0.01)
-            yield ("result", result_dict)
+                conversation_history=lc_history,
+                callbacks=callbacks,
+            ):
+                if ev["event"] == "result":
+                    yield ("result", _with_sources(_pitch_draft_to_dict(ev["data"])))
+                else:
+                    yield (ev["event"], ev["data"])
             return
 
         # 4. Salma — Deterministic Financial Modeling, real streaming (each sentence number-checked)
@@ -617,12 +669,29 @@ async def _stream_specialist_agent(
                 conversation_id=conversation_id,
             ):
                 if ev["event"] == "result":
-                    yield ("result", _finance_response_to_dict(ev["data"]))
+                    yield ("result", _with_sources(_finance_response_to_dict(ev["data"])))
                 else:
                     yield (ev["event"], ev["data"])
             return
 
-        # 5. Nora & Tarek — Real token streaming + RAG/Upsell tools
+        # 5. Nora — Growth & Marketing Specialist Real Streaming
+        if hired_agent.category == AgentCategory.MARKETING_SPECIALIST:
+            from app.ai.agents.marketing.agent import stream_marketing_agent
+
+            async for ev in stream_marketing_agent(
+                user_message=user_text,
+                workspace_id=str(ws.id),
+                conversation_history=_enrich_sales_history(lc_history, brand_summary, memories_summary),
+                custom_instructions=hired_agent.custom_instructions,
+                callbacks=callbacks,
+            ):
+                if ev["event"] == "result":
+                    yield ("result", _with_sources(_marketing_response_to_dict(ev["data"])))
+                else:
+                    yield (ev["event"], ev["data"])
+            return
+
+        # 6. Tarek (Research) — Real token streaming + RAG/Upsell tools
         from app.ai.orchestration import stream_specialist_with_tools
 
         yield ("status", {"stage": "rag", "message": f"{hired_agent.name} is consulting knowledge vault..."})
@@ -640,8 +709,12 @@ async def _stream_specialist_agent(
             agent_name=hired_agent.name,
             callbacks=callbacks,
         ):
-            yield (ev["event"], ev["data"])
+            if ev["event"] == "result":
+                yield ("result", _with_sources(ev["data"]))
+            else:
+                yield (ev["event"], ev["data"])
     finally:
+        active_turn_sources_ctx.reset(src_token)
         active_hired_roles_ctx.reset(role_token)
         active_agent_catalog_id_ctx.reset(cat_token)
         active_workspace_id_ctx.reset(ws_token)
@@ -880,6 +953,8 @@ class ChatController:
         if primary_upsell and not upsells:
             upsells = [primary_upsell]
 
+        sources = [s for s in (agent_result.get("sources") or []) if isinstance(s, dict)]
+
         ai_metadata: Dict[str, Any] = {}
         if agent_result.get("sentiment_analysis"):
             ai_metadata["sentiment_analysis"] = agent_result["sentiment_analysis"]
@@ -889,6 +964,8 @@ class ChatController:
             ai_metadata["marketplace_upsells"] = upsells
         if approval_payload:
             ai_metadata["pending_approval"] = approval_payload
+        if sources:
+            ai_metadata["sources"] = sources
         if agent_result.get("follow_up_suggestions"):
             ai_metadata["follow_up_suggestions"] = agent_result["follow_up_suggestions"]
 
@@ -913,6 +990,7 @@ class ChatController:
             marketplace_upsell=primary_upsell,
             marketplace_upsells=upsells,
             conversation_title=conv.title,
+            sources=sources,
             follow_up_suggestions=agent_result.get("follow_up_suggestions", []),
         )
 

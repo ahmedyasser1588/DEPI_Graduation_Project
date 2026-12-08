@@ -65,6 +65,16 @@ async def reprocess_documents(
     return await KnowledgeController.reprocess_documents(workspace_id, current_user, request)
 
 
+@data_router.get("/documents/{workspace_id}/{file_id}/content")
+async def get_document_content(
+    workspace_id: str,
+    file_id: str,
+    current_user: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Fetch readable content of a Knowledge Base document for citation previews."""
+    return await KnowledgeController.get_document_content(workspace_id, file_id, current_user)
+
+
 @data_router.delete("/documents/{workspace_id}/{file_id}")
 async def delete_document(
     workspace_id: str,

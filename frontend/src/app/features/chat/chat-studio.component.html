@@ -374,6 +374,37 @@
                   <div class="md-prose text-sm text-slate-700 leading-relaxed" [innerHTML]="msg.content | markdown"></div>
                   <span *ngIf="msg.is_streaming" class="inline-block w-1.5 h-4 bg-indigo-600 animate-pulse align-middle rounded-xs"></span>
 
+                  <!-- Grounded Sources & Citations Bar (RAG Files, Crawled URLs & Web Search) -->
+                  <div *ngIf="getMessageSources(msg).length > 0" class="pt-2 border-t border-slate-100 space-y-1.5">
+                    <div class="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+                      Sources ({{ getMessageSources(msg).length }})
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                      <ng-container *ngFor="let src of getMessageSources(msg)">
+                        <a
+                          *ngIf="src.url"
+                          [href]="src.url"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          [title]="src.snippet || src.url"
+                          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:text-indigo-700 transition-colors max-w-[260px]">
+                          <span class="text-[10px]">{{ src.kind === 'web_search' ? '🌐' : '🔗' }}</span>
+                          <span class="truncate">{{ src.title }}</span>
+                          <span class="text-[10px] text-slate-400 shrink-0">↗</span>
+                        </a>
+                        <button
+                          *ngIf="!src.url"
+                          type="button"
+                          (click)="openChatSource(src)"
+                          [title]="src.snippet || src.title"
+                          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:text-indigo-700 transition-colors cursor-pointer max-w-[260px]">
+                          <span class="text-[10px]">{{ src.kind === 'rag_global' ? '📘' : '📄' }}</span>
+                          <span class="truncate">{{ src.title }}</span>
+                        </button>
+                      </ng-container>
+                    </div>
+                  </div>
+
                   <!-- Inline Deliverables Created in this Turn -->
                   <div *ngFor="let deliv of (msg.deliverables || [])" class="rounded-xl border border-indigo-200 bg-indigo-50/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -792,4 +823,22 @@
       </div>
     </div>
   }
+
+  <!-- Source Document / Snippet Preview Modal -->
+  <div *ngIf="previewSource() as src" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4" (click)="previewSource.set(null)">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden" (click)="$event.stopPropagation()">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
+        <div class="min-w-0">
+          <span class="text-[10px] font-mono font-bold uppercase text-indigo-600">GROUNDED SOURCE</span>
+          <h3 class="text-sm font-bold text-slate-900 truncate">{{ src.title }}</h3>
+        </div>
+        <button type="button" (click)="previewSource.set(null)" class="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer">
+          Close ✕
+        </button>
+      </div>
+      <div class="p-5 overflow-y-auto text-xs text-slate-700 leading-relaxed whitespace-pre-wrap font-sans">
+        {{ src.content }}
+      </div>
+    </div>
+  </div>
 </div>

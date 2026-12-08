@@ -170,6 +170,8 @@ async def run_alex_orchestrator(
             "workspace_id": workspace_id,
             "brand_summary": brand_summary,
             "memories_summary": memories_summary,
+            "history": list(history or []),
+            "callbacks": callbacks,
         }
     )
     try:
@@ -220,6 +222,8 @@ async def stream_alex_orchestrator(
             "workspace_id": workspace_id,
             "brand_summary": brand_summary,
             "memories_summary": memories_summary,
+            "history": list(history or []),
+            "callbacks": callbacks,
         }
     )
     try:

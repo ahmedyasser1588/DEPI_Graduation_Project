@@ -261,6 +261,11 @@ export class ChatService {
                 marketplace_upsell:
                   res.marketplace_upsell || replyMsg.metadata?.marketplace_upsell || upsells?.[0],
                 ...(upsells ? { marketplace_upsells: upsells } : {}),
+                ...(res.sources?.length
+                  ? { sources: res.sources }
+                  : replyMsg.metadata?.sources?.length
+                    ? { sources: replyMsg.metadata.sources }
+                    : {}),
                 follow_up_suggestions:
                   res.follow_up_suggestions || replyMsg.metadata?.follow_up_suggestions
               }
@@ -489,6 +494,11 @@ export class ChatService {
           ...(payload.marketplace_upsell && !msg.metadata?.marketplace_upsell
             ? { marketplace_upsell: payload.marketplace_upsell }
             : {}),
+          ...(payload.sources?.length
+            ? { sources: payload.sources }
+            : doneMeta.sources?.length
+              ? { sources: doneMeta.sources }
+              : {}),
           follow_up_suggestions:
             payload.follow_up_suggestions ||
             doneMeta.follow_up_suggestions ||

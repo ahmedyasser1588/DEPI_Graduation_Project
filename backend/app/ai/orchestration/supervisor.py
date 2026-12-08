@@ -37,7 +37,7 @@ from app.ai.tools.web_search import web_search_tool
 logger = logging.getLogger(__name__)
 
 # Holds live workspace metadata for delegation tool calls inside a turn
-active_orchestrator_ctx: ContextVar[Optional[Dict[str, str]]] = ContextVar(
+active_orchestrator_ctx: ContextVar[Optional[Dict[str, Any]]] = ContextVar(
     "active_orchestrator_ctx", default=None
 )
 
@@ -101,6 +101,8 @@ async def delegate_to_specialist(
     workspace_id = ctx.get("workspace_id")
     brand_summary = ctx.get("brand_summary", "")
     memories_summary = ctx.get("memories_summary", "")
+    history = list(ctx.get("history") or [])
+    callbacks = ctx.get("callbacks")
     spec = OFFICIAL_MARKETPLACE_AGENTS[matched_key]
 
     # Scope delegated execution to the workspace and specialist's own catalog ID (not Alex's)
@@ -132,6 +134,7 @@ async def delegate_to_specialist(
                 user_message=task_description,
                 workspace_id=workspace_id,
                 conversation_history=context_msgs,
+                callbacks=callbacks,
             )
             return {
                 "status": "delegated_success",
@@ -152,14 +155,24 @@ async def delegate_to_specialist(
                 workspace_id=workspace_id,
                 business_context=brand_summary,
                 brand_memory_context=memories_summary,
+                conversation_history=history[-6:] if history else None,
+                callbacks=callbacks,
+            )
+            meta = getattr(draft, "metadata", None) or {}
+            is_real_deliverable = (
+                meta.get("is_deliverable", True) is not False
+                and getattr(draft, "deliverable_type", "") != "chat_reply"
             )
             return {
                 "status": "delegated_success",
                 "specialist_name": spec["name"],
                 "specialist_role": spec["role"],
                 "category": spec["category"],
-                "reply": f"### {draft.title}\n\n{draft.summary or ''}\n\n{draft.content}".strip(),
-                "deliverable": draft.model_dump(),
+                "reply": f"### {draft.title}\n\n{draft.summary or ''}\n\n{draft.content}".strip()
+                if is_real_deliverable
+                else draft.content,
+                "deliverable": draft.model_dump() if is_real_deliverable else None,
+                "marketplace_upsell": meta.get("marketplace_upsell"),
             }
 
         if matched_key == "finance":
@@ -170,6 +183,8 @@ async def delegate_to_specialist(
                 user_message=task_description,
                 workspace_id=workspace_id or "default",
                 business_context=combined_ctx,
+                conversation_history=history[-6:] if history else None,
+                callbacks=callbacks,
             )
             return {
                 "status": "delegated_success",
@@ -178,9 +193,41 @@ async def delegate_to_specialist(
                 "category": spec["category"],
                 "reply": fin_res.reply,
                 "deliverable": fin_res.deliverable.model_dump() if fin_res.deliverable else None,
+                "questions": list(getattr(fin_res, "questions", []) or []),
+                "marketplace_upsells": list(getattr(fin_res, "marketplace_upsells", []) or []),
             }
 
-        # Nora (Marketing) & Tarek (Research)
+        if matched_key == "marketing":
+            from app.ai.agents.marketing.agent import run_marketing_agent
+
+            mkt_history: List[BaseMessage] = []
+            if brand_summary or memories_summary:
+                mkt_history.append(
+                    SystemMessage(
+                        content=f"Company Profile:\n{brand_summary}\n"
+                        + (f"\nBrand Memory:\n{memories_summary}" if memories_summary else "")
+                    )
+                )
+            if history:
+                mkt_history.extend(history[-6:])
+
+            mkt_res = await run_marketing_agent(
+                user_message=task_description,
+                workspace_id=workspace_id,
+                conversation_history=mkt_history or None,
+                callbacks=callbacks,
+            )
+            return {
+                "status": "delegated_success",
+                "specialist_name": spec["name"],
+                "specialist_role": spec["role"],
+                "category": spec["category"],
+                "reply": mkt_res.reply,
+                "deliverable": mkt_res.deliverable.model_dump() if mkt_res.deliverable else None,
+                "marketplace_upsell": mkt_res.marketplace_upsell,
+            }
+
+        # Tarek (Research) — RAG + shared directive fallback until dedicated graph is implemented
         rag_ctx = (
             query_workspace_knowledge(
                 query=task_description,
@@ -284,6 +331,25 @@ def extract_tool_artifacts(messages: Sequence[BaseMessage]) -> Dict[str, Any]:
                 pending_approval = payload["pending_approval"]
             if payload.get("sentiment_analysis") and sentiment_analysis is None:
                 sentiment_analysis = payload["sentiment_analysis"]
+            delegated_cards: List[Dict[str, Any]] = []
+            if isinstance(payload.get("marketplace_upsell"), dict):
+                delegated_cards.append(payload["marketplace_upsell"])
+            for item in payload.get("marketplace_upsells") or []:
+                if isinstance(item, dict):
+                    delegated_cards.append(item)
+            for card in delegated_cards:
+                dedupe_key = str(
+                    card.get("specialist_role")
+                    or card.get("agent_name")
+                    or card.get("recommended_agent_id")
+                    or card.get("agent_id")
+                    or len(marketplace_upsells)
+                ).strip().lower()
+                if dedupe_key not in seen_upsell_keys:
+                    seen_upsell_keys.add(dedupe_key)
+                    marketplace_upsells.append(card)
+                if marketplace_upsell is None:
+                    marketplace_upsell = card
 
         if payload.get("action") == "marketplace_upsell":
             card = payload.get("marketplace_card")

@@ -428,6 +428,49 @@ class KnowledgeController:
         }
 
     @staticmethod
+    async def get_document_content(workspace_id: str, file_id: str, current_user: User) -> dict:
+        """Returns readable text content for a workspace Knowledge Base document so chat citations can open it."""
+        ws = await verify_workspace_access(workspace_id, current_user)
+        file_obj_id = parse_object_id(file_id, label="file_id")
+
+        doc_meta = await DocumentMetadata.find_one(
+            DocumentMetadata.id == file_obj_id,
+            DocumentMetadata.workspace_id == ws.id,
+            DocumentMetadata.is_deleted == False,
+        )
+        if not doc_meta:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=ResponseSignal.FILE_ID_NOT_FOUND.value,
+            )
+
+        upload_dir = _workspace_upload_dir(str(ws.id))
+        text_content = ""
+        for stored_file in upload_dir.glob(f"{doc_meta.id}_*"):
+            try:
+                loaded = load_workspace_file(
+                    file_path=stored_file,
+                    workspace_id=str(ws.id),
+                    document_id=str(doc_meta.id),
+                    original_filename=doc_meta.filename,
+                )
+                text_content = "\n\n".join(d.page_content for d in loaded if d.page_content).strip()
+                if text_content:
+                    break
+            except Exception:
+                continue
+
+        if not text_content:
+            text_content = doc_meta.summary or "Preview unavailable for this document."
+
+        return {
+            "id": str(doc_meta.id),
+            "filename": doc_meta.filename,
+            "source_type": doc_meta.source_type,
+            "content": text_content[:30000],
+        }
+
+    @staticmethod
     async def search_knowledge(
         workspace_id: str, current_user: User, request: SearchRequest
     ) -> dict:

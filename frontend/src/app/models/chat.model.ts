@@ -38,11 +38,21 @@ export interface ChatMarketplaceUpsell {
   already_hired?: boolean;
 }
 
+export interface ChatSource {
+  title: string;
+  url?: string | null;
+  kind?: 'web_search' | 'rag_web' | 'rag_file' | 'rag_global' | string;
+  document_id?: string | null;
+  catalog_id?: string | null;
+  snippet?: string;
+}
+
 export interface ChatMessageMetadata {
   sentiment_analysis?: ChatSentimentAnalysis;
   pending_approval?: ApprovalResponse | any;
   marketplace_upsell?: ChatMarketplaceUpsell;
   marketplace_upsells?: ChatMarketplaceUpsell[];
+  sources?: ChatSource[];
   follow_up_suggestions?: string[];
   [key: string]: any;
 }
@@ -78,5 +88,6 @@ export interface ChatTurnResponse {
   pending_approval?: ApprovalResponse;
   marketplace_upsell?: ChatMarketplaceUpsell;
   marketplace_upsells?: ChatMarketplaceUpsell[];
+  sources?: ChatSource[];
   follow_up_suggestions?: string[];
 }

@@ -27,6 +27,41 @@ active_workspace_id_ctx: ContextVar[Optional[str]] = ContextVar(
 active_agent_catalog_id_ctx: ContextVar[Optional[str]] = ContextVar(
     "active_agent_catalog_id_ctx", default=None
 )
+active_turn_sources_ctx: ContextVar[Optional[List[Dict[str, Any]]]] = ContextVar(
+    "active_turn_sources_ctx", default=None
+)
+
+
+def record_turn_source(
+    *,
+    title: str,
+    url: Optional[str] = None,
+    kind: str = "rag_file",
+    document_id: Optional[str] = None,
+    catalog_id: Optional[str] = None,
+    snippet: str = "",
+) -> None:
+    """Records a deduplicated source citation for the current chat turn if tracking is active."""
+    bucket = active_turn_sources_ctx.get()
+    if bucket is None or len(bucket) >= 10:
+        return
+    clean_title = (title or url or document_id or "Source").strip()
+    clean_url = (url or "").strip() or None
+    dedupe_key = (clean_url or str(document_id or clean_title)).lower()
+    for existing in bucket:
+        ex_key = (existing.get("url") or existing.get("document_id") or existing.get("title") or "").lower()
+        if ex_key == dedupe_key:
+            return
+    bucket.append(
+        {
+            "title": clean_title[:140],
+            "url": clean_url,
+            "kind": kind,
+            "document_id": str(document_id) if document_id else None,
+            "catalog_id": str(catalog_id) if catalog_id else None,
+            "snippet": " ".join((snippet or "").split())[:240],
+        }
+    )
 
 
 def build_rag_scope_filter(
@@ -260,6 +295,26 @@ def query_workspace_knowledge(
         docs = _filter_docs_by_allowed_scopes(docs, effective_workspace_id, effective_catalog_id)
         if not docs:
             return "No documents have been uploaded for this brand workspace yet."
+
+        for d in docs:
+            meta = getattr(d, "metadata", {}) or {}
+            raw_source = str(meta.get("source") or meta.get("url") or "").strip()
+            is_http = raw_source.startswith(("http://", "https://"))
+            ws_scope = str(meta.get("workspace_id") or "")
+            if is_http:
+                kind = "rag_web"
+            elif ws_scope.startswith("global_agent_"):
+                kind = "rag_global"
+            else:
+                kind = "rag_file"
+            record_turn_source(
+                title=str(meta.get("title") or raw_source or meta.get("document_id") or "Workspace Document"),
+                url=raw_source if is_http else None,
+                kind=kind,
+                document_id=meta.get("document_id"),
+                catalog_id=effective_catalog_id if ws_scope.startswith("global_agent_") else None,
+                snippet=getattr(d, "page_content", "") or "",
+            )
 
         return _format_retrieved_blocks(docs, include_origin=bool(effective_catalog_id))
 
