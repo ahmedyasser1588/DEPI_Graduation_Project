@@ -289,3 +289,29 @@ def test_sales_node_langgraph_execution():
     assert new_state["messages"][0].name == "Karim"
     assert len(new_state["deliverables"]) == 1
     assert new_state["deliverables"][0].deliverable_type == DeliverableType.SALES_PLAYBOOK.value
+
+
+def test_sales_agent_handles_list_content_blocks():
+    """Gemini can return AIMessage.content as a list of text blocks; ensure no TypeError."""
+    import asyncio
+
+    mock_llm = MagicMock()
+    mock_llm.bind_tools.return_value = mock_llm
+    mock_response = AIMessage(
+        content=[{"type": "text", "text": "خطة مبيعات متكاملة بسعر $500 بعد مراجعة الـ RAG."}],
+        tool_calls=[],
+    )
+    mock_llm.ainvoke = AsyncMock(return_value=mock_response)
+
+    async def _run():
+        with patch("app.ai.agents.sales.agent.get_sales_llm", return_value=mock_llm):
+            return await run_sales_agent(
+                user_message="اعملي خطة مبيعات كاملة",
+                workspace_id="test_ws_list",
+            )
+
+    result = asyncio.run(_run())
+    assert isinstance(result, SalesAgentResponse)
+    assert "خطة مبيعات متكاملة" in result.reply
+    assert result.deliverable is not None
+    assert "خطة مبيعات متكاملة" in result.deliverable.content

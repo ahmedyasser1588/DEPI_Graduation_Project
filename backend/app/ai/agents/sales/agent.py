@@ -178,24 +178,43 @@ _COMMERCIAL_FIGURE_RE = re.compile(
 )
 
 
+def _coerce_message_text(content: Any) -> str:
+    """Normalize LangChain/Gemini string or block-list message content into plain text."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: List[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                text_val = item.get("text") or item.get("content")
+                if isinstance(text_val, str):
+                    parts.append(text_val)
+        return "\n".join(p for p in parts if p)
+    return str(content)
+
+
 def audit_sales_commercial_numbers(
-    candidate_text: str,
+    candidate_text: Any,
     prior_messages: Sequence[BaseMessage],
 ) -> List[float]:
     """
     Reuses Salma's numeric grounding guardrails on prices, currencies, and discount %
     so Karim never pushes unverified commercial quotes into Deliverables or Gmail drafts.
     """
-    snippets = _COMMERCIAL_FIGURE_RE.findall(candidate_text or "")
+    candidate_str = _coerce_message_text(candidate_text)
+    snippets = _COMMERCIAL_FIGURE_RE.findall(candidate_str)
     if not snippets:
         return []
 
     from app.ai.agents.finance.guardrails import collect_numbers, unsupported_numbers
 
     source_texts = [
-        getattr(m, "content", "")
+        _coerce_message_text(getattr(m, "content", ""))
         for m in prior_messages[:-1]
-        if isinstance(getattr(m, "content", None), str)
     ]
     allowed = collect_numbers(*source_texts)
     return unsupported_numbers(" ".join(snippets), allowed, tolerance=0.01)
@@ -208,7 +227,11 @@ async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
     """
     messages = state["messages"]
     last_message = messages[-1]
-    final_text = last_message.content if hasattr(last_message, "content") else str(last_message)
+    final_text = (
+        _coerce_message_text(last_message.content)
+        if hasattr(last_message, "content")
+        else _coerce_message_text(last_message)
+    )
 
     # Check ONLY the latest human turn (avoid re-triggering old turn playbooks/tools/system prompt)
     last_human_idx = -1
@@ -216,7 +239,7 @@ async def evaluate_deliverable(state: SalesAgentState) -> Dict[str, Any]:
     for idx in range(len(messages) - 1, -1, -1):
         if isinstance(messages[idx], HumanMessage):
             last_human_idx = idx
-            current_user_prompt = str(messages[idx].content)
+            current_user_prompt = _coerce_message_text(messages[idx].content)
             break
 
     turn_messages = messages[last_human_idx + 1 :] if last_human_idx >= 0 else messages
@@ -405,9 +428,11 @@ def _build_sales_response(graph_output: Dict[str, Any], fallback_text: str = "")
     final_messages = graph_output.get("messages", [])
     final_reply_text = ""
     for msg in reversed(final_messages):
-        if isinstance(msg, AIMessage) and msg.content:
-            final_reply_text = str(msg.content)
-            break
+        if isinstance(msg, AIMessage):
+            candidate = _coerce_message_text(msg.content)
+            if candidate.strip():
+                final_reply_text = candidate
+                break
 
     default_follow_ups = [
         "هل تحب نجهز سكريبت مكالمة الديمو (Discovery Call Script) بالحرف؟",
@@ -510,9 +535,9 @@ async def stream_sales_agent(
                 }
             elif kind == "on_chat_model_stream":
                 chunk = ev.get("data", {}).get("chunk")
-                chunk_text = getattr(chunk, "content", "") if chunk else ""
+                chunk_text = _coerce_message_text(getattr(chunk, "content", "")) if chunk else ""
                 has_tool_chunks = bool(getattr(chunk, "tool_call_chunks", None))
-                if isinstance(chunk_text, str) and chunk_text and not has_tool_chunks:
+                if chunk_text and not has_tool_chunks:
                     streamed_chunks.append(chunk_text)
                     yield {"event": "token", "data": {"text": chunk_text}}
             elif kind == "on_chain_end" and ev.get("name") == "LangGraph":
