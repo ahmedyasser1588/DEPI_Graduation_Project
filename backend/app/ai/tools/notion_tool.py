@@ -18,7 +18,11 @@ class WriteToNotionInput(BaseModel):
     title: str = Field(..., description="Clear title for the Notion page to create.")
     content_markdown: str = Field(
         ...,
-        description="Formatted Markdown body (headings, bullets, paragraphs) to write inside Notion.",
+        description=(
+            "Comprehensive, detailed Markdown body (headings, tables, bullets, blockquotes, KPIs, "
+            "actionable steps, and full scripts/templates) to write inside Notion. "
+            "Do NOT pass a short 1-paragraph summary when the user asks for a full plan or report."
+        ),
     )
 
 
@@ -28,6 +32,8 @@ async def write_to_notion_tool(title: str, content_markdown: str) -> Dict[str, A
     Create a new page directly inside the user's connected Notion workspace.
     Use this whenever the founder explicitly asks to write, save, or export
     plans, scripts, notes, or reports to Notion.
+    Always write a thorough, well-structured, comprehensive document (full sections,
+    frameworks, concrete examples, scripts, metrics, and next steps) rather than a brief stub.
     """
     workspace_id = active_workspace_id_ctx.get()
     if not workspace_id:

@@ -197,7 +197,7 @@ def _markdown_to_notion_blocks(markdown_text: str, chunk_limit: int = 1800) -> L
     blocks: List[Dict[str, Any]] = []
     lines = markdown_text.splitlines()
     i = 0
-    while i < len(lines) and len(blocks) < 95:  # Notion max 100 children per page creation call
+    while i < len(lines):  # Pagination >100 blocks handled via PATCH /blocks/{page_id}/children
         line = lines[i].strip()
         i += 1
         if not line:
@@ -585,11 +585,25 @@ class ExternalExecutionService:
                     ),
                 }
             data = resp.json()
+            page_id = data.get("id")
+            if page_id and len(blocks) > 100:
+                patch_headers = {
+                    "Authorization": f"Bearer {token}",
+                    "Notion-Version": "2022-06-28",
+                    "Content-Type": "application/json",
+                }
+                async with httpx.AsyncClient(timeout=20.0) as patch_client:
+                    for offset in range(100, len(blocks), 100):
+                        await patch_client.patch(
+                            f"https://api.notion.com/v1/blocks/{page_id}/children",
+                            json={"children": blocks[offset : offset + 100]},
+                            headers=patch_headers,
+                        )
             return {
                 "synced": True,
                 "mode": "live_notion",
                 "credential_source": cred_source,
-                "page_id": data.get("id"),
+                "page_id": page_id,
                 "url": data.get("url"),
                 "note": "Page created in connected Notion workspace.",
             }
